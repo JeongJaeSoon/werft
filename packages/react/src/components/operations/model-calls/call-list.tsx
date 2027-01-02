@@ -84,11 +84,11 @@ export function CallList({
   // The place takes what the others leave, so on one line they are no wider
   // than their usual words: a session's title is what tells calls apart.
   const heads: { words: string; className: string }[] = [
-    { words: m.columnTime, className: "w-27" },
-    { words: m.result, className: "w-25" },
+    { words: m.columnTime, className: "w-24" },
+    { words: m.result, className: "w-25 one-line:w-31" },
     {
       words: m.columnModel,
-      className: "w-30 one-line:w-1/6",
+      className: "w-30 one-line:w-1/7",
     },
     {
       words: m.agent,
@@ -99,10 +99,13 @@ export function CallList({
       words: m.columnTokens,
       className: cn("w-20 text-right one-line:w-23", ROOMY),
     },
-    { words: m.firstResponse, className: cn("w-19 text-right", ROOMY) },
+    {
+      words: m.firstResponse,
+      className: cn("w-22 text-right", ROOMY),
+    },
     {
       words: m.took,
-      className: "w-24 text-right one-line:w-36",
+      className: "w-24 text-right one-line:w-32",
     },
   ];
   return (
@@ -132,43 +135,40 @@ export function CallList({
           </span>
         </span>
       </div>
-      {/* Its lines and a row's ground run past the words, to the card's edge. */}
-      <div className="-mx-4">
-        <table
-          aria-label={m.list}
-          className="w-full table-fixed border-collapse text-control @max-xl/calls:block"
-        >
-          <thead className={WIDE}>
-            <tr className="h-9 border-b text-left text-caption text-muted-foreground">
-              {heads.map(({ words, className }) => (
-                <th
-                  key={words}
-                  scope="col"
-                  title={words}
-                  className={cn(
-                    "truncate px-2 font-normal first:pl-4 last:pr-4",
-                    className,
-                  )}
-                >
-                  {words}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="@max-xl/calls:block">
-            {calls.map((call) => (
-              <CallRow
-                key={call.id}
-                call={call}
-                dated={days}
-                scaleMs={scale * 1_000}
-                opened={call.id === opened}
-                onOpen={() => onOpen(call)}
-              />
+      <table
+        aria-label={m.list}
+        className="w-full table-fixed border-collapse text-control @max-xl/calls:block"
+      >
+        <thead className={WIDE}>
+          <tr className="h-9 border-b text-left text-caption text-muted-foreground">
+            {heads.map(({ words, className }) => (
+              <th
+                key={words}
+                scope="col"
+                title={words}
+                className={cn(
+                  "truncate px-2 font-normal first:pl-0 last:pr-0",
+                  className,
+                )}
+              >
+                {words}
+              </th>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </tr>
+        </thead>
+        <tbody className="@max-xl/calls:block">
+          {calls.map((call) => (
+            <CallRow
+              key={call.id}
+              call={call}
+              dated={days}
+              scaleMs={scale * 1_000}
+              opened={call.id === opened}
+              onOpen={() => onOpen(call)}
+            />
+          ))}
+        </tbody>
+      </table>
       <div className="mt-3 flex items-center gap-3">
         <LoadMoreButton
           hasMore={hasMore}
@@ -189,7 +189,7 @@ export function CallList({
   );
 }
 
-const CELL = "h-14 min-w-0 px-2 first:pl-4 one-line:h-10 one-line:py-0";
+const CELL = "h-14 min-w-0 px-2 first:pl-0 one-line:h-10 one-line:py-0";
 /** Shown in a row of columns, and in one with room for all of them. */
 const WIDE = "@max-xl/calls:hidden";
 const ROOMY = "@max-3xl/calls:hidden";
@@ -266,7 +266,7 @@ function CallRow({
       <td className={cn(CELL, ROOMY, "text-right tabular-nums")}>
         {seconds(call.first_response_ms, locale)}
       </td>
-      <td className={cn(CELL, WIDE, "pr-4 text-right")}>
+      <td className={cn(CELL, WIDE, "pr-0 text-right")}>
         <span className="block one-line:flex one-line:items-center one-line:justify-end one-line:gap-2">
           <TookText call={call} />
           <CallTime
@@ -276,7 +276,7 @@ function CallRow({
           />
         </span>
       </td>
-      <td className="hidden px-4 py-3 @max-xl/calls:block">
+      <td className="hidden px-0 py-3 @max-xl/calls:block">
         <div className="flex items-center justify-between gap-3">
           <span className="inline-flex min-w-0 items-center gap-3">
             {open}

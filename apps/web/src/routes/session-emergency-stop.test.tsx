@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionDetail } from "@werft-ai/contracts";
-import { setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport, whyNot } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
@@ -209,6 +209,19 @@ describe("세션 ID로 긴급 정지하거나 풀기", () => {
     if (id) await user.type(dialog.getByLabelText("세션 ID 전체"), id);
     return { user, dialog };
   };
+
+  test("휴대폰에서는 더 보기 메뉴에 있다", async () => {
+    setViewport({ width: 390, height: 844 });
+    try {
+      list();
+      const user = await setupUser();
+      await user.click(await screen.findByRole("button", { name: "더 보기" }));
+      await user.click(await screen.findByRole("menuitem", { name: NAME }));
+      await screen.findByRole("dialog", { name: NAME });
+    } finally {
+      setViewport({ width: 1440, height: 900 });
+    }
+  });
 
   test("볼 수 없는 세션은 무엇인지 말하지 않고 그 자리에서 멈춘다", async () => {
     const { api } = list({

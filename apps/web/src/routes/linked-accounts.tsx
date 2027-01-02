@@ -201,7 +201,7 @@ export function LinkedAccounts() {
         kind: "error",
         text:
           row.kind === "service"
-            ? linkRefusal(t, error, role)
+            ? linkRefusal(t, error, row.service, role)
             : personalMcpRefusal(t, error),
       }),
     onSettled: (_, error, row) =>
@@ -233,7 +233,7 @@ export function LinkedAccounts() {
     accounts.isError ? (
       isApiError(accounts.error, "FORBIDDEN") ? (
         <FormError key="accounts">
-          {linkRefusal(t, accounts.error, role)}
+          {linkRefusal(t, accounts.error, "slack", role)}
         </FormError>
       ) : (
         <LoadFailure
@@ -282,38 +282,36 @@ export function LinkedAccounts() {
       <OutcomeLine outcome={outcome} live />
       {loading ? <StatusScreen kind="loading" /> : null}
       {failures}
-      {loading || (ordered.length === 0 && failures.length > 0) ? null : (
-        <>
-          {ordered.length === 0 ? (
-            <EmptyState
-              framed
-              size="sm"
-              title={t("linked.empty")}
-              description={t("linked.emptyBody")}
+      {loading ||
+      (ordered.length === 0 && failures.length > 0) ? null : ordered.length ===
+        0 ? (
+        <EmptyState
+          framed
+          size="sm"
+          title={t("linked.empty")}
+          description={t("linked.emptyBody")}
+        />
+      ) : (
+        <RowList
+          ref={listRef}
+          variant="joined"
+          aria-label={t("menu.linkedAccounts")}
+        >
+          {ordered.map((row) => (
+            <AccountRow
+              key={row.id}
+              row={row}
+              onOpen={(from) => {
+                // On its way out: nothing to open, and focus stays here
+                // to move on when the row leaves.
+                if (row.id === unlinking) return;
+                setOutcome(null);
+                setOpener(from);
+                setOpenedId(row.id);
+              }}
             />
-          ) : (
-            <RowList
-              ref={listRef}
-              variant="joined"
-              aria-label={t("menu.linkedAccounts")}
-            >
-              {ordered.map((row) => (
-                <AccountRow
-                  key={row.id}
-                  row={row}
-                  onOpen={(from) => {
-                    // On its way out: nothing to open, and focus stays here
-                    // to move on when the row leaves.
-                    if (row.id === unlinking) return;
-                    setOutcome(null);
-                    setOpener(from);
-                    setOpenedId(row.id);
-                  }}
-                />
-              ))}
-            </RowList>
-          )}
-        </>
+          ))}
+        </RowList>
       )}
       <ConnectAccount
         open={picking}
@@ -543,7 +541,8 @@ function ConnectAccount({
         : unwrap(client.POST("/v1/linked-accounts/slack/start")),
     onMutate: () => setError(null),
     onSuccess: ({ authorize_url }) => leave(authorize_url),
-    onError: (refusal) => setError(linkRefusal(t, refusal, role)),
+    onError: (refusal, service) =>
+      setError(linkRefusal(t, refusal, service, role)),
   });
   return (
     <ChoiceWindow
@@ -685,7 +684,6 @@ function ServiceWindow({
       ) : null}
       <KeyValueList
         variant="grid"
-        stack="sm"
         items={details.flatMap((detail) =>
           detail === null
             ? []

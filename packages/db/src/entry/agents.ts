@@ -2,6 +2,7 @@ import type { AgentStore, DeletionRecords } from "@werft-ai/platform";
 import { createPostgresManagingTeamStoreWith as createManagingTeamStoreWith } from "../access-control/managing-team-change.ts";
 import { createPostgresAgentBudgetStore as createAgentBudgetStoreWith } from "../agents/agent-budget.ts";
 import { createPostgresAgentStore as createAgentStoreWith } from "../agents/agents.ts";
+import { teamsTalkedWith } from "../conversations/team-talk-reads.ts";
 import { storePendingRecords } from "../deletion-records.ts";
 import {
   agentOwnConnections,
@@ -13,12 +14,7 @@ import {
 } from "../github/agent-github.ts";
 import { lockFolder, purgeAgentMemory } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  countRoutinesOn,
-  countRoutinesStoppedByTeam,
-  lockRoutinesOn,
-  stopRoutinesOfTeam,
-} from "../routines/team-change-routines.ts";
+import { teamChangeRoutines } from "../routines/team-change-routines.ts";
 import {
   cancelAddressRequests,
   countAddressRequests,
@@ -102,12 +98,8 @@ export const createPostgresManagingTeamStore = (db: Database) =>
     connections: { own: agentOwnConnections, cut: cutAgentOwnConnections },
     addresses: { own: agentOwnAddresses, cut: cutAgentAddresses },
     repositories: { own: agentOwnRepositories, cut: cutAgentRepositories },
-    routines: {
-      countOn: countRoutinesOn,
-      countStopped: countRoutinesStoppedByTeam,
-      lock: lockRoutinesOn,
-      stop: stopRoutinesOfTeam,
-    },
+    routines: teamChangeRoutines,
+    talks: { heldWith: teamsTalkedWith },
     requests: {
       count: countWaitingRequests,
       lock: lockWaitingSessions,

@@ -373,7 +373,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 
 `key Tab 1`로 키보드 입력 모드(focus-visible)를 활성화해야 focus 시 tooltip이 열린다.
 
-기대: sidebar는 메뉴 하나다. owner에게는 검색·새 대화·수신함·내 비서·에이전트(이름들과 전체)·세션·현황(사용량·성과)·워크스페이스 설정이 있고, member에는 현황과 워크스페이스 설정이 없고 사용량이 있다. 멤버·팀·패키지 보안·감사 기록은 워크스페이스 설정 안에 있고 sidebar에는 줄이 없다. 연동 계정·개인 API 키·언어·테마는 sidebar 아래 사용자 줄이 여는 내 계정에 있다. 홈 최근 세션의 에이전트는 이 SID에서 “—”다. 홈 “답이 필요한 요청”·“최근 세션”, 요청이 없으면 “지금 답할 요청이 없습니다”. 세션의 최근 시각은 상대 시각이다. 시각에 hover 또는 키보드 focus하면 정확한 시각 tooltip. 제목 속성만 검사하지 않는다. 요청이 있는 경우는 다음 권한 대본을 만든 뒤 다시 온다. 소스: `apps/web/src/routes/home.tsx`, `components/app-sidebar.tsx`, `apps/web/src/i18n/home.ts`.
+기대: sidebar는 메뉴 하나다. owner에게는 검색·수신함·내 비서·에이전트(이름들과 전체)·세션·현황(사용량·성과)·워크스페이스 설정이 있고, member에는 현황과 워크스페이스 설정이 없고 사용량이 있다. 멤버·팀·패키지 보안·감사 기록은 워크스페이스 설정 안에 있고 sidebar에는 줄이 없다. 연동 계정·개인 API 키·언어·테마는 sidebar 아래 사용자 줄이 여는 내 계정에 있다. 홈 최근 세션의 에이전트는 이 SID에서 “—”다. 홈 “답이 필요한 요청”·“최근 세션”, 요청이 없으면 “지금 답할 요청이 없습니다”. 세션의 최근 시각은 상대 시각이다. 시각에 hover 또는 키보드 focus하면 정확한 시각 tooltip. 제목 속성만 검사하지 않는다. 요청이 있는 경우는 다음 권한 대본을 만든 뒤 다시 온다. 소스: `apps/web/src/routes/home.tsx`, `components/app-sidebar.tsx`, `apps/web/src/i18n/home.ts`.
 
 ## P-API-PENDING — 권한 요청·응답·SSE
 
@@ -933,7 +933,7 @@ ap_web GET "/v1/sessions/<세션 A>"
 
 ## P-WEB-FILES — 웹에서 파일 주고받기
 
-전제: P-SETUP, P-API-AGENTS의 팀·에이전트·활성화. `ids.sh`에 `AID`. 화면으로 볼 때는 새 대화, 새 세션, 세션, 개인 대화의 입력칸에서 + 버튼, 끌어다 놓기, 붙여 넣기를 각각 한다. 개인 대화는 P-WEBDM-WRITE의 전제도 필요하고, 답은 카드를 눌러 연 세션에서 본다.
+전제: P-SETUP, P-API-AGENTS의 팀·에이전트·활성화. `ids.sh`에 `AID`. 화면으로 볼 때는 새 세션, 세션, 개인 대화의 입력칸에서 + 버튼, 끌어다 놓기, 붙여 넣기를 각각 한다. 개인 대화는 P-WEBDM-WRITE의 전제도 필요하고, 답은 카드를 눌러 연 세션에서 본다.
 
 ```sh
 # Actor: owner. 올리고, 붙여 보내고, 둘을 만들어 하나만 건네받는다.

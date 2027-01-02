@@ -14,19 +14,10 @@ import { PrivateKeyDialog } from "./settings-transfer-todo.tsx";
 const ownAppsKey = (client: ApiClient) =>
   scopedKey(client, "installation-settings", "repository");
 
-/**
- * The repositories that reach GitHub with an App of their own, each with the
- * way to replace its key. Nothing is drawn while there is none.
- */
-export function OwnAppRepositories() {
-  const { t } = useI18n();
+/** What `OwnAppRepositories` draws; null while there is nothing to draw. */
+export function useOwnApps() {
   const { client } = useWerft();
   const manages = useHasPermission("installation.settings.manage");
-  const [replacing, setReplacing] = useState<{
-    readonly id: string;
-    readonly action: string;
-    readonly opener: HTMLElement;
-  } | null>(null);
   const listed = useQuery({
     queryKey: ownAppsKey(client),
     queryFn: () =>
@@ -37,14 +28,35 @@ export function OwnAppRepositories() {
     retry: false,
   });
   if (!manages) return null;
+  // An API from before the list has no such route.
   if (listed.isError) {
-    // An API from before the list has no such route.
-    return isApiError(listed.error, "NOT_FOUND") ? null : (
+    return isApiError(listed.error, "NOT_FOUND") ? null : listed;
+  }
+  return listed.data?.items.length ? listed : null;
+}
+
+/**
+ * The repositories that reach GitHub with an App of their own, each with the
+ * way to replace its key.
+ */
+export function OwnAppRepositories({
+  listed,
+}: {
+  // Not read again here: a failed read would start over as this is mounted.
+  readonly listed: NonNullable<ReturnType<typeof useOwnApps>>;
+}) {
+  const { t } = useI18n();
+  const [replacing, setReplacing] = useState<{
+    readonly id: string;
+    readonly action: string;
+    readonly opener: HTMLElement;
+  } | null>(null);
+  if (listed.isError) {
+    return (
       <LoadFailure error={listed.error} onRetry={() => void listed.refetch()} />
     );
   }
   const items = listed.data?.items ?? [];
-  if (items.length === 0) return null;
   const close = () => setReplacing(null);
   return (
     <SettingsSection

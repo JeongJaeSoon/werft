@@ -76,13 +76,9 @@ export const deleteConversationSearch = ({
  */
 export function HiddenConversationsScreen() {
   const { t } = useI18n();
-  const cleanups = useHasPermission("session.workspace_list");
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
-      <Page
-        title={t("menu.sessions")}
-        description={t(cleanups ? "sessionList.adminIntro" : "sessions.intro")}
-      >
+      <Page title={t("menu.sessions")}>
         <HiddenConversations />
       </Page>
     </ToastProvider>
@@ -140,7 +136,7 @@ function HiddenConversations() {
     });
   }, [news, t, notify, navigate]);
   return (
-    <div className="flex min-w-0 flex-col gap-10 [--werft-stack-gap:var(--werft-space-10)]">
+    <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:var(--werft-space-4)]">
       <SessionTabs
         value="hidden"
         counts={sessions.data}

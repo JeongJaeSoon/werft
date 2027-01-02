@@ -37,11 +37,11 @@ export interface SettingsSectionProps {
    */
   readonly actions?: ReactNode | undefined;
   /**
-   * Draws the body in one card, for content that is not already a framed
-   * table or row list (a form, a paragraph, an empty state).
+   * Draws a line over the body, for content that is not already a table or a
+   * row list (a form, a paragraph).
    */
   readonly box?: boolean | undefined;
-  /** SettingRows in their own card under the body. */
+  /** SettingRows in a list of their own under the body. */
   readonly rows?: ReactNode | undefined;
   /** What a button in the rows was pressed to read, under them. */
   readonly result?: ReactNode | undefined;
@@ -82,7 +82,10 @@ export function SettingsSection({
   const content = (
     <>
       {children && box ? (
-        <div className="flex min-w-0 flex-col gap-4 rounded-card bg-card p-4 shadow-card">
+        <div
+          data-slot="settings-box"
+          className="flex min-w-0 flex-col gap-4 border-t py-4"
+        >
           {children}
         </div>
       ) : (
@@ -106,11 +109,10 @@ export function SettingsSection({
       id={id}
       tabIndex={tabIndex}
       aria-labelledby={titleId}
-      // A page may zero the row padding so unframed rows sit on its edge;
-      // the section's rows and tables are in a box, which needs it back.
       className={cn(
-        "flex min-w-0 flex-col gap-(--werft-space-heading) [--werft-row-padding-x:var(--werft-space-4)]",
+        "flex min-w-0 flex-col gap-(--werft-space-heading) [&>section+section]:mt-3 [&>ul+section]:mt-3",
         tabIndex === -1 && "outline-none",
+        said && description && Heading === "h3" && "-mt-2",
         className,
       )}
     >
@@ -130,7 +132,7 @@ export function SettingsSection({
         <div
           className={cn(
             "flex flex-wrap items-center gap-x-3 gap-y-2",
-            said ? "flex-none" : "min-h-8 justify-between",
+            said ? "flex-none" : "min-h-6 justify-between",
             said && !badge && !actions && "sr-only",
           )}
         >
@@ -151,7 +153,14 @@ export function SettingsSection({
             {badge}
           </div>
           {actions ? (
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div
+              className={cn(
+                // On a line of its own, a press reaches over the first row's edge.
+                "flex min-w-0 flex-wrap items-center gap-2 max-md:relative max-md:z-1",
+                !said && "-my-1 max-md:-my-1.5",
+                !said && description && "max-md:mb-0",
+              )}
+            >
               {actions}
             </div>
           ) : null}
@@ -159,7 +168,7 @@ export function SettingsSection({
         {description ? (
           <div
             id={descriptionId}
-            className="m-0 text-pretty text-description text-muted-foreground leading-5"
+            className="m-0 text-pretty text-description text-muted-foreground"
           >
             {description}
           </div>

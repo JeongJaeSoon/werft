@@ -24,17 +24,20 @@ import { bookedWords, hidingQuery } from "./hidden-conversation.tsx";
 export const topicLink = (agentId: string, topicId: string) =>
   `${window.location.origin}/dm/${agentId}?topic=${topicId}`;
 
-/**
- * Copies the address of a person's own 1:1, or of a thread in it, which an
- * owner who sees neither finds it by.
- */
+/** The address of an agent's talk with its team. */
+export const teamTalkLink = (agentId: string, topicId: string) =>
+  `${window.location.origin}/dm/${agentId}?tab=team&topic=${topicId}`;
+
+/** The address of a session, which opens it where it is talked in. */
+export const sessionLink = (sessionId: string) =>
+  `${window.location.origin}/sessions/${sessionId}`;
+
+/** Copies a talk's address, which an owner who does not see it finds it by. */
 export function CopyTopicLink({
-  agentId,
-  topicId,
+  link,
   className = "text-caption",
 }: {
-  readonly agentId: string;
-  readonly topicId: string;
+  readonly link: string;
   readonly className?: string;
 }) {
   const { t } = useI18n();
@@ -48,7 +51,7 @@ export function CopyTopicLink({
         icon="none"
         label={t("hiddenConversations.copyLink")}
         copiedLabel={t("agent.card.copied")}
-        value={topicLink(agentId, topicId)}
+        value={link}
         onResult={(copied) => setFailed(!copied)}
       />
       {failed ? (
@@ -141,13 +144,11 @@ export function HiddenSession({
 
 /** Where a hidden topic was in the person's own DM, who brings it back. */
 export function HiddenTopicText({
-  agentId,
-  topicId,
+  link,
   deletion,
   in_slack,
 }: Pick<DmHiddenTopic, "deletion" | "in_slack"> & {
-  readonly agentId: string;
-  readonly topicId: string;
+  readonly link: string;
 }) {
   const { t } = useI18n();
   return (
@@ -167,8 +168,7 @@ export function HiddenTopicText({
             </Link>
           </TextLink>{" "}
           <CopyTopicLink
-            agentId={agentId}
-            topicId={topicId}
+            link={link}
             // A link within the line, as the one before it.
             className="ms-1 align-baseline text-[length:inherit] leading-[inherit] underline"
           />
@@ -178,24 +178,23 @@ export function HiddenTopicText({
   );
 }
 
-/** In place of one topic of a DM: hidden, or not there at all. */
+/** In place of one thread: hidden, or not there at all. */
 export function MissingTopic({
-  agentId,
-  topicId,
+  conversation,
+  link,
   notFound,
 }: {
-  readonly agentId: string;
-  readonly topicId: string;
+  readonly conversation: string;
+  readonly link: string;
   readonly notFound: ReactNode;
 }) {
   const { client } = useWerft();
-  const read = useQuery(hidingQuery(client, topicId));
+  const read = useQuery(hidingQuery(client, conversation));
   const hidden = read.data?.hidden;
   if (hidden)
     return (
       <HiddenTopicText
-        agentId={agentId}
-        topicId={topicId}
+        link={link}
         deletion={hidden.deletion}
         in_slack={hidden.in_slack}
       />

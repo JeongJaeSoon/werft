@@ -20,10 +20,12 @@ import {
   Page,
   PageHeadWhile,
   PageSaysContext,
+  PhoneHeaderButton,
   Tabs,
   TabsContent,
   Link as TextLink,
 } from "@werft-ai/ui";
+import { MessageSquare } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
 import {
@@ -75,11 +77,6 @@ import {
   agentSearch,
   useAgentTabs,
 } from "./agent-detail/navigation.ts";
-import {
-  NewSessionAction,
-  NewSessionButton,
-  useNewSessionStart,
-} from "./agent-detail/new-session.tsx";
 import { OverviewTab } from "./agent-detail/overview-tab.tsx";
 import { PermissionsTab } from "./agent-detail/permissions-tab.tsx";
 import {
@@ -204,8 +201,18 @@ function AgentView({
     if (!at || at === document.body || at.closest("[hidden]"))
       pageName.current?.focus();
   }, [tab]);
-  const newSession = useNewSessionStart(detail);
   const serverTitle = useAgentMcpTitle(agent.id, server);
+  // As the lists: an agent nobody can talk to yet, or any more, has no talk to
+  // open. Whoever reads this page is in the talk with its team.
+  const talk =
+    agent.status !== "archived" &&
+    (agent.emergency_stop || (agent.status === "active" && published(agent)))
+      ? ({
+          to: "/dm/$agentId",
+          params: { agentId: agent.id },
+          search: { tab: "team" },
+        } as const)
+      : null;
   const managers = useAgentManagerNames(agent.id);
   const canStop =
     actions.includes("agent.emergency_stop") &&
@@ -366,18 +373,33 @@ function AgentView({
             ),
             actions: (
               <>
-                <NewSessionAction
-                  start={newSession}
-                  audience={agent}
-                  toHistory={historyLink}
-                />
+                {talk ? (
+                  <Button
+                    asChild={true}
+                    variant="outline"
+                    // Pressed often, so what stands beside it is set apart.
+                    className="md:not-last:mr-2"
+                  >
+                    <Link {...talk}>{t("roster.openChat")}</Link>
+                  </Button>
+                ) : null}
                 {stop}
               </>
             ),
             phoneActions: (
               <>
                 {stop}
-                <NewSessionButton start={newSession} audience={agent} inMenu />
+                {talk ? (
+                  <PhoneHeaderButton
+                    asChild={true}
+                    aria-label={t("roster.openChat")}
+                    title={t("roster.openChat")}
+                  >
+                    <Link {...talk}>
+                      <MessageSquare aria-hidden="true" />
+                    </Link>
+                  </PhoneHeaderButton>
+                ) : null}
               </>
             ),
           }
@@ -401,7 +423,11 @@ function AgentView({
       <OwnerlessAlert agent={agent} onAdmins={() => open("permissions")} />
       {manages ? <DepartedRequesterSessions agentId={agent.id} /> : null}
       {manages && agent.status !== "archived" ? (
-        <MissingConnections agentId={agent.id} onSlack={() => open("slack")} />
+        <MissingConnections
+          agentId={agent.id}
+          here={tab === "slack"}
+          onSlack={() => open("slack")}
+        />
       ) : null}
       {manages && !published(agent) && agent.status !== "archived" ? (
         <UnpublishedAlert detail={detail} activation={activation} />

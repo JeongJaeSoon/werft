@@ -517,7 +517,7 @@ async function openPendingTask(
     ...opening,
     ...carried,
     ...(fileIds.length > 0 && { files: { ids: fileIds, ofInputs: true } }),
-    ...(task.wokenBy && { wokenBy: task.wokenBy }),
+    ...(task.wokenBy ? { wokenBy: task.wokenBy } : { goesOn: true as const }),
     shareScope: task.shareScope ?? undefined,
     ...(staysPrivate && { staysPrivate: true }),
     parent: { conversationId: task.conversationId },

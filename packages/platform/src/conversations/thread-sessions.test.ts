@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { Caller } from "../access-control/index.ts";
+import { ThreadContinued } from "../sessions/index.ts";
 import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
 import {
   createThreadSessionRouter,
@@ -32,6 +33,10 @@ function routerOf(options: {
   found?: SessionLinkRecord | null;
   opened?: string | null;
   attachedSession?: string;
+  /** The sessions of the thread's closed links, the newest first. */
+  closed?: string[];
+  /** By an ended session, the one that goes on from it already. */
+  goneOnIn?: Record<string, string>;
 }) {
   const calls: unknown[][] = [];
   const router = createThreadSessionRouter({
@@ -57,12 +62,19 @@ function routerOf(options: {
         calls.push(["reopen", linkId, ts]);
         return link({ openedByTs: ts });
       },
+      closedSessions: async () => options.closed ?? [],
     },
     sessions: {
       createSession: async (_caller, input) => {
         calls.push(["createSession", input]);
+        const next = options.goneOnIn?.[input.carry?.sessionId ?? ""];
+        if (next !== undefined) throw new ThreadContinued(next as never);
         return { session_id: "sess-new" } as never;
       },
+      endedInSlack: async (_caller, sessionId, askedOf = sessionId) =>
+        sessionId === "sess-open"
+          ? null
+          : ({ sessionId, turns: [], thread: { askedOf } } as never),
       appendMessage: async (_caller, sessionId, input) => {
         calls.push(["appendMessage", sessionId, input.idempotencyKey]);
         return {} as never;
@@ -387,6 +399,70 @@ describe("the thread session router", () => {
       "conv-1",
       { teamId: "T1", channelId: "C1", threadTs: "1.0" },
     ]);
+  });
+});
+
+describe("an opening that goes on from the thread's last work", () => {
+  const opening = {
+    message: "and the rest",
+    shareScope: undefined,
+    parent: { conversationId: "conv-1" as never },
+    goesOn: true as const,
+  };
+  /** Of each try to make the session: what it goes on from, and its talk. */
+  const triesOf = (calls: unknown[][]) =>
+    calls
+      .filter(([call]) => call === "createSession")
+      .map(([, input]) => {
+        const { carry, talkId } = input as {
+          carry?: { sessionId: string; thread: { askedOf: string } };
+          talkId?: string;
+        };
+        return [carry?.sessionId, carry?.thread.askedOf, talkId];
+      });
+
+  test("takes the newest of the thread's ended sessions", async () => {
+    const { router, calls } = routerOf({ closed: ["sess-2", "sess-1"] });
+    await router.open(caller, link(), opening);
+    expect(triesOf(calls)).toEqual([["sess-2", "sess-2", undefined]]);
+  });
+
+  test("starts anew in a thread that had none, and where nobody asked for it", async () => {
+    const first = routerOf({});
+    await first.router.open(caller, link(), opening);
+    const unasked = routerOf({ closed: ["sess-1"] });
+    const { goesOn: _, ...woken } = opening;
+    await unasked.router.open(caller, link(), woken);
+    const anew = [[undefined, undefined, undefined]];
+    expect(triesOf(first.calls)).toEqual(anew);
+    expect(triesOf(unasked.calls)).toEqual(anew);
+  });
+
+  test("goes on from the one that already did, or anew while that one works", async () => {
+    const ended = routerOf({
+      closed: ["sess-1"],
+      goneOnIn: { "sess-1": "sess-2" },
+    });
+    await ended.router.open(caller, link(), opening);
+    expect(triesOf(ended.calls)).toEqual([
+      ["sess-1", "sess-1", undefined],
+      ["sess-2", "sess-1", undefined],
+    ]);
+    const open = routerOf({
+      closed: ["sess-1"],
+      goneOnIn: { "sess-1": "sess-open" },
+    });
+    await open.router.open(caller, link(), opening);
+    expect(triesOf(open.calls)).toEqual([
+      ["sess-1", "sess-1", undefined],
+      [undefined, undefined, undefined],
+    ]);
+  });
+
+  test("is a new thread of the person's own talk in a DM", async () => {
+    const { router, calls } = routerOf({ closed: ["sess-1"] });
+    await router.open(caller, link(), { ...opening, shareScope: "private" });
+    expect(triesOf(calls)).toEqual([["sess-1", "sess-1", "conv-1"]]);
   });
 });
 

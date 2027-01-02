@@ -82,15 +82,12 @@ const answerable = (count: number, more = false) => ({
 });
 
 describe("the phone's header line", () => {
-  test("a page of More: its title on the line, the way back to More, no new conversation, the h1 kept for screen readers", async () => {
+  test("a page of More: its title on the line, the way back to More, the h1 kept for screen readers", async () => {
     renderAt("/achievements", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("성과"));
     const back = within(line).getByRole("link", { name: "뒤로" });
     expect(back.getAttribute("href")).toBe("/more");
-    expect(
-      within(line).queryByRole("button", { name: "새 대화" }) === null,
-    ).toBe(true);
     // Still the page's h1, so a page change has somewhere to put focus.
     await screen.findByRole("heading", { level: 1, name: "성과" });
     expect(titledByLine()).toBe(true);
@@ -197,14 +194,11 @@ describe("the phone's header line", () => {
     expect(held().tabs).toEqual([["루틴", "추적 중인 작업"]]);
   });
 
-  test("the agents: their title, no way back, the new agent's button and no pen", async () => {
+  test("the agents: their title, no way back and the new agent's button", async () => {
     const { history } = renderAt("/agents", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
-    expect(
-      within(line).queryByRole("button", { name: "새 대화" }) === null,
-    ).toBe(true);
     expect(titledByLine()).toBe(true);
     // The page's own button is the line's, not twice.
     const [add, ...others] = screen.getAllByRole("button", {
@@ -216,78 +210,14 @@ describe("the phone's header line", () => {
     await waitFor(() => expect(history.location.pathname).toBe("/agents/new"));
   });
 
-  test("the phone pen opens the new conversation dialog", async () => {
-    const { history } = renderAt("/inbox", signedIn);
-    const line = await header();
-    within(line).getByRole("button", { name: "새 대화" }).click();
-    const dialog = await screen.findByRole("dialog", { name: "새 대화" });
-    within(dialog).getByRole("textbox", { name: "첫 글" });
-    expect(history.location.pathname).toBe("/inbox");
-  });
-
-  // The pen follows the sidebar's [New conversation]: on every work screen a
-  // person without sessions:write sees it off, with the sidebar's reason.
   const readOnly = {
     "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")),
   };
-  const MISSING_SCOPE = "워크스페이스의 멤버만 할 수 있습니다.";
-  for (const [path, title] of [
-    ["/my-sessions", "내 세션"],
-    ["/dm/agent-1", "대화"],
-    // No fake for the session, so its read fails and the list's name stands in.
-    ["/sessions/session-1", "내 세션"],
-    ["/inbox", "수신함"],
-  ] as const) {
-    test(`${path}: a person who cannot write sessions sees the pen off, and a tap says why, not gone`, async () => {
-      renderAt(path, readOnly);
-      const line = await header();
-      await waitFor(() => expect(headerTitle(line)).toBe(title));
-      expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
-      const pen = within(line).getByRole("button", { name: "새 대화" });
-      // Kept on the focus and the tap, which a disabled button is not.
-      expect(pen.getAttribute("aria-disabled")).toBe("true");
-      expect((pen as HTMLButtonElement).disabled).toBe(false);
-      // Off to the eye, as the withheld buttons around it.
-      for (const token of [
-        "aria-disabled:opacity-50",
-        "aria-disabled:hover:bg-transparent",
-        "aria-disabled:hover:text-muted-foreground",
-      ]) {
-        expect(pen.className.split(/\s+/)).toContain(token);
-      }
-      expect(document.querySelector('[role="tooltip"]')).toBeNull();
-      await (await setupUser()).click(pen);
-      await waitFor(() =>
-        expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
-          MISSING_SCOPE,
-        ),
-      );
-    });
 
-    test(`${path}: a person who can write sessions gets the pen on`, async () => {
-      renderAt(path, signedIn);
-      const line = await header();
-      await waitFor(() => expect(headerTitle(line)).toBe(title));
-      const pen = within(line).getByRole("button", { name: "새 대화" });
-      expect(pen.getAttribute("aria-disabled")).toBeNull();
-      expect((pen as HTMLButtonElement).disabled).toBe(false);
-    });
-  }
-
-  test("the agents have no pen, for a person who cannot write sessions either", async () => {
-    renderAt("/agents", readOnly);
-    const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
-    expect(within(line).queryByRole("button", { name: "새 대화" })).toBeNull();
-    expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
-  });
-
-  test("a session: [New conversation], back to the sessions, no tab line", async () => {
+  test("a session: back to the sessions, no tab line", async () => {
     renderAt("/sessions/session-1", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("내 세션"));
-    const start = within(line).getByRole("button", { name: "새 대화" });
-    expect(start.getAttribute("title")).toBe("새 대화");
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
     ).toBe("/my-sessions");
@@ -310,7 +240,7 @@ describe("the phone's header line", () => {
     expect(titledByLine()).toBe(true);
   });
 
-  test("a session puts its side panel's button on the line before [New conversation], and says neither its title nor its state twice", async () => {
+  test("a session puts its side panel's button on the line, and says neither its title nor its state twice", async () => {
     const summary = workSession("결제 오류 살피기", "idle");
     renderAt(`/sessions/${summary.id}`, {
       ...signedIn,
@@ -321,10 +251,6 @@ describe("the phone's header line", () => {
     const opener = await within(line).findByRole("button", {
       name: "옆 칸 열기",
     });
-    const start = within(line).getByRole("button", { name: "새 대화" });
-    expect(
-      opener.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
     // The page's own button gives way to the line's below md.
     const heading = await screen.findByRole("heading", { level: 1 });
     const pageHead = heading.closest("header") as HTMLElement;
@@ -377,9 +303,10 @@ describe("the phone's header line", () => {
     });
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("캐시만 읽는 세션"));
+    // Once to learn where the session opens, and once by its screen.
     expect(
       api.calls.filter(({ path }) => path === `/v1/sessions/${summary.id}`),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     const detail = services.queryClient
       .getQueryCache()
       .getAll()

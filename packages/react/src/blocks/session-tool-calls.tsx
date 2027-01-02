@@ -6,7 +6,7 @@ import {
   Text,
   VisibleText,
 } from "@werft-ai/ui";
-import type { JSX } from "react";
+import { Fragment, type JSX, type ReactNode } from "react";
 
 import {
   CallView,
@@ -14,6 +14,7 @@ import {
   isLong,
 } from "../components/session/call-view.tsx";
 import { formatSpan } from "./format-span.ts";
+import { type AddressAsk, addressAskOf } from "./session-address-ask.ts";
 import type { ChatItem } from "./session-chat.tsx";
 import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
@@ -34,6 +35,26 @@ function CallEnd({ call }: { readonly call: ToolCallItem }) {
       {t("sessions.status.stopped")}
     </Text>
   ) : null;
+}
+
+/** The calls made in a row, and under them what those asked a person for. */
+export function ToolCallsAndAsks({
+  calls,
+  asking,
+}: {
+  readonly calls: readonly ToolCallItem[];
+  /** The card of an address the agent offers to ask for. */
+  readonly asking: ((ask: AddressAsk) => ReactNode) | undefined;
+}): JSX.Element {
+  return (
+    <div className="w-full min-w-0">
+      <ToolCalls calls={calls} />
+      {calls.map((call) => {
+        const ask = asking && addressAskOf(call);
+        return ask ? <Fragment key={call.id}>{asking(ask)}</Fragment> : null;
+      })}
+    </div>
+  );
 }
 
 /**

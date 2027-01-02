@@ -1,6 +1,6 @@
 export const agentSkillsKo = {
   "agentSkills.empty": "이 에이전트가 쓰는 스킬이 없습니다.",
-  "agentSkills.library": "스킬",
+  "agentSkills.library": "워크스페이스 스킬",
   "agentSkills.fromWorkspace": "워크스페이스",
   "agentSkills.locked": "워크스페이스가 정한 것이라 여기서 바꿀 수 없습니다.",
   "agentSkills.noVersion": "현재 버전 없음",
@@ -53,7 +53,7 @@ export const agentSkillsKo = {
 
 export const agentSkillsEn = {
   "agentSkills.empty": "This agent uses no skills.",
-  "agentSkills.library": "Skills",
+  "agentSkills.library": "Workspace skills",
   "agentSkills.fromWorkspace": "Workspace",
   "agentSkills.locked": "Set by the workspace, so it cannot be changed here.",
   "agentSkills.noVersion": "No current version",
@@ -106,7 +106,7 @@ export const agentSkillsEn = {
 
 export const agentSkillsJa = {
   "agentSkills.empty": "このエージェントが使うスキルはありません。",
-  "agentSkills.library": "スキル",
+  "agentSkills.library": "ワークスペースのスキル",
   "agentSkills.fromWorkspace": "ワークスペース",
   "agentSkills.locked":
     "ワークスペースで決めているため、ここでは変更できません。",

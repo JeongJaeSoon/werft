@@ -4,9 +4,9 @@ import {
   MESSAGE_MAX_BYTES,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
+import { EARLIER_POSTS_LABEL } from "../data-block.ts";
 import {
   createOwnAccountWork,
-  EARLIER_POSTS_LABEL,
   type OwnAccountWorkDeps,
 } from "./own-account-work.ts";
 import type { AccountAskChosen } from "./ports/account-ask-pass-store.ts";
@@ -137,13 +137,19 @@ describe("doing what a person chose of their own account", () => {
       const { body, origin } = opens[0] as {
         body: { message: string };
         origin: {
-          intake: { sources: { direct: unknown[] }; standings: unknown[] };
+          intake: {
+            ownMessageLength: number;
+            sources: { direct: unknown[] };
+            standings: unknown[];
+          };
         };
       };
       expect(body.message).toBe(
         `yes, do that\n\n${EARLIER_POSTS_LABEL}\n<<<DATA\n| is there room on Friday?\nDATA>>>\n<<<DATA\n| book it for two\nDATA>>>`,
       );
-      const { sources, standings } = origin.intake;
+      const { ownMessageLength, sources, standings } = origin.intake;
+      // Whoever reads the session sees their words alone.
+      expect(body.message.slice(0, ownMessageLength)).toBe("yes, do that");
       expect(sources.direct.map((source) => JSON.stringify(source))).toEqual([
         expect.stringContaining("1700000000.000110"),
         expect.stringContaining("1700000000.000150"),

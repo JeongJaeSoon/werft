@@ -26,6 +26,8 @@ import {
   SettingsSection,
   Skeleton,
   StatusText,
+  StepActions,
+  type StepsItem,
   Table,
   TableBody,
   TableCell,
@@ -282,7 +284,7 @@ function NameKeptRow({ app }: { readonly app: SlackSystemApp }) {
 }
 
 /** Makes the app where there is none, then goes to Slack's approval screen. */
-function useInstallStart(onOutcome: OnOutcome) {
+export function useInstallStart(onOutcome: OnOutcome) {
   const { t } = useI18n();
   const { leave } = useAppServices();
   const { client, id, refresh } = useWorkspace();
@@ -304,6 +306,35 @@ function useInstallStart(onOutcome: OnOutcome) {
       void refresh();
     },
   });
+}
+
+/** Installing it as the last step of a workspace's first Slack setup. */
+export function slackSystemStep(
+  t: Translate,
+  start: ReturnType<typeof useInstallStart>,
+  now: boolean,
+): StepsItem {
+  return {
+    id: "notify",
+    title: t("slack.steps.notify"),
+    state: now ? "now" : "todo",
+    description: now ? t("slack.steps.notifyBody") : undefined,
+    body: now ? (
+      <StepActions>
+        <Button
+          type="button"
+          disabled={start.isPending}
+          busy={start.isPending && t("slackSystem.install.starting")}
+          aria-label={
+            start.isPending ? undefined : t("slackSystem.install.action")
+          }
+          onClick={() => start.mutate(false)}
+        >
+          {t("steps.install")}
+        </Button>
+      </StepActions>
+    ) : undefined,
+  };
 }
 
 /** Nobody knows whether Slack made the app: a person looks, then goes on. */
@@ -432,6 +463,7 @@ function ConnectedRows({
       />
       <SettingRow
         title={t("slackSystem.last")}
+        describesValue
         description={
           last
             ? `${formatTableDateTime(last.at, locale, { now: Date.now() })} · ${t(LAST_KEY[last.status])}`
@@ -514,7 +546,7 @@ export function SlackSystemNotices() {
   return (
     <details
       {...sectionTarget("slack-system-notices")}
-      className="group/notices scroll-mt-4 rounded-card bg-card shadow-card outline-none"
+      className="group/notices scroll-mt-4 border-t outline-none"
     >
       <summary
         data-slot="fold-head"

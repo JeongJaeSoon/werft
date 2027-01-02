@@ -644,7 +644,7 @@ function Reading({
       aria-label={t("auditView.reading")}
       className="flex min-w-0 flex-col gap-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <strong className="[overflow-wrap:anywhere]">
             {`${t("auditView.reading")}: ${t(opened.label)} · ${opened.reason.justification_reference} · ${opened.reason.justification}`}
@@ -746,8 +746,7 @@ function Block({
   );
 }
 
-const CARD =
-  "flex min-w-0 flex-col gap-3 rounded-card border border-border bg-card p-4";
+const TURN = "flex min-w-0 flex-col gap-3 border-t pt-4";
 
 const RESULT_WITHHELD = {
   personal_connection: "auditView.toolPersonal",
@@ -891,7 +890,7 @@ function SessionPage({
         <Text variant="meta">{t("auditView.answerNote")}</Text>
       ) : null}
       {page.turns.items.map(({ tools, ...turn }) => (
-        <article key={turn.turn_id} className={CARD}>
+        <article key={turn.turn_id} className={TURN}>
           <Text variant="meta">{formatTimestamp(turn.created_at, locale)}</Text>
           <Block label={t("auditView.instruction")} author={turn.author_kind}>
             {turn.message_hidden ? t("auditView.hidden") : turn.message}
@@ -978,7 +977,7 @@ function ConversationPage({
   const { t, locale } = useI18n();
   if (page.items.length === 0) return <Text>{t("auditView.empty")}</Text>;
   return page.items.map((item) => (
-    <article key={item.turn.id} className={CARD}>
+    <article key={item.turn.id} className={TURN}>
       <Text variant="meta">
         {formatTimestamp(item.turn.started_at, locale)}
       </Text>

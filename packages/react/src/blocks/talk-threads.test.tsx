@@ -62,8 +62,8 @@ describe("스레드 목록", () => {
     );
     expect(
       view.getAllByRole("heading").map((heading) => heading.textContent),
-    ).toEqual(["내 답을 기다림 1", "쉬는 중 1"]);
-    const waiting = view.getByRole("region", { name: "내 답을 기다림 1" });
+    ).toEqual(["내 답을 기다림1", "쉬는 중1"]);
+    const waiting = view.getByRole("region", { name: "내 답을 기다림" });
     const link = within(waiting).getByRole("link");
     expect(link.getAttribute("href")).toBe("#b");
     expect(link.textContent).toContain("허용을 기다림");
@@ -79,7 +79,42 @@ describe("스레드 목록", () => {
     );
     expect(
       view.getAllByRole("heading").map((heading) => heading.textContent),
-    ).toEqual(["내 답을 기다림 1", "쉬는 중"]);
+    ).toEqual(["내 답을 기다림1", "쉬는 중"]);
+  });
+
+  test("끝난 것은 접혀 있고, 펴면 스레드를 보고 돌아와도 펴져 있다", async () => {
+    const threads = [row("a", "resting"), row("b", "ended")];
+    const more = <button type="button">더 보기</button>;
+    const view = draw(
+      <ThreadList threads={threads} renderLink={to} more={more} />,
+    );
+    const user = await setupUser();
+    const ended = view.getByRole("button", { name: "끝남" });
+    expect(ended.getAttribute("aria-expanded")).toBe("false");
+    expect(view.getAllByRole("link").length).toBe(1);
+    // What more there is would go in where nothing shows it.
+    expect(view.queryByRole("button", { name: "더 보기" }) === null).toBe(true);
+    await user.click(ended);
+    expect(view.getAllByRole("link").length).toBe(2);
+    expect(view.getByRole("button", { name: "더 보기" })).toBeTruthy();
+    view.unmount();
+    const again = draw(<ThreadList threads={threads} renderLink={to} />);
+    expect(again.getAllByRole("link").length).toBe(2);
+    await user.click(again.getByRole("button", { name: "끝남 1" }));
+    expect(again.getAllByRole("link").length).toBe(1);
+  });
+
+  test("서버가 센 수가 있으면 읽은 줄이 아니라 그 수를 적는다", () => {
+    const view = draw(
+      <ThreadList
+        threads={[row("a", "working"), row("b", "resting")]}
+        counts={{ working: 7 }}
+        renderLink={to}
+      />,
+    );
+    expect(
+      view.getAllByRole("heading").map((heading) => heading.textContent),
+    ).toEqual(["진행 중7", "쉬는 중"]);
   });
 
   test("[스레드] 단추는 기다리는 수를 말로도 읽는다", () => {
@@ -102,6 +137,18 @@ test("스레드 줄은 무엇을 여는지 이름으로 말하고, 열린 스레
   const line = view.getByRole("link", { name: "스레드 열기: 릴리스 노트" });
   expect(line.getAttribute("aria-current")).toBe("true");
   expect(line.textContent).toBe("릴리스 노트진행 중");
+});
+
+test("내 말의 줄은 이름으로 끝난다", () => {
+  const view = draw(
+    <ThreadLine
+      title="릴리스 노트"
+      state="진행 중"
+      side="self"
+      renderLink={(link) => to("a", link)}
+    />,
+  );
+  expect(view.container.textContent).toBe("진행 중릴리스 노트");
 });
 
 describe("내 말을 옮기는 메뉴", () => {

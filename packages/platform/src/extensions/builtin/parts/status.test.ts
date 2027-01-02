@@ -693,6 +693,40 @@ describe("[보안] who is told what of an agent's standing", () => {
     });
   });
 
+  test("a server nobody can sign in to yet is an owner's to set up, and no one's to connect", async () => {
+    const over = {
+      connections: async () => ({
+        ...connections,
+        mcpServers: [
+          {
+            name: "google-drive",
+            state: "not_prepared" as const,
+            toolsOff: [],
+          },
+        ],
+      }),
+    };
+    const first = {
+      state: "not_prepared",
+      reason: expect.stringContaining("ask no one to"),
+      who: agentWhoOf("workspace_owner"),
+      where: expect.anything(),
+    };
+    for (const [reader, server] of [
+      [{ alone: OWNER }, { mcp_server: "google-drive" }],
+      [{ alone: MEMBER, assistantOf: MEMBER }, { mcp_server: "google-drive" }],
+      [{ alone: MEMBER }, { mcp_servers: 1 }],
+    ] as const) {
+      const told = await asking(reader, over)();
+      expect(told.connections).toContain(
+        "1 a workspace owner has to finish setting up",
+      );
+      expect(told.connections).not.toContain("without a sign-in");
+      expect(told.attention).toContainEqual({ ...server, ...first });
+      expect(JSON.stringify(told.attention)).not.toContain("sign_in_needed");
+    }
+  });
+
   test("a tool off in the list of the assistant's person is theirs to turn on, and any other an owner's", async () => {
     const { mcp_servers } = await asking(
       { alone: MEMBER, assistantOf: MEMBER },

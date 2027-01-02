@@ -400,7 +400,7 @@ export function UsageDetails({
   return (
     <div className="flex min-w-0 flex-col gap-8 pt-2">
       <div className="flex flex-col gap-3">
-        <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-5">
+        <dl className="m-0 grid grid-cols-2 gap-4">
           <Figure label={words.total} value={known(total, measure.text)} />
           <Figure
             label={messages.average[unit]}

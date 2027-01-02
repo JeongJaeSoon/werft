@@ -11,7 +11,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { ChevronRight, MessageSquare } from "lucide-react";
-import { type JSX, type ReactNode, useRef, useState } from "react";
+import { type JSX, useRef, useState } from "react";
 import { useExpired } from "../components/session/expiry.ts";
 import { markdownPlainText } from "../components/session/markdown-text.ts";
 import { QuestionCard } from "../components/session/question-card.tsx";
@@ -23,7 +23,7 @@ import {
   RequestCall,
   useArrival,
 } from "./request-row.tsx";
-import { openedTitle, requestTitle } from "./request-words.tsx";
+import { requestTitle } from "./request-words.tsx";
 import type { SessionActionProps } from "./session-actions.tsx";
 import { chatItems } from "./session-chat.tsx";
 import { withoutRepeats } from "./session-chat-lines.ts";
@@ -34,10 +34,6 @@ import { instructionOf } from "./turn-words.tsx";
 export interface InboxRequestProps extends SessionActionProps {
   readonly sessionId: string;
   readonly request: PendingRequest;
-  /** Names what is asked over it, where the panel is headed with the session. */
-  readonly titled?: boolean;
-  /** Ends the row of a permission's buttons, and stands alone once they are gone. */
-  readonly beside?: ReactNode;
   /**
    * An answer is on its way, and the request leaves the cached lists. Keep
    * this drawn until it settles: a button that goes from under the finger
@@ -99,8 +95,6 @@ function useRequestAnswer(
 export function InboxRequest({
   sessionId,
   request,
-  titled = false,
-  beside,
   unavailable,
   refusal,
   onSend,
@@ -130,14 +124,8 @@ export function InboxRequest({
       className="flex min-w-0 flex-col gap-3 text-control"
       {...arrival}
     >
-      {titled && request.kind === "permission" ? (
-        <h3 className="m-0 font-medium text-control leading-5 break-keep wrap-anywhere">
-          {openedTitle(t, request).node}
-        </h3>
-      ) : null}
       {request.kind === "permission" ? (
         <PermissionBody
-          beside={beside}
           request={request}
           blocked={blocked}
           pending={pending}
@@ -211,7 +199,7 @@ export function InboxRowAnswer({
   onSend,
   onSettled,
   at,
-}: Omit<InboxRequestProps, "titled" | "beside" | "takesOver"> & {
+}: Omit<InboxRequestProps, "takesOver"> & {
   /** Where its row stands in the list. */
   readonly at: number;
 }): JSX.Element | null {
@@ -285,16 +273,14 @@ export function InboxRowAnswer({
 
 function PermissionBody({
   request,
-  beside,
   blocked,
   pending,
   expired,
   send,
   error,
-}: BodyProps &
-  Pick<InboxRequestProps, "beside"> & {
-    readonly request: Extract<PendingRequest, { kind: "permission" }>;
-  }) {
+}: BodyProps & {
+  readonly request: Extract<PendingRequest, { kind: "permission" }>;
+}) {
   const { t } = useBlockText();
   const [denying, setDenying] = useState(false);
   // Not `disabled` while sending: that takes focus off the button.
@@ -307,10 +293,7 @@ function PermissionBody({
     <>
       <RequestCall request={request} over={expired} />
       {expired ? (
-        <>
-          <FieldError>{error}</FieldError>
-          {beside ? <div>{beside}</div> : null}
-        </>
+        <FieldError>{error}</FieldError>
       ) : (
         <div data-window-answers className="contents">
           <div
@@ -353,7 +336,6 @@ function PermissionBody({
                 {t("session.answer.allow")}
               </AllowAnswer>
             </RequestAnswers>
-            {beside}
           </div>
           <RefusalNote>{error}</RefusalNote>
         </div>

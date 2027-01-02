@@ -6,7 +6,7 @@ export const secretsKo = {
   "secrets.onlyOne":
     "한 에이전트만 쓰는 값은 그 에이전트의 비밀 값에서 넣습니다.",
   "secrets.elsewhere":
-    "MCP 서버의 키는 {mcp}에서, Slack의 토큰은 {integrations}에서, GitHub의 키는 GitHub에서 정합니다.",
+    "MCP 서버의 키는 {mcp}에서, Slack의 토큰은 {integrations}에서, GitHub의 키는 {github}에서 정합니다.",
   "secrets.workspaceValues.go": "워크스페이스 비밀 값",
   "secrets.column.name": "이름",
   "secrets.column.address": "주소",
@@ -71,6 +71,8 @@ export const secretsKo = {
   "secrets.form.addressHint": "이 주소로 보낼 때만 진짜 값을 붙입니다.",
   "secrets.form.packageFiles":
     "패키지를 내려받는 주소도 함께 열립니다. 그 주소로는 값을 보내지 않습니다.",
+  "secrets.form.packageFilesShut":
+    "패키지를 내려받는 주소는 함께 열리지 않습니다. 오너가 따로 허용해야 합니다: {address}",
   "secrets.form.placement": "넣는 위치",
   "secrets.form.bearer": "Bearer 인증",
   "secrets.form.basic": "Basic 인증의 비밀번호",
@@ -189,7 +191,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.onlyOne":
     "A value only one agent needs goes in that agent's Secrets.",
   "secrets.elsewhere":
-    "Set MCP server keys in {mcp}, Slack tokens in {integrations}, and GitHub keys in GitHub.",
+    "Set MCP server keys in {mcp}, Slack tokens in {integrations}, and GitHub keys in {github}.",
   "secrets.workspaceValues.go": "Workspace secrets",
   "secrets.column.name": "Name",
   "secrets.column.address": "Address",
@@ -257,6 +259,8 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "The real value is attached only on requests to this address.",
   "secrets.form.packageFiles":
     "The address packages are downloaded from opens too. The value is not sent there.",
+  "secrets.form.packageFilesShut":
+    "The address packages are downloaded from does not open with it. An owner must allow it separately: {address}",
   "secrets.form.placement": "Placement",
   "secrets.form.bearer": "Bearer authentication",
   "secrets.form.basic": "Password of Basic authentication",
@@ -375,7 +379,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.onlyOne":
     "1つのエージェントだけが使う値は、そのエージェントのシークレットで登録します。",
   "secrets.elsewhere":
-    "MCP サーバーのキーは{mcp}、Slack のトークンは{integrations}、GitHub のキーは GitHub で設定します。",
+    "MCP サーバーのキーは{mcp}、Slack のトークンは{integrations}、GitHub のキーは {github} で設定します。",
   "secrets.workspaceValues.go": "ワークスペースのシークレット",
   "secrets.column.name": "名前",
   "secrets.column.address": "接続先",
@@ -442,6 +446,8 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "この送信先へのリクエストにだけ本物の値が付きます。",
   "secrets.form.packageFiles":
     "パッケージをダウンロードする接続先も一緒に開きます。そこには値を送りません。",
+  "secrets.form.packageFilesShut":
+    "パッケージをダウンロードする接続先は一緒に開きません。オーナーが別に許可する必要があります: {address}",
   "secrets.form.placement": "挿入位置",
   "secrets.form.bearer": "Bearer 認証",
   "secrets.form.basic": "Basic 認証のパスワード",

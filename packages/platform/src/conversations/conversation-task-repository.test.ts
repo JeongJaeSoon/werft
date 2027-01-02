@@ -446,6 +446,9 @@ describe("a spawn_task's task", () => {
     );
     expect(opening?.message).not.toContain("the note");
     expect(opening?.wokenBy).toEqual(FOLLOW_UP);
+    // Only what a person asks for goes on from the thread's ended work.
+    expect(opening?.goesOn).toBeUndefined();
+    expect((await openingOf("the note"))?.goesOn).toBe(true);
     expect(opening?.titleFrom).toBe("fix the build");
     // The post that asked is an earlier turn's input already.
     expect(opening?.origin?.intake).not.toHaveProperty("topic");

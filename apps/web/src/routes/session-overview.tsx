@@ -24,6 +24,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableFooter,
   TableHead,
   TableHeader,
@@ -33,6 +34,7 @@ import {
 } from "@werft-ai/ui";
 import { Fragment } from "react";
 import { SessionRowMenu } from "../components/conversation-menu.tsx";
+import { openRow } from "../components/row-link.ts";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
@@ -204,7 +206,7 @@ export function WaitWords({
 }
 
 /** Who asked for a session, as its page says it: a routine for one a routine began. */
-export function useSessionRequester(): (
+function useSessionRequester(): (
   session: SessionSummary,
 ) => string | undefined {
   const { t } = useI18n();
@@ -216,11 +218,7 @@ export function useSessionRequester(): (
 }
 
 /** Who asked for a session, a person with their photo; nothing where nobody is known. */
-export function SessionRequester({
-  session,
-}: {
-  readonly session: SessionSummary;
-}) {
+function SessionRequester({ session }: { readonly session: SessionSummary }) {
   const name = useSessionRequester()(session);
   if (name === undefined) return null;
   const person =
@@ -242,7 +240,7 @@ export function SessionRequester({
 }
 
 /** Where a session was started: its routine's times, else the surface and its Slack channel. */
-export function useSessionSource(): (session: SessionSummary) => string {
+function useSessionSource(): (session: SessionSummary) => string {
   const { t, locale } = useI18n();
   return (session) => {
     const routine = session.routine_source;
@@ -318,57 +316,43 @@ function Row({
       (AT_WORK.has(state) ? t("sessionList.inProgress") : unknown))
     );
   return (
-    <TableRow data-slot="session-admin-row" data-status={session.status}>
+    <TableRow
+      data-slot="session-admin-row"
+      data-status={session.status}
+      className="cursor-pointer"
+      onClick={openRow}
+    >
       <TableCell
         lead={session.agent ? <AgentFace agent={session.agent} /> : <span />}
         leadOnPhone
         summary={
-          // One line, its parts 4px apart, "·" a part of its own. Too narrow,
-          // the requester's name gives way before the agent's, and both before
-          // the state; the time stays whole. How long it has waited says more
-          // than when it started. Each step is 10,000 times the next, as a part
-          // that gives a fraction of a pixel already ends in "…".
-          <span className="flex min-w-0 items-center gap-1 *:flex-none">
-            <span className="min-w-0 shrink! truncate">
-              <StatusText status={dot}>{status}</StatusText>
-            </span>
-            {wait ? (
-              <span data-slot="row-wait">
-                <WaitWords wait={wait} />
-              </span>
-            ) : null}
-            {detail.length > 0 ? (
-              <span className="min-w-0 shrink-[1e4]! truncate">{detail}</span>
-            ) : null}
-            <span aria-hidden="true">·</span>
-            <span
-              data-slot="row-agent"
-              className="min-w-5 shrink-[1e8]! truncate"
-            >
-              {agentName}
-            </span>
-            {requester ? (
+          // Who asked and of whom tell two rows apart, so what one line cannot
+          // hold goes on to the next. How long it has waited says more than
+          // when it started.
+          <TableFacts
+            oneLine={false}
+            facts={[
               <>
-                <span aria-hidden="true">·</span>
-                <span
-                  data-slot="row-requester"
-                  className="min-w-5 shrink-[1e12]! truncate"
-                >
-                  {requester}
-                </span>
-              </>
-            ) : null}
-            {wait ? null : (
-              <>
-                <span aria-hidden="true">·</span>
+                <StatusText status={dot}>{status}</StatusText>
+                {wait ? (
+                  <span data-slot="row-wait" className="ml-1">
+                    <WaitWords wait={wait} />
+                  </span>
+                ) : null}
+                {detail}
+              </>,
+              agentName,
+              requester,
+              wait ? null : (
                 <TableTime
+                  key="started"
                   value={session.created_at}
                   locale={locale}
                   {...NO_STOP}
                 />
-              </>
-            )}
-          </span>
+              ),
+            ]}
+          />
         }
       >
         <span className="flex min-w-0 items-center gap-2">

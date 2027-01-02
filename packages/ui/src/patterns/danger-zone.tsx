@@ -25,10 +25,10 @@ export type DangerZoneProps = Omit<ComponentProps<"section">, "title"> & {
 
 /**
  * The last section of a settings screen, holding what is hard to undo:
- * a red heading over a card like any other, a row per action. Every zone
+ * a red heading over a list like any other, a row per action. Every zone
  * looks the same: the zone keeps 64px above itself, `className` on the
  * section only places it on the page (scroll and focus targets), and the
- * heading, gap and card sit in a wrapper it cannot reach.
+ * heading, gap and list sit in a wrapper it cannot reach.
  */
 export function DangerZone({
   title,
@@ -50,9 +50,7 @@ export function DangerZone({
       )}
       {...props}
     >
-      {/* A page may zero the row padding so unframed rows sit on its edge;
-          rows inside the card need it back, as in SettingsSection. */}
-      <div className="flex flex-col gap-(--werft-space-heading) [--werft-row-padding-x:var(--werft-space-4)]">
+      <div className="flex flex-col gap-(--werft-space-heading)">
         <Heading id={headingId} className={cn(PART_TITLE, "text-destructive")}>
           {title}
         </Heading>

@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { SessionDetail } from "@werft-ai/contracts";
+import type {
+  AgentDetail,
+  ConnectionOption,
+  SessionDetail,
+} from "@werft-ai/contracts";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
@@ -533,6 +537,99 @@ describe("이어 하는 새 세션", () => {
     expect(
       document.querySelector("[data-slot=carry-refused]")?.textContent,
     ).toContain("에이전트가 멈춰 있어 새 세션을 열 수 없습니다.");
+  });
+
+  const CONNECTION_GONE =
+    "지금 설정의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠져 세션을 시작할 수 없습니다. 쓸 수 있는 연결과 모델로 바꿔 저장하세요.";
+  type Change = (served: {
+    agent: AgentDetail;
+    connections: ConnectionOption[];
+  }) => { agent?: AgentDetail; connections?: ConnectionOption[] };
+  const BLOCKED: Record<string, readonly [Change, string]> = {
+    "월 예산이 0이다": [
+      ({ agent }) => ({
+        agent: {
+          ...agent,
+          agent: {
+            ...agent.agent,
+            awaiting_budget: { owners: ["정서윤"], more_owners: 0 },
+          },
+        },
+      }),
+      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
+    ],
+    "지금 설정을 이 판이 읽을 수 없다": [
+      ({ agent }) => ({ agent: { ...agent, active_settings: null } }),
+      "을 이 판이 읽을 수 없어 세션을 시작하지 못했습니다.",
+    ],
+    "연결이 목록에 없다": [
+      ({ connections }) => ({
+        connections: connections.filter(({ id }) => id !== "anthropic-main"),
+      }),
+      CONNECTION_GONE,
+    ],
+    "모델이 연결에서 빠졌다, 연결이 다른 모델을 제공해도": [
+      ({ connections }) => ({
+        connections: connections.map((listed) =>
+          listed.id === "anthropic-main"
+            ? { ...listed, models: ["claude-haiku-5"] }
+            : listed,
+        ),
+      }),
+      CONNECTION_GONE,
+    ],
+  };
+  /** The routes with the agent and the connections read as changed. */
+  async function changed(change: Change): Promise<Routes> {
+    const served = await routes(viewer);
+    const read = async <T,>(path: string) =>
+      (await (await served[path]?.(new Request("http://test/")))?.json()) as T;
+    const at = `GET /v1/agents/${AGENT_ID}`;
+    const agent = await read<AgentDetail>(at);
+    const { items } = await read<{ items: ConnectionOption[] }>(
+      "GET /v1/connections",
+    );
+    const now = change({ agent, connections: items });
+    return {
+      ...served,
+      [at]: () => json(200, now.agent ?? agent),
+      "GET /v1/connections": () =>
+        json(200, { items: now.connections ?? items }),
+    };
+  }
+
+  test.each(Object.keys(BLOCKED))(
+    "%s: 글 칸이 꺼지고 까닭을 말한다",
+    async (name) => {
+      const [change, said] = BLOCKED[name] as readonly [Change, string];
+      renderAt(
+        `/sessions/${SESSION_ID}/carry`,
+        await changed(change),
+        "ko",
+        "warn",
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-slot=carry-refused]")?.textContent,
+        ).toContain(said),
+      );
+      expect(((await box()) as HTMLTextAreaElement).disabled).toBe(true);
+    },
+  );
+
+  test("연결 목록을 읽지 못하면 막지 않고 서버의 판단에 맡긴다", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}/carry`, {
+      ...(await routes(viewer)),
+      "GET /v1/connections": () => apiError(500, "INTERNAL_ERROR", "no"),
+    });
+    await waitFor(() =>
+      expect(api.calls.some(({ path }) => path === "/v1/connections")).toBe(
+        true,
+      ),
+    );
+    await waitFor(async () =>
+      expect(((await box()) as HTMLTextAreaElement).disabled).toBe(false),
+    );
   });
 
   test("볼 수 없는 세션이면 제목도 대화도 없이 그렇다고만 말한다", async () => {

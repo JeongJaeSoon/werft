@@ -159,7 +159,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     const mcp = await section();
     await user.click(await switchOf(mcp, "srv-2"));
     expect(await screen.findByText("켠 서버를 저장했습니다.")).toBeDefined();
-    screen.getByRole("heading", {
+    await screen.findByRole("heading", {
       level: 1,
       description:
         /^워크스페이스에 등록한 서버입니다\. 쓰지 않을 것은 끕니다\./,

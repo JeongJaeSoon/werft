@@ -78,6 +78,15 @@ const BASIC = "Authorization: Basic";
 export const changedOn = (locale: Locale, at: string) =>
   formatTableDateTime(at, locale, { now: Date.now(), dateAlone: true });
 
+/** The last day a request carried it, which is a UTC date. */
+export const lastUsedText = (t: Translate, locale: Locale, secret: Secret) =>
+  secret.last_used_on === null
+    ? t("secrets.never")
+    : formatTableDateTime(secret.last_used_on, locale, {
+        timeZone: "UTC",
+        dateAlone: true,
+      });
+
 /** When the value was last put in and by whom. */
 export const changedText = (t: Translate, locale: Locale, secret: Secret) =>
   `${changedOn(locale, secret.updated_at)} · ${secret.updated_by_name ?? t("secrets.unknownPerson")}`;
@@ -450,6 +459,15 @@ function AddSecret({
     !blocked &&
     (opens ||
       (overridden !== undefined && packageFilesOf(overridden).includes(files)));
+  // The registry takes the value, and where it sends a download on to is shut.
+  const filesAt = files !== undefined && { host: files, port: 443 };
+  const filesShut =
+    filesAt &&
+    addresses !== undefined &&
+    !staysBlocked &&
+    !filesToo &&
+    (blockedOver({ agent_id: owner?.id ?? null, ...filesAt }, addresses) ||
+      !addresses.some((row) => covers(row, filesAt)));
   // Nothing wrong can be folded away, where nobody would find it.
   const wrong = header && (headerName.trim() === "" || "header" in problems);
   return (
@@ -552,6 +570,11 @@ function AddSecret({
           {staysBlocked ? (
             <FieldDescription role="status">
               {t("secrets.form.staysBlocked")}
+            </FieldDescription>
+          ) : null}
+          {filesShut ? (
+            <FieldDescription role="status">
+              {t("secrets.form.packageFilesShut", { address: filesAt.host })}
             </FieldDescription>
           ) : null}
           <FieldError>{problems.address && t(problems.address)}</FieldError>
@@ -759,7 +782,6 @@ function ChangeSecret({
     >
       <KeyValueList
         variant="grid"
-        stack="sm"
         items={[
           {
             label: t("secrets.form.address"),
@@ -774,6 +796,10 @@ function ChangeSecret({
                 {[...new Set(secret.fields.map(placementText))].join(", ")}
               </Code>
             ),
+          },
+          {
+            label: t("secrets.column.last"),
+            value: lastUsedText(t, locale, secret),
           },
           {
             label: t("secrets.column.changed"),

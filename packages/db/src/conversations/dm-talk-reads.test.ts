@@ -9,6 +9,7 @@ import {
   listDmThreadsResponseSchema,
   readDmTalkResponseSchema,
   type SessionId,
+  TURN_REQUEST_DENIED_REASON,
 } from "@werft-ai/contracts";
 import {
   callerFor,
@@ -541,6 +542,35 @@ describe("a DM read as one talk", () => {
 });
 
 describe("a DM's threads", () => {
+  test("come last once their work takes no more messages, while it is not still running", async () => {
+    const dm = await world.person({ linked: false });
+    const rests = await askedFor(dm, "rests");
+    const over = await askedFor(dm, "over");
+    const winding = await askedFor(dm, "winding down");
+    for (const { sessionId } of [rests, over])
+      await ended(sessionId, 1, "done");
+    await client.query(
+      "UPDATE sessions SET admission_state = 'closed' WHERE id = $1",
+      [over.sessionId],
+    );
+    await client.query(
+      "UPDATE sessions SET admission_state = 'stopping' WHERE id = $1",
+      [winding.sessionId],
+    );
+    const first = await threadsOf(dm, { limit: 2 });
+    const rest = await threadsOf(dm, {
+      limit: 2,
+      cursor: first.next_cursor ?? undefined,
+    });
+    expect(
+      [...first.items, ...rest.items].map(({ id, group }) => [id, group]),
+    ).toEqual([
+      [winding.topicId, "working"],
+      [rests.topicId, "resting"],
+      [over.topicId, "ended"],
+    ]);
+  });
+
   test("stand as waiting, working and resting, the latest first, across pages", async () => {
     const dm = await world.person({ linked: false });
     const rested = await askedFor(dm, "rested");
@@ -612,6 +642,82 @@ describe("a DM's threads", () => {
   });
 });
 
+test("a thread begun in Slack with no work is called by the words it began with, and by none once they are deleted", async () => {
+  const dm = await world.person();
+  const [kept, gone] = [world.nextTs(), world.nextTs()];
+  const first = await dm.writeInSlack("under one", kept);
+  const second = await dm.writeInSlack("under another", gone);
+  const names = async () =>
+    new Map(
+      (await threadsOf(dm)).items.map(({ id, first_message }) => [
+        id,
+        [first_message?.source, first_message?.preview],
+      ]),
+    );
+  expect(await names()).toEqual(
+    new Map([
+      [second.topicId, ["slack", gone]],
+      [first.topicId, ["slack", kept]],
+    ]),
+  );
+  await createPostgresSlackSourceMarkStore(db).markDeleted({
+    workspaceId: world.workspaceId,
+    teamId: world.teamId,
+    channelId: dm.channelId,
+    ts: gone,
+    at: new Date(),
+  });
+  expect(await names()).toEqual(
+    new Map([
+      [second.topicId, ["slack", null]],
+      [first.topicId, ["slack", kept]],
+    ]),
+  );
+});
+
+test("a thread whose message written on the web has no words left is not one begun in Slack", async () => {
+  const dm = await world.person({ linked: false });
+  const asked = await askedFor(dm, "sort the tickets");
+  const first = async () => (await threadsOf(dm)).items[0]?.first_message;
+  expect(await first()).toMatchObject({ source: "web" });
+  // As one written before there was a talk: its turn is the thread's own.
+  await client.query(
+    "UPDATE conversation_turns SET topic_id = $2 WHERE id = $1",
+    [asked.turnId, asked.topicId],
+  );
+  await client.query(
+    `UPDATE conversation_inputs SET body = '', conversation_turn_id = NULL,
+       body_sha256 = NULL, slack_team_id = $2, slack_channel_id = $3,
+       slack_ts = $4 WHERE id = $1`,
+    [asked.messageId, world.teamId, dm.channelId, world.nextTs()],
+  );
+  expect(await first()).toBeNull();
+});
+
+test("work a person stopped by denying a call is told apart from work stopped otherwise", async () => {
+  const dm = await world.person({ linked: false });
+  const [denied, stopped] = [
+    await askedFor(dm, "push it"),
+    await askedFor(dm, "build it"),
+  ];
+  const stops = (sessionId: string, reason: string) =>
+    client.query(
+      `UPDATE turns SET status = 'interrupted', terminal_reason = $2,
+         ended_at = now() WHERE session_id = $1`,
+      [sessionId, reason],
+    );
+  await stops(denied.sessionId, TURN_REQUEST_DENIED_REASON);
+  await stops(stopped.sessionId, "interrupted");
+  const deniedOf = new Map(
+    (await talkOf(dm)).items.flatMap((item) =>
+      item.kind === "answer" ? [[item.topic_id, item.denied] as const] : [],
+    ),
+  );
+  expect(deniedOf.size).toBe(2);
+  expect(deniedOf.get(denied.topicId)).toBe(true);
+  expect(deniedOf.get(stopped.topicId)).toBeUndefined();
+});
+
 test("a DM's thread works for as long as work runs behind its turn, and rests by itself after", async () => {
   const dm = await world.person({ linked: false });
   const { sessionId } = await askedFor(dm, "watch the build");
@@ -632,6 +738,31 @@ test("a DM's thread works for as long as work runs behind its turn, and rests by
     [sessionId],
   );
   expect(await stands()).toEqual([["resting", "idle", null]]);
+});
+
+test("a thread with no work works while its turn does, and is then the last one something happened in", async () => {
+  const dm = await world.person();
+  const thread = world.nextTs();
+  const first = await dm.writeInSlack("first", thread);
+  await dm.decided(first.turnId, "Yes.");
+  const second = await dm.writeInSlack("second", world.nextTs());
+  await dm.decided(second.turnId, "No.");
+  const stands = async () =>
+    (await threadsOf(dm)).items.map(({ id, group }) => [id, group]);
+  expect(await stands()).toEqual([
+    [second.topicId, "resting"],
+    [first.topicId, "resting"],
+  ]);
+  const again = await dm.writeInSlack("once more", thread);
+  expect(await stands()).toEqual([
+    [first.topicId, "working"],
+    [second.topicId, "resting"],
+  ]);
+  await dm.decided(again.turnId, "Done.");
+  expect(await stands()).toEqual([
+    [first.topicId, "resting"],
+    [second.topicId, "resting"],
+  ]);
 });
 
 describe("[보안] a DM's talk and threads", () => {

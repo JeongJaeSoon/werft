@@ -6,9 +6,11 @@ import {
   type ConversationId,
   type ConversationRollout,
   type ConversationTopicId,
+  DM_TOPIC_PREVIEW_CHARS,
   type DmMessage,
   type DmNotStartedReason,
   type DmTalkItem,
+  type DmThread,
   type ListDmMessagesQuery,
   type ListDmMessagesResponse,
   type ListDmThreadsQuery,
@@ -66,6 +68,19 @@ const NOT_STARTED_REASONS: Record<WebInputTurnRefusal, DmNotStartedReason> = {
   connection_unavailable: "connection_unavailable",
   too_long: "too_long",
 };
+
+/**
+ * How many threads of a page are named by a post the chat is asked for. The
+ * list is read again while work goes on, and the chat holds the app to some
+ * fifty thread reads a minute.
+ */
+const NAMED_BY_POST = 10;
+
+/** A message's first line with text, cut to a preview's length. */
+export function dmPreviewOf(text: string): string {
+  const line = text.split(/\r?\n/).find((part) => part.trim() !== "") ?? "";
+  return Array.from(line.trim()).slice(0, DM_TOPIC_PREVIEW_CHARS).join("");
+}
 
 // Whether a new message may be sent now; false once the agent is gone.
 const dmEnabledOf = (record: AgentRecord | null) =>
@@ -194,6 +209,38 @@ export function createDirectMessageReads(deps: ReadDeps) {
     return messages.flatMap(
       (message) => byTopic.get(message.topic_id)?.shift() ?? [],
     );
+  }
+
+  /** What the person wrote in Slack to begin each of `threads` `places` names. */
+  async function beganWith(
+    action: ConversationReadGrant["action"] | undefined,
+    workspaceId: string,
+    threads: readonly DmThread[],
+    places: ReadonlyMap<ConversationTopicId, DirectMessageTopicPlace>,
+  ): Promise<Map<ConversationTopicId, string>> {
+    if (action !== "conversation.view") return new Map();
+    const read = await Promise.all(
+      threads
+        .filter(({ id }) => places.has(id))
+        .slice(0, NAMED_BY_POST)
+        .map(async ({ id, started_at }) => {
+          const place = places.get(id);
+          if (!place?.thread) return [];
+          const { thread, agentId, dm } = place;
+          const said = await postTexts.texts({
+            workspaceId,
+            agentId,
+            thread,
+            dm,
+            posts: [{ ts: thread.ts, sentAt: started_at }],
+          });
+          const post = said.get(thread.ts);
+          return post?.state === "read" && post.text.trim() !== ""
+            ? [[id, post.text] as const]
+            : [];
+        }),
+    );
+    return new Map(read.flat());
   }
 
   const rolloutOf = (
@@ -413,7 +460,28 @@ export function createDirectMessageReads(deps: ReadDeps) {
           ? parseSessionId(query.session_id)
           : undefined,
       });
-      return { items: page.items, next_cursor: page.nextCursor };
+      const firstWords = await beganWith(
+        grant?.action,
+        workspaceId,
+        page.items,
+        page.unnamed,
+      );
+      return {
+        items: page.items.map((thread) => {
+          const text = firstWords.get(thread.id);
+          return text === undefined || thread.first_message === null
+            ? thread
+            : {
+                ...thread,
+                first_message: {
+                  ...thread.first_message,
+                  preview: dmPreviewOf(text),
+                  body_state: null,
+                },
+              };
+        }),
+        next_cursor: page.nextCursor,
+      };
     },
   };
 }

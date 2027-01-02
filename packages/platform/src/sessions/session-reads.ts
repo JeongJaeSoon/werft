@@ -304,7 +304,11 @@ export function sessionDetails(
       detail.attached_repository_ids,
       catalog.repositories,
     );
-    const mismatch = detail.attention == null ? catalogMismatch(record) : null;
+    // A closed session has no next step for the connection to stop.
+    const mismatch =
+      detail.attention == null && record.admission_state !== "closed"
+        ? catalogMismatch(record)
+        : null;
     return {
       ...detail,
       ...(heldPaused &&

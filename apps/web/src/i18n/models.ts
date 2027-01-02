@@ -19,7 +19,6 @@ export const modelsKo = {
     "쓰던 연결은 길어도 한 시간만 더 이어지고, 그 뒤에는 모델, Slack, GitHub, MCP 서버 연결과 새 세션이 멈춥니다. 처음 쓰는 값과 새로 저장하는 값은 지금 바로 오류가 납니다. 다시 연결되면 저절로 이어집니다. 계속되면 서버 운영자에게 서버와 AWS의 연결을 확인해 달라고 하세요.",
   "settings.keyService.stopped":
     "모델, Slack, GitHub, MCP 서버 연결과 새 세션이 멈추거나, 새 비밀 값을 저장하지 못합니다. 서버 운영자가 키를 다시 쓸 수 있게 하면 저절로 이어집니다.",
-  "settings.connections.sections": "목차",
   "settings.connections.section": "연결",
   "settings.connections.provider": "연결 방식",
   "settings.connections.address": "주소",
@@ -96,7 +95,6 @@ export const modelsEn: Record<keyof typeof modelsKo, string> = {
     "Connections in use go on for an hour at most. After that, model, Slack, GitHub and MCP server connections and new sessions stop. Credentials used for the first time or saved now fail right away. Everything resumes on its own once the server reaches the key service again. If this goes on, ask the server operator to check the server's connection to AWS.",
   "settings.keyService.stopped":
     "Model, Slack, GitHub and MCP server connections and new sessions stop, or new credentials cannot be saved. This clears on its own once the server operator makes the key usable again.",
-  "settings.connections.sections": "On this page",
   "settings.connections.section": "Connections",
   "settings.connections.provider": "Connection type",
   "settings.connections.address": "Address",
@@ -173,7 +171,6 @@ export const modelsJa: Record<keyof typeof modelsKo, string> = {
     "使用中の接続が続くのは長くても 1 時間で、その後はモデル、Slack、GitHub、MCP サーバーの接続と新しいセッションが止まります。初めて使う認証情報と新しく保存する認証情報は、すぐにエラーになります。つながると自動で再開します。続く場合は、サーバーの運用者にサーバーと AWS の接続を確認してもらってください。",
   "settings.keyService.stopped":
     "モデル、Slack、GitHub、MCP サーバーの接続と新しいセッションが止まるか、新しい認証情報を保存できません。サーバーの運用者がキーを使えるように戻すと、自動で再開します。",
-  "settings.connections.sections": "目次",
   "settings.connections.section": "接続",
   "settings.connections.provider": "接続方式",
   "settings.connections.address": "アドレス",

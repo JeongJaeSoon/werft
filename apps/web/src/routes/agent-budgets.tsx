@@ -295,11 +295,9 @@ function BudgetTable({
       }
     >
       {shown === undefined ? (
-        <div className="px-4">
-          <Skeleton width="60%" label={t("status.loading.title")} />
-        </div>
+        <Skeleton width="60%" label={t("status.loading.title")} />
       ) : shown.length === 0 || month === undefined ? (
-        <p className="m-0 px-4 text-control text-muted-foreground">
+        <p className="m-0 text-control text-muted-foreground">
           {t("agentBudgets.empty")}
         </p>
       ) : (
@@ -354,19 +352,22 @@ function BudgetTable({
         </TableContainer>
       )}
       {rows && shown && shown.length < rows.length ? (
-        <div className="px-4">
-          <Button variant="outline" size="sm" onClick={() => setAll(true)}>
-            {t("agentBudgets.showAll", { count: rows.length })}
-          </Button>
-        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="self-start"
+          onClick={() => setAll(true)}
+        >
+          {t("agentBudgets.showAll", { count: rows.length })}
+        </Button>
       ) : null}
       {rows?.[0] ? (
-        <Text as="p" variant="meta" className="m-0 px-4">
+        <Text as="p" variant="meta" className="m-0">
           {t("agentBudgets.note")}
         </Text>
       ) : null}
       {split ? (
-        <Text as="p" variant="meta" className="m-0 px-4">
+        <Text as="p" variant="meta" className="m-0">
           {t("budgetSpend.convertedNote")}
         </Text>
       ) : null}

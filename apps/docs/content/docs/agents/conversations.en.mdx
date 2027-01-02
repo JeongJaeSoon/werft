@@ -1,0 +1,110 @@
+---
+title: "Conversations and threads"
+description: Talk with an agent, and follow and continue the work you give it in threads.
+---
+
+When you write to an agent, it answers in the **conversation**. Work that changes files, runs commands or takes minutes is done in a **thread** that the agent opens for it. The conversation goes on meanwhile, and you can hand over several pieces of work at once.
+
+| | Conversation | Thread |
+| --- | --- | --- |
+| Starts | When you click the agent | When the agent needs to do work |
+| Holds | Short answers and the results of threads | Every step of the work and everything said |
+| Ends | Never. Pick it up again days later | When someone clicks **End session**. Code work also ends when its PR is merged or closed |
+
+One thread is one [session](/sessions/start). In the menu, the work done in threads is called **sessions**.
+
+## Hand over work [#threads]
+
+1. Click the agent's name in the sidebar. Every agent you may use is there, even when you are not in its responsible team.
+2. Write what you need and press `Enter`. `Shift+Enter` starts a new line.
+3. When a thread opens, its name appears under your message. Click it to open the steps and messages, and reply right there.
+
+Results, permission requests and questions that need your answer show in both the thread and the conversation. Answer in either. The cost comes out of that agent's monthly budget.
+
+MCP servers and skills work only in threads. When you need them, ask, for example "Start this as a new task".
+
+A new thread starts with what was asked, the results and the files of the conversation's recent threads. What was deleted or cannot be seen is left out. The result of a thread that [cannot write memory](/agents/memory) may be left out too: to go on with it, say which work you mean when you ask.
+
+Ask for something once, such as "remind me tomorrow", and the agent [tells you then, in this conversation](/autonomy/waiting-and-handoffs#look-back). Ask for something that repeats, such as "every morning at 9", and it answers with [how to make it in Slack's Tasks tab](/autonomy/routines#own-tasks). Name a channel, and it posts [a routine's draft card](/autonomy/routines#routine-drafts). The assistant drafts [a routine of your own](/agents/assistant#routines).
+
+## Keep going [#go-on]
+
+| What you want | Where to write |
+| --- | --- |
+| Correct or add to the same work | That thread. The agent goes on knowing what came before |
+| Continue work that has ended | The ended thread. A new thread opens, and the agent starts by reading what was said in the earlier one |
+| Hand over something else | The conversation |
+
+When you go on from an ended thread:
+
+- Files that were not saved or pushed, and permissions given before, do not carry over.
+- Each thread links to the other. If another thread already continues it, your message goes there.
+- If more people would see the new thread, the earlier messages stay behind, and you are told so before you send.
+- A preview session and work handed over from another thread cannot be continued.
+- A thread that started in a Slack channel [continues in the same Slack thread](/integrations/slack-use#go-on).
+
+## Who sees it [#visibility]
+
+Before you write, check whether the tab at the top is **Only me** or **Team**.
+
+| Conversation | Who can see it |
+| --- | --- |
+| **Only me**, and your Slack DM with the agent | Only you. Workspace owners cannot open another person's either |
+| **Team** | People [on the agent's side](/agents/access-by-place) |
+| A thread started in a Slack channel | Public channel: whoever can use the agent. Private channel: whoever is in it now |
+
+If you [change who sees a thread](/sessions/start#공유-범위), only those people see it. Threads you cannot see do not show in the list or the messages.
+
+<Callout title="The primary owner can read it when an audit needs it">
+  They give a category, a reason and a reference to read it in [Audit view](/audit#audit-view), and each read is recorded in the audit log.
+</Callout>
+
+### The team conversation [#team]
+
+People on the agent's side have two tabs above the conversation, **Team** and **Only me**. Everyone else has no tabs, and their own conversation opens. The team reads and writes the messages and threads of its conversation together, and permissions and cost follow the person who wrote the message. The agent stays out of messages people write to each other. What you write under **Only me** does not show in the team conversation.
+
+## Find a thread [#find]
+
+| What you look for | Where |
+| --- | --- |
+| Threads of this conversation | The list beside it |
+| All the work you gave | **Sessions** in the sidebar |
+| All the work you can see | **All sessions**, to the right of the title of the **Sessions** screen |
+
+A click in any of these lists opens the conversation's thread right away. Work started over the API, without a conversation, opens on [the session screen](/sessions/start#console-screen). Ended threads stay in the lists.
+
+## Move a message to another thread [#move]
+
+If a message went to the wrong thread, click **⌄** on the line under it. Send it to another thread or a new one, or take it out of the thread. You can move only your own messages, and the first message that opened a thread cannot be taken out.
+
+The message stays in the earlier thread, marked **Moved**. The agent undoes what it did for that message and says what remains if something could not be undone.
+
+## Attach files [#files]
+
+Click **+** (Attach files) in the message box, drag files in, or paste them. You can send files with no text. The number and size limits are the same as in [Send a message](/reference/api-guide#attachments).
+
+The answer and the files it made show in both the thread and the conversation, and you can download them from either.
+
+## Use it with Slack [#slack]
+
+With a [linked Slack account](/my-account#slack), your Slack DM with the agent app and **Only me** on the web are the same conversation. Work is done in the Slack thread of the message that asked for it, and messages you send on the web also go up in the Slack DM. If you have not linked it, click **Link a Slack account** in the message box.
+
+- If you see "Could not confirm it reached Slack", click **Send to Slack again**.
+- Slack has no menu for moving. Move a message that went astray in Slack on the web.
+- A message deleted in Slack is left out of the conversation, the summary and the next answers.
+
+## When no answer comes [#no-answer]
+
+| What you see | What to do |
+| --- | --- |
+| A note that it is working through earlier requests | Wait your turn. |
+| A note that the budget ran out | Ask an owner to raise the [monthly budget](/usage-and-limits). |
+| The message box is blocked by an emergency stop | An agent manager or an owner lifts the emergency stop. |
+| A note that the agent does not take one-to-one conversations now | An owner or an agent manager turns them on under the agent's **General** screen. |
+| A note that delayed work was not started | Work held up for more than 24 hours, for example because the server was off, is not started. Ask again if you still need it. |
+
+## Read next
+
+- [Start and follow a session](/sessions/start): the session screen, changing who sees it, stopping
+- [Use an agent in Slack](/integrations/slack-use): mentioning and messaging agents in Slack
+- [Slack data handling and storage](/integrations/slack-data): retention and deletion rules for conversation copies

@@ -743,6 +743,8 @@ export interface SlackBotSender {
       };
       /** A person's own words, posted under their name and left as written. */
       personsWords?: true;
+      /** Slack reads no mark-up in `text`: `*this*` keeps its stars. */
+      asTyped?: true;
       /** Shown once in the channel as well as in its thread. */
       broadcast?: true;
     },
@@ -1283,6 +1285,7 @@ export function createSlackBotApi(
         ...(input.iconUrl === undefined ? {} : { icon_url: input.iconUrl }),
         ...(input.blocks === undefined ? {} : { blocks: input.blocks }),
         ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
+        ...(input.asTyped && { mrkdwn: false }),
         link_names: false,
         unfurl_links: false,
         unfurl_media: false,

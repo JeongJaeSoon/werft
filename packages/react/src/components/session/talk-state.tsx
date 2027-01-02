@@ -31,9 +31,9 @@ export interface TalkStateProps {
 }
 
 /**
- * How the work stands, under the last message: the agent at it and the word
- * for it. Every state takes the same height, so nothing moves when one
- * follows another; a short window gets one line.
+ * How the work stands, under the last message: the agent at it, as small as
+ * its face beside its words and in the same place, and the word for it. Every
+ * state takes the same height, so nothing moves when one follows another.
  */
 export function TalkState({
   agent,
@@ -61,17 +61,17 @@ export function TalkState({
       ref={ref}
       data-slot="talk-state"
       data-state={state}
-      className="my-4 flex h-21 flex-none flex-col items-center justify-end gap-1 text-description text-muted-foreground short:my-2 short:h-8 short:flex-row short:justify-center short:gap-2"
+      className="flex min-h-8 flex-none items-center gap-3 text-caption text-muted-foreground"
     >
       {agent ? (
         <AgentFigure
           agent={agent}
           state={DOING[state]}
-          className="size-15 short:size-8"
+          className="size-8 flex-none"
         />
       ) : null}
       {/* The picture says the kind of state: no dot beside the word. */}
-      <span className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 text-center [&_[data-slot=status-dot]]:hidden">
+      <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 [&_[data-slot=status-dot]]:hidden">
         {children}
       </span>
     </div>

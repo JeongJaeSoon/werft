@@ -559,9 +559,10 @@ export function createWebInputConversationTurns(deps: {
         decision_tools: [...WEB_INPUT_TURN_DECISIONS],
         // What it was sent with goes with the task, Slack or none.
         tasks_read_files: true,
-        answer_expected: true,
-        // What one person may read or change is not the team's to hear of.
+        // In a team's talk people also write to each other, and what one person
+        // may read or change is not the team's to hear of.
         ...(issued.place === "dm" && {
+          answer_expected: true as const,
           // Slack lets no one search from the web.
           channel_read_tools: ["read_channel"],
           handoff_tools: [

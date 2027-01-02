@@ -35,6 +35,8 @@ import {
   EmptyState,
   FilterBar,
   Page,
+  RowMenu,
+  RowMenuItem,
   SearchInput,
   Tabs,
   TabsList,
@@ -351,11 +353,12 @@ export function SessionsScreen() {
     go({});
     search.current?.focus();
   };
-  const stopById = stopsById ? (
-    <ToastProvider dismissLabel={t("common.dismiss")}>
-      <StopSessionById />
-    </ToastProvider>
-  ) : null;
+  const stopById = (opener: (start: () => void) => ReactNode) =>
+    stopsById ? (
+      <ToastProvider dismissLabel={t("common.dismiss")}>
+        <StopSessionById>{opener}</StopSessionById>
+      </ToastProvider>
+    ) : null;
   return (
     <Page
       title={t("menu.sessions")}
@@ -365,11 +368,28 @@ export function SessionsScreen() {
           <Button asChild variant="outline">
             <Link to="/my-sessions">{t("menu.mySessions")}</Link>
           </Button>
-          {stopById}
+          {stopById((start) => (
+            <Button type="button" variant="outline" size="sm" onClick={start}>
+              {t("session.estop.find")}
+            </Button>
+          ))}
         </>
       }
       // The way back on the phone's line leads to one's own sessions.
-      phoneActions={stopById}
+      phoneActions={stopById((start) => (
+        <RowMenu label={t("agentSkills.actions")}>
+          {(close) => (
+            <RowMenuItem
+              onSelect={() => {
+                close();
+                start();
+              }}
+            >
+              {t("session.estop.find")}
+            </RowMenuItem>
+          )}
+        </RowMenu>
+      ))}
     >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:var(--werft-space-4)]">

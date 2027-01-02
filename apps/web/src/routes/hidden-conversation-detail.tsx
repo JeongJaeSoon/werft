@@ -46,7 +46,10 @@ import {
   useIsPrimaryOwner,
 } from "../components/hidden-conversation.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { CopyTopicLink } from "../components/own-conversation-hiding.tsx";
+import {
+  CopyTopicLink,
+  topicLink,
+} from "../components/own-conversation-hiding.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -211,8 +214,10 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
                     conversation.agent_id &&
                     conversation.topic_id ? (
                       <CopyTopicLink
-                        agentId={conversation.agent_id}
-                        topicId={conversation.topic_id}
+                        link={topicLink(
+                          conversation.agent_id,
+                          conversation.topic_id,
+                        )}
                       />
                     ) : null}
                   </span>

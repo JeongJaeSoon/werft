@@ -492,7 +492,7 @@ function Timing({
   return (
     <Part title={m.time} side={<TookText call={call} />}>
       <CallTime call={call} scaleMs={took ?? 0} className="h-2" />
-      <dl className="m-0 mt-2 flex flex-wrap gap-x-5 gap-y-1 text-control">
+      <dl className="m-0 mt-2 flex flex-wrap gap-x-4 gap-y-1 text-control">
         {parts.map(({ name, color, value }) => (
           <div key={name} className="flex items-center gap-2">
             <dt className="flex items-center gap-2 text-muted-foreground">

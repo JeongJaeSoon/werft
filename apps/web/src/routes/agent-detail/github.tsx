@@ -66,6 +66,7 @@ import {
   ConnectionSection,
 } from "../../components/connection-page.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import { Ghost, SameWidth } from "../../components/same-width.tsx";
 import { SeeLink } from "../../components/see-link.tsx";
 import {
   PHONE_LINE,
@@ -315,14 +316,14 @@ function ReceiptRow({
         </div>
       </TableCell>
       <TableCell
-        keepOnPhone
+        keepOnPhone={repository !== undefined}
         data-label={t("agentGitHub.table.repository")}
         className={WRAPPED_CELL}
       >
         {repository ?? "—"}
       </TableCell>
       <TableCell
-        keepOnPhone
+        keepOnPhone={Boolean(result.session_id)}
         variant="nowrap"
         data-label={t("agentGitHub.activity.session")}
         className={PHONE_LINE}
@@ -357,6 +358,7 @@ function Activity({
     ]),
   );
   const [all, setAll] = useState(false);
+  const words = [t("agentSlack.judgments.all"), t("connection.fewer")] as const;
   const receipts = activity.data?.items ?? [];
   const latest = foldRepeats(receipts, ({ id }) => repositories.get(id)).slice(
     0,
@@ -376,9 +378,15 @@ function Activity({
       description={t("agentGitHub.activityHint")}
       actions={
         receipts.length > latest.length ? (
-          <MoreLink asChild size="control" arrow={!all}>
-            <button type="button" onClick={() => setAll(!all)}>
-              {t(all ? "connection.fewer" : "agentSlack.judgments.all")}
+          <MoreLink asChild size="control">
+            <button
+              type="button"
+              aria-expanded={all}
+              onClick={() => setAll(!all)}
+            >
+              <SameWidth alike={<Ghost text={words[all ? 0 : 1]} />}>
+                {words[all ? 1 : 0]}
+              </SameWidth>
             </button>
           </MoreLink>
         ) : null

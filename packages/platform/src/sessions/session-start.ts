@@ -82,6 +82,15 @@ export class ThreadContinued extends SessionServiceError {
   }
 }
 
+/** Of a session whose Slack thread the speaker writes in from Slack alone. */
+export const chatThreadRefused = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "This session is a thread of a Slack channel; say more in that thread",
+    undefined,
+    { reason_code: "slack_thread" },
+  );
+
 const talkClosed = () =>
   new SessionServiceError(
     "FORBIDDEN",
@@ -415,7 +424,10 @@ export function sessionStart(
               agentId: release.agent_id,
               releaseId: release.id,
               userId: actor.actor?.userId ?? null,
-              channelId: actor.subject.surface.channel_id ?? null,
+              channelId:
+                actor.subject.surface.channel_id ??
+                input.carry?.thread?.inChat?.channelId ??
+                null,
               subject: actor.subject,
               requestId: actor.requestId,
               githubPolicySource: policy.source,
@@ -543,6 +555,13 @@ export function sessionStart(
       }
       if (result.outcome === "continued") {
         throw new ThreadContinued(result.sessionId);
+      }
+      if (result.outcome === "chat_thread_gone") throw chatThreadRefused();
+      if (result.outcome === "chat_thread_busy") {
+        throw new SessionServiceError(
+          "BACKEND_UNAVAILABLE",
+          "This session's Slack thread is still taking its last messages; try again in a moment",
+        );
       }
       if (result.outcome === "talk_closed") throw talkClosed();
       return accepted(result, {

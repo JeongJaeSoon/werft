@@ -180,7 +180,7 @@ export function SettingsChangesSummary({
           type="button"
           variant="link"
           size="sm"
-          className="h-auto min-w-0 justify-start whitespace-normal px-0 text-left text-caption"
+          className="h-auto min-w-0 justify-start max-md:min-h-6 whitespace-normal px-0 text-left text-caption"
         >
           {areas}
         </Button>
@@ -324,7 +324,6 @@ export function SettingsChangeList({
             ) : null}
             <KeyValueList
               variant="grid"
-              stack="sm"
               items={mine.map((change, index) => ({
                 id: `${area}-${index}`,
                 label: t(labelKey(change)),

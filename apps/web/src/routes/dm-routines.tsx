@@ -293,7 +293,11 @@ function Draft({
   const { t } = useI18n();
   const { routine, busy, onStart } = parts;
   return (
-    <Card data-slot="routine-draft" className="w-full gap-3 px-4 py-4">
+    <Card
+      variant="framed"
+      data-slot="routine-draft"
+      className="w-full gap-3 px-4 py-4"
+    >
       <span className="flex min-w-0 flex-col gap-1">
         <Text as="span" weight="medium" dir="auto" className="wrap-anywhere">
           {routine.name}

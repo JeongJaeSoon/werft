@@ -63,7 +63,7 @@ export function Section({
           <div
             className={cn(
               "flex flex-wrap items-center gap-x-2",
-              !said && "min-h-8",
+              !said && "min-h-6",
               said && !badge && "sr-only",
             )}
           >
@@ -81,13 +81,20 @@ export function Section({
             {badge}
           </div>
           {description ? (
-            <p className="m-0 text-pretty text-description text-muted-foreground leading-5">
+            <p className="m-0 text-pretty text-description text-muted-foreground">
               {description}
             </p>
           ) : null}
         </div>
         {actions ? (
-          <div className="flex flex-none items-center gap-2">{actions}</div>
+          <div
+            className={cn(
+              "-my-1 max-md:-my-1.5 flex flex-none items-center gap-2",
+              description && "max-md:mb-0",
+            )}
+          >
+            {actions}
+          </div>
         ) : null}
       </div>
       {children}

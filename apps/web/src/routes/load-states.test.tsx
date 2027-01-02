@@ -188,7 +188,7 @@ const RETRY_CASES: ReadonlyArray<{
   },
   {
     name: "API 키 목록",
-    path: "/account",
+    path: "/account#api-keys",
     // A member of no agent has no agent keys section to fail with it.
     routes: {
       ...EMPTY_ACCOUNT,

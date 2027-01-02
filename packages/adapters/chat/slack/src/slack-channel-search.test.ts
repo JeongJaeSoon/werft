@@ -110,6 +110,7 @@ function world(
   let clock = NOW.getTime();
   const notFound: string[] = [];
   let home: string | null = null;
+  const connected: string[] = [];
   const slack = createFakeSlackWebApi();
   const botToken = fakeSlackValue("xoxb");
   slack.apps.set(APP_ID, {
@@ -205,7 +206,7 @@ function world(
         (options.inPrivate ?? []).includes(userId),
     },
     connected: async () =>
-      new Set(["general", "dev-private"].map((name) => idOf(name))),
+      new Set([...["general", "dev-private"].map(idOf), ...connected]),
     homeOf: async () => home,
     notFound: async (_workspace, _agent, channelId) => {
       notFound.push(channelId);
@@ -233,6 +234,7 @@ function world(
     listCalls,
     search: (q: string, more: Partial<SearchSlackChannelsQuery> = {}) =>
       service.searchSlackChannels(admin, AGENT, query(q, more)),
+    connect: (...ids: string[]) => void connected.push(...ids),
     makeHome: (id: string) => {
       home = id;
     },
@@ -934,31 +936,37 @@ describe("searching an agent's Slack channels", () => {
       ] as never);
     });
 
-    test("[보안] of channels whose names are withheld, the agent's home alone is said to be archived, to who may read the agent's settings", async () => {
+    test("[보안] of channels whose names are withheld, whoever may change the agent's channels is told which connected ones are archived; whoever reads the settings, the home alone", async () => {
       const w = world();
-      const [home, other] = w.slack
+      const [home, other, elsewhere] = w.slack
         .seedChannels(
-          ["closed-home", "closed"].map((name) => ({
+          ["closed-home", "closed", "closed-elsewhere"].map((name) => ({
             name,
             isPrivate: true,
             isArchived: true,
             members: [APP_ID],
           })),
         )
-        .map(({ id }) => id) as [string, string];
+        .map(({ id }) => id) as [string, string, string];
       const open = w.idOf("dev-private");
+      w.connect(home, other);
       w.makeHome(home);
       const withheld = { name: "unknown", state: "unknown" } as const;
-      const ids = [home, other, open];
-      expect((await w.lookup(ids, outside)).items).toEqual([
+      const ids = [home, other, elsewhere, open];
+      for (const manager of [outside, agentAdmin]) {
+        expect((await w.lookup(ids, manager)).items).toEqual([
+          { id: home, ...withheld, archived: true },
+          { id: other, ...withheld, archived: true },
+          { id: elsewhere, ...withheld },
+          { id: open, ...withheld },
+        ]);
+      }
+      expect((await w.lookup(ids, teamMember)).items).toEqual([
         { id: home, ...withheld, archived: true },
         { id: other, ...withheld },
+        { id: elsewhere, ...withheld },
         { id: open, ...withheld },
       ]);
-      w.makeHome(open);
-      expect((await w.lookup(ids, outside)).items).toEqual(
-        ids.map((id) => ({ id, ...withheld })),
-      );
       const refused = await refusal(w.lookup(ids, user("member")));
       expect(refused.code).toBe("NOT_FOUND");
     });

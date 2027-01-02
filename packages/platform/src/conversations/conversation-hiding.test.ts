@@ -12,6 +12,8 @@ test.each([
   ["with the list beside it", dm(`?topic=${topic}&threads=true`)],
   ["after another parameter", dm(`?threads=true&topic=${topic}`)],
   ["with a file open", dm(`?file=${randomUUID()}&topic=${topic}#end`)],
+  ["the team's talk", dm(`?tab=team&topic=${topic}`)],
+  ["a thread of the team's talk", dm(`?tab=team&session=${topic}`)],
   [
     "in capitals, with spaces around",
     ` ${dm(`?topic=${topic}`)} `.replace(topic, topic.toUpperCase()),

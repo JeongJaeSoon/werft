@@ -216,6 +216,7 @@ import {
   packageSecurityJa,
   packageSecurityKo,
 } from "./package-security.ts";
+import { partsEn, partsJa, partsKo } from "./parts.ts";
 import { permissionsEn, permissionsJa, permissionsKo } from "./permissions.ts";
 import { personalMcpEn, personalMcpJa, personalMcpKo } from "./personal-mcp.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
@@ -287,6 +288,11 @@ import {
   slackApprovalsJa,
   slackApprovalsKo,
 } from "./slack-approvals.ts";
+import {
+  stepsScreensEn,
+  stepsScreensJa,
+  stepsScreensKo,
+} from "./steps-screens.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import {
   toolPermissionsEn,
@@ -919,6 +925,7 @@ describe("i18n", () => {
         shellKo,
         authKo,
         homeKo,
+        stepsScreensKo,
         hiddenConversationsKo,
         inboxKo,
         managingTeamChangeKo,
@@ -967,6 +974,7 @@ describe("i18n", () => {
         auditLogKo,
         auditViewKo,
         outputsKo,
+        partsKo,
         ownAccountKo,
         sessionTaskKo,
         agentEmergencyStopKo,
@@ -1024,6 +1032,7 @@ describe("i18n", () => {
         shellJa,
         authJa,
         homeJa,
+        stepsScreensJa,
         hiddenConversationsJa,
         inboxJa,
         managingTeamChangeJa,
@@ -1072,6 +1081,7 @@ describe("i18n", () => {
         auditLogJa,
         auditViewJa,
         outputsJa,
+        partsJa,
         ownAccountJa,
         sessionTaskJa,
         agentEmergencyStopJa,
@@ -1129,6 +1139,7 @@ describe("i18n", () => {
         shellEn,
         authEn,
         homeEn,
+        stepsScreensEn,
         hiddenConversationsEn,
         inboxEn,
         managingTeamChangeEn,
@@ -1177,6 +1188,7 @@ describe("i18n", () => {
         auditLogEn,
         auditViewEn,
         outputsEn,
+        partsEn,
         ownAccountEn,
         sessionTaskEn,
         agentEmergencyStopEn,

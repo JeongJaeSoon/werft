@@ -299,6 +299,12 @@ export function threadTitle(
   if (thread.session?.title) return thread.session.title;
   const first = thread.first_message;
   if (first === null) return t("dm.talk.thread.noMessage");
-  if (first.source === "slack") return t("dm.talk.thread.fromSlack");
-  return first.preview ?? t("dm.talk.thread.notKept");
+  return (
+    first.preview ??
+    t(
+      first.source === "slack"
+        ? "dm.talk.thread.fromSlack"
+        : "dm.talk.thread.notKept",
+    )
+  );
 }

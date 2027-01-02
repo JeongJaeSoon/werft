@@ -44,6 +44,7 @@ import {
   agentCountsQuery,
   agentPagesQuery,
   agentSummariesQuery,
+  agentsQuery,
   assignedAgentsQuery,
 } from "../api/queries.ts";
 import {
@@ -75,6 +76,7 @@ import {
   CursorListFailure,
   isPaged,
   LIST_READ,
+  type ListPage,
   ListPagination,
   useClientPage,
   useCursorPage,
@@ -82,6 +84,12 @@ import {
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NewAgentFlow } from "../components/new-agent-flow.tsx";
+import {
+  type ListedAgent,
+  matchesAgentQuery,
+  readsAgent,
+  useOutsideAgents,
+} from "../components/outside-agents.ts";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import {
@@ -107,6 +115,7 @@ export function AgentTabs({
 }) {
   const { client } = useWerft();
   const counts = useQuery(agentCountsQuery(client)).data?.counts;
+  const outside = useOutsideAgents().length;
   const onPhone = useMediaQuery(PHONE_QUERY, false);
   const namesAdmins = useHasPermission("agent.without_manager.assign");
   const approvals = useSlackApprovals();
@@ -119,7 +128,7 @@ export function AgentTabs({
         {
           to: "/agents",
           label: "agents.tabs.all",
-          count: counts?.all,
+          count: counts && counts.all + outside,
         },
         ...(namesAdmins
           ? [
@@ -250,11 +259,19 @@ function AgentList({
   const [chosen, setScope] = useState<"all" | "assigned" | "without_manager">(
     "all",
   );
-  const managesAll = useManagesAll(counts);
+  // The server's pages leave out those of other teams: with any, the list is
+  // the whole one the menu reads and they come after it.
+  const agents = useQuery(agentsQuery(client)).data?.items;
+  const outside = useOutsideAgents();
+  const managesAll = useManagesAll(counts) && outside.length === 0;
   const scope = managesAll === true && chosen === "assigned" ? "all" : chosen;
   const [query, setQuery] = useState("");
   const q = useSearchTerm(query);
-  const paged = scope !== "assigned";
+  const whole =
+    scope === "all" && agents !== undefined && outside.length > 0
+      ? [...agents, ...outside]
+      : undefined;
+  const paged = scope !== "assigned" && whole === undefined;
   const pages = useInfiniteQuery({
     ...agentPagesQuery(client, q, LIST_READ, scope === "without_manager"),
     enabled: paged,
@@ -269,7 +286,7 @@ function AgentList({
   const ids = assigned.data?.items.map((agent) => agent.id) ?? [];
   const summaries = useQuery({
     ...agentSummariesQuery(client, ids),
-    enabled: !paged && ids.length > 0,
+    enabled: scope === "assigned" && ids.length > 0,
   });
   const mine = administeredWithSummaries(
     assigned.data?.items,
@@ -298,15 +315,16 @@ function AgentList({
     stale: !paged,
     goTo,
   });
-  const minePage = useClientPage({
+  const held: readonly ListedAgent[] | undefined = whole ?? mine;
+  const heldPage = useClientPage({
     items: paged
       ? undefined
-      : mine?.filter((agent) => matchesAgentQuery(agent, query)),
+      : held?.filter((agent) => matchesAgentQuery(agent, query)),
     from,
     goTo,
   });
-  const listed = paged ? listedPage : minePage;
-  const read = paged ? pages.data !== undefined : mine !== undefined;
+  const listed: ListPage<ListedAgent> = paged ? listedPage : heldPage;
+  const read = paged ? pages.data !== undefined : held !== undefined;
   const shown = read ? (listed.total ?? listed.items.length) : undefined;
   const pickScope = (next: typeof scope) => {
     setScope(next);
@@ -364,7 +382,10 @@ function AgentList({
             value={scope}
             onValueChange={(next) => pickScope(next as typeof scope)}
           >
-            <SegmentedControlItem value="all" count={counts.all}>
+            <SegmentedControlItem
+              value="all"
+              count={counts.all + outside.length}
+            >
               {t("agents.tabs.all")}
             </SegmentedControlItem>
             <SegmentedControlItem value="assigned" count={counts.assigned}>
@@ -388,7 +409,16 @@ function AgentList({
           ? ""
           : t("agents.shown", { count: shown })}
       </output>
-      {paged ? (
+      {whole ? (
+        <div className="flex flex-col gap-4">
+          <AgentsIn
+            agents={listed.items}
+            paged={isPaged(listed)}
+            onClear={clear}
+          />
+          <ListPagination list={listed} />
+        </div>
+      ) : paged ? (
         counts.all === 0 ? (
           <EmptyState title={t("agents.empty")} />
         ) : pages.isPending ? (
@@ -479,26 +509,13 @@ function activationOf(agent: Agent): AgentActivation {
   return "inactive";
 }
 
-/**
- * Name or slug, ignoring case, as the list API's `q` matches; for the
- * assigned list, which takes no query.
- */
-function matchesAgentQuery(agent: Agent, query: string) {
-  const needle = query.trim().toLowerCase();
-  return (
-    needle === "" ||
-    agent.name.toLowerCase().includes(needle) ||
-    agent.slug.toLowerCase().includes(needle)
-  );
-}
-
 function AgentsIn({
   agents,
   paged,
   onClear,
 }: {
   /** The list after the search. */
-  readonly agents: readonly AgentListItem[];
+  readonly agents: readonly ListedAgent[];
   readonly paged: boolean;
   readonly onClear: () => void;
 }) {
@@ -521,19 +538,20 @@ function AgentsIn({
 
 /**
  * The page's agents, their 30-day cost last and its sum under it. A cost the
- * caller may not read is a dash, and the sum adds only the costs shown.
+ * caller may not read is a dash, and the sum adds only the costs shown. Of
+ * another team's agent only its name, what it is for and its team are told.
  */
 function AgentTable({
   agents,
   paged,
 }: {
-  readonly agents: readonly AgentListItem[];
+  readonly agents: readonly ListedAgent[];
   readonly paged: boolean;
 }) {
   const { t, locale } = useI18n();
   const costSum = t(paged ? "pagination.costSum" : "agents.costSum");
   const { client } = useWerft();
-  const ids = agents.map(({ id }) => id);
+  const ids = agents.filter(readsAgent).map(({ id }) => id);
   const costs = useQuery(usageAgentCostsQuery(client, ids));
   const micros = new Map(
     costs.data?.items.map((item) => [item.agent_id, item.cost_micros]),
@@ -593,13 +611,16 @@ function AgentTable({
         </TableHeader>
         <TableBody>
           {agents.map((agent) => {
+            const read = readsAgent(agent) ? agent : null;
             const description =
-              agent.description ?? agent.summary?.version.role;
-            const now = agentNowText(t, agent);
+              agent.description ?? read?.summary?.version.role;
+            const now = read && agentNowText(t, read);
             return (
               <TableRow
                 key={agent.id}
-                inactive={listedAgentState(agent) === "archived"}
+                inactive={
+                  read !== null && listedAgentState(read) === "archived"
+                }
                 className="relative cursor-pointer"
               >
                 <TableCell
@@ -607,13 +628,15 @@ function AgentTable({
                   summary={
                     <TableFacts
                       facts={[
-                        <span
-                          key="state"
-                          className="inline-flex items-center gap-2 align-middle"
-                        >
-                          <AgentStateText agent={agent} />
-                          <SlackActionMark agent={agent} />
-                        </span>,
+                        read && (
+                          <span
+                            key="state"
+                            className="inline-flex items-center gap-2 align-middle"
+                          >
+                            <AgentStateText agent={read} />
+                            <SlackActionMark agent={read} />
+                          </span>
+                        ),
                         agent.managing_team_name,
                         now,
                       ]}
@@ -626,28 +649,32 @@ function AgentTable({
                   {description || <Dash />}
                 </TableCell>
                 <TableCell variant="nowrap">
-                  <span className="inline-flex items-center gap-2">
-                    <AgentStateText agent={agent} />
-                    <SlackActionMark agent={agent} />
-                    <OwnerlessBadge agent={agent} />
-                  </span>
+                  {read ? (
+                    <span className="inline-flex items-center gap-2">
+                      <AgentStateText agent={read} />
+                      <SlackActionMark agent={read} />
+                      <OwnerlessBadge agent={read} />
+                    </span>
+                  ) : (
+                    <Dash />
+                  )}
                 </TableCell>
                 <TableCell variant="nowrap" className="tabular-nums">
-                  <AgentNow agent={agent} />
+                  {read ? <AgentNow agent={read} /> : <Dash />}
                 </TableCell>
                 <TableCell>{agent.managing_team_name}</TableCell>
                 <TableCell variant="nowrap">
-                  <AgentModel agent={agent} />
+                  {read ? <AgentModel agent={read} /> : <Dash />}
                 </TableCell>
                 <TableCell variant="nowrap" className="text-subtle-foreground">
-                  <AgentLastChange agent={agent} />
+                  {read ? <AgentLastChange agent={read} /> : <Dash />}
                 </TableCell>
                 <TableCell variant="numeric" keepOnTablet>
                   {costOf(agent.id)}
                 </TableCell>
                 <TableCell variant="nowrap" keepOnTablet>
                   {/* Only who may read the agent's page gets its summary. */}
-                  {agent.summary ? <AgentGear agent={agent} /> : null}
+                  {read?.summary ? <AgentGear agent={read} /> : null}
                 </TableCell>
               </TableRow>
             );
@@ -679,7 +706,7 @@ function AgentTable({
     </TableContainer>
   );
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-3">
       {table}
       <Text variant="meta" className="max-md:hidden">
         {t("agents.costOf")}

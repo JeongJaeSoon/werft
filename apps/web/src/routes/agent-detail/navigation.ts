@@ -79,6 +79,8 @@ export interface AgentSearch {
   readonly judgment_answer?: JudgmentAnswer;
   /** The MCP server the MCP page opens at. */
   readonly server?: string;
+  /** What the memory page shows in its list's place: a file, or a page's name. */
+  readonly file?: string;
 }
 
 /** The MCP server a link opens a page at, by its name. */
@@ -100,6 +102,9 @@ export function agentSearch(search: Record<string, unknown>): AgentSearch {
     ...(judgment_reason ? { judgment_reason } : {}),
     ...(judgment_answer ? { judgment_answer } : {}),
     ...(tab === "mcp" ? mcpServerSearch(search) : {}),
+    ...(tab === "memory" && typeof search.file === "string" && search.file
+      ? { file: search.file }
+      : {}),
   };
 }
 

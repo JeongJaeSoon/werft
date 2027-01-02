@@ -38,6 +38,7 @@ import type {
   ListSessionsResponse,
   ListTeamsResponse,
   ListTurnsResponse,
+  ListUsableAgentsResponse,
   LoginMethodsResponse,
   MemberDeparture,
   SessionDetail,
@@ -46,6 +47,7 @@ import type {
   SessionUsageResponse,
   ShadowDayResults,
   TeamDetail,
+  UsableAgent,
   UsageAgentCostsResponse,
   WorkspacePermissions,
 } from "@werft-ai/contracts";
@@ -220,6 +222,7 @@ export function queryKeysOf(client: ApiClient) {
           ...(withoutManager && { withoutManager }),
         },
       ] as const,
+    usableAgents: [s, "agents", { usable: true }] as const,
     agentCounts: [s, "agents", { counts: true }] as const,
     agentSummaries: (ids: readonly string[]) =>
       [s, "agents", { ids: [...ids].sort() }] as const,
@@ -534,6 +537,27 @@ export function agentsQuery(client: ApiClient) {
       ),
     {
       refetchInterval: readOnceMore(),
+    },
+  );
+}
+
+/**
+ * Every agent the caller may start work with, every page read: also those of
+ * other teams, which the list of agents leaves out.
+ */
+export function usableAgentsQuery(client: ApiClient) {
+  return queryOptions(
+    queryKeysOf(client).usableAgents,
+    async (): Promise<readonly UsableAgent[]> => {
+      const { items } = await readEveryPage(async ({ cursor }) => {
+        const page = (await unwrap(
+          client.GET("/v1/usable-agents", {
+            params: { query: cursor ? { cursor } : {} },
+          }),
+        )) as ListUsableAgentsResponse;
+        return { items: page.items, next_cursor: page.next_cursor ?? null };
+      });
+      return items;
     },
   );
 }

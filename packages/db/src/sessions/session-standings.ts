@@ -14,7 +14,7 @@ import { closedByMerge } from "./task-close.ts";
 
 /** Reads what the rows of `ids` do not say of what each is at, and tells it. */
 export async function sessionStandings(db: Database, ids: string[]) {
-  const { cutOff, atSave, behind } = await restingSessions(db, ids);
+  const { cutOff, atSave, behind, gone } = await restingSessions(db, ids);
   const merged = await closedByMerge(db, ids);
   return (
     row: SessionRow,
@@ -33,6 +33,7 @@ export async function sessionStandings(db: Database, ids: string[]) {
     };
     const state = sessionStateOf({
       ...stands,
+      agent_deleted: gone.has(row.id),
       waits_at_save: atSave.has(row.id),
       background_work: behind.has(row.id) ? {} : null,
       ending: row.executionId !== null,

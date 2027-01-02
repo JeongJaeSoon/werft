@@ -66,6 +66,16 @@ main {
         display: none;
       }
     }
+
+    /* A page being filled in has its own buttons where the bar was: 44 high,
+       with 12 over them and 16 under. */
+    &:has([data-slot="making-foot"]) {
+      --werft-shell-foot: calc(var(--werft-space-1) * 18);
+
+      & ~ [data-slot="phone-tab-bar"] {
+        display: none;
+      }
+    }
   }
 }
 

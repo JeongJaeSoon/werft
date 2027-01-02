@@ -87,6 +87,7 @@ export interface SlackInboundDeps {
     | "resumeSession"
     | "continueTurn"
     | "getSession"
+    | "endedInSlack"
   >;
   threadConversations: Param<
     typeof createSlackSessionHandler

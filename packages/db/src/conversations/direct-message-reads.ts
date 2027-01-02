@@ -9,7 +9,6 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnId,
   type ConversationTurnState,
-  DM_TOPIC_PREVIEW_CHARS,
   type DmHiddenTopic,
   type DmMessage,
   type DmNotStartedReason,
@@ -20,9 +19,10 @@ import {
   SLACK_CHANNEL_THREAD_TS,
   slackMessageUrl,
 } from "@werft-ai/contracts";
-import type {
-  DirectMessageReadStore,
-  DirectMessageTopicPlace,
+import {
+  type DirectMessageReadStore,
+  type DirectMessageTopicPlace,
+  dmPreviewOf,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
@@ -237,12 +237,6 @@ export const slackThreadOf = (channelId: string | null, ts: string | null) =>
     ? null
     : { url: slackMessageUrl(channelId, ts) };
 
-/** A web message's first line with text, cut to the preview's length. */
-function previewOf(text: string): string {
-  const line = text.split(/\r?\n/).find((part) => part.trim() !== "") ?? "";
-  return Array.from(line.trim()).slice(0, DM_TOPIC_PREVIEW_CHARS).join("");
-}
-
 type TopicRow = {
   id: ConversationTopicId;
   cursor_at: string;
@@ -296,10 +290,10 @@ export function firstMessageOf(
     const text = texts.get(row.first_web_id);
     return text === undefined
       ? { source: "web", preview: null, body_state: "unavailable" }
-      : { source: "web", preview: previewOf(text), body_state: null };
+      : { source: "web", preview: dmPreviewOf(text), body_state: null };
   }
   if (other === null) return null;
-  // The list never reads Slack.
+  // No row holds Slack's text.
   return { source: "slack", preview: null, body_state: "not_loaded" };
 }
 

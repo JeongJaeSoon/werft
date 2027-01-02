@@ -155,12 +155,7 @@ function OwnerlessAgents() {
           </Table>
         </TableContainer>
       ) : (
-        <RowList
-          variant="joined"
-          aria-label={t("menu.agentsWithoutManager")}
-          // The settings layout zeroes the row inset; a framed list needs it.
-          className="[--werft-row-padding-x:var(--werft-space-4)]"
-        >
+        <RowList variant="joined" aria-label={t("menu.agentsWithoutManager")}>
           {items.map(({ agent, reason }) => (
             <SettingRow
               key={agent.id}

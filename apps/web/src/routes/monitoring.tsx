@@ -52,7 +52,6 @@ import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
-import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   accountOf,
   type ConnectBody,
@@ -76,6 +75,7 @@ import {
   withConnection,
 } from "./monitoring-data.ts";
 import { sectionTarget } from "./section-target.ts";
+import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
 
@@ -111,29 +111,15 @@ function Connections() {
   const retry = () => void read.refetch();
   if (!read.data) return <LoadFailure error={read.error} onRetry={retry} />;
   const { connection, engines } = read.data;
-  const server = t("monitoring.server.title");
   return (
     <>
       {read.isError ? (
         <LoadFailure error={read.error} onRetry={retry} kept />
       ) : null}
-      <SectionNavLayout
-        label={t("integrations.sectionNav")}
-        groups={[
-          {
-            items: [
-              { id: "server", label: server },
-              ...engines.map(({ engine, name }) => ({
-                id: engine,
-                label: name,
-              })),
-            ],
-          },
-        ]}
-      >
+      <div className={SECTIONS}>
         <Connection
           anchor="server"
-          title={server}
+          title={t("monitoring.server.title")}
           description={t("monitoring.server.description")}
           source={SERVER}
           connection={connection}
@@ -148,7 +134,7 @@ function Connections() {
             connection={one.connection}
           />
         ))}
-      </SectionNavLayout>
+      </div>
     </>
   );
 }

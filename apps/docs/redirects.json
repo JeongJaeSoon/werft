@@ -1974,8 +1974,17 @@
     }
   },
   "/agents/dm": {
+    "to": "/agents/conversations",
     "anchors": {
-      "/agents/dm#threads": [
+      "/agents/conversations#slack": [
+        "slack-dm과-함께-쓰기",
+        "use-alongside-slack-dms",
+        "slack-dm-と一緒に使う"
+      ],
+      "/agents/conversations#threads": [
+        "정한-시각에-부탁하기",
+        "ask-for-work-at-a-set-time",
+        "決まった時刻に頼む",
         "작업-세션으로-이어-가기",
         "handing-off-to-a-task-session",
         "作業セッションに引き継ぐ",
@@ -1989,12 +1998,12 @@
         "会話を始めてメッセージを送る",
         "今日と明日"
       ],
-      "/agents/dm#visibility": [
+      "/agents/conversations#visibility": [
         "공개-범위와-접근-권한",
         "visibility-and-access",
         "公開範囲とアクセス権"
       ],
-      "/agents/dm#no-answer": [
+      "/agents/conversations#no-answer": [
         "글이-거절되거나-처리되지-않는-경우",
         "when-messages-are-refused-or-unhandled",
         "メッセージが拒否未処理になる場合"

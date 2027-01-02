@@ -6,6 +6,7 @@ import {
   type UsedMcpConnection,
 } from "../../access-control/index.ts";
 import {
+  type AbsentDriveReader,
   type DefaultFolderNow,
   type DocumentAccount,
   type DocumentAsk,
@@ -47,15 +48,43 @@ const OPENING_ASKS = ["google", "folder"] as const satisfies DocumentAsk[];
  */
 export function createDocumentPlaces(
   deps: DocumentPlacesDeps & {
+    absent: AbsentDriveReader;
     /** What people wrote in the session, a text each. */
     personWords(sessionId: string): Promise<readonly string[]>;
   },
 ): DocumentPlaceReader {
   const { serverOf, placeOf } = placesOf(deps);
+
+  /** For a session that carries no Drive: a file, and what Drive lacks. */
+  async function absentPlace(
+    call: { sessionId: string; attemptId: string },
+    asked: DocumentAsk,
+  ) {
+    const found = await deps.absent.absentDrive(call);
+    if (found === null) return null;
+    const { refused } = await deps.tools(call);
+    return {
+      server: found.server,
+      named: false,
+      place: documentPlaceOf({
+        asked,
+        everyoneReads: false,
+        unattended: false,
+        uploads: !found.ofAssistant,
+        account: refused === null ? found.account : { state: "off_here" },
+        folder: null,
+      }),
+    };
+  }
+
   return {
     serverOf,
+    driveOn: deps.absent.driveOn,
     async placeOf(call, asked, words) {
-      const told = await placeOf(call, asked);
+      const told =
+        (await serverOf(call.sessionId)) === null
+          ? await absentPlace(call, asked)
+          : await placeOf(call, asked);
       if (
         told === null ||
         told.place.in === "file" ||
@@ -138,7 +167,9 @@ const takes = (place: DocumentPlace, folderId: string | null): boolean => {
  * Reads where a session's documents go from the connection its calls to
  * Google Drive would use now, chosen as each call's is (`chosen`).
  */
-function placesOf(deps: DocumentPlacesDeps): DocumentPlaceReader {
+function placesOf(
+  deps: DocumentPlacesDeps,
+): Pick<DocumentPlaceReader, "serverOf" | "placeOf"> {
   const serverOf = async (sessionId: string) =>
     (await deps.store.sessionServers(sessionId)).find(({ url }) =>
       isGoogleDriveMcp(url),

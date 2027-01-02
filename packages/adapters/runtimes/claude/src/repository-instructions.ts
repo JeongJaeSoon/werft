@@ -104,11 +104,18 @@ export const SESSION_TOOLS =
   "Installed here: `git`, `curl`, `jq`, `make`, `gcc`, `g++`, Python 3 with `pip` and `venv`, Node.js with `npm` and `npx`, Bun, and Go. Run a repository's own tests before you say that they pass. There is no root and no `apt`: when the work needs a system package that is missing, say which one. Package tools (`npm`, `pip`, `go`, `cargo` and the like) already download from the public registries: leave their registry settings as they are and where they are. A release only a few days old may be held back, and one known to be malicious is refused: pick another version.";
 
 /**
+ * How a file reaches a person. Said from the start: the engine lists
+ * `send_files` by its name alone, and its own habit is to answer with a path.
+ */
+export const FILES_ARE_HANDED_OVER =
+  "No person can open this session's workspace, so a path in it gives them nothing: in your answer call a file by its name alone. When someone asks you to make or give them a file (a report, a document, a spreadsheet, a chart), save it in `out/` and hand it over with the `send_files` tool of the `werft` MCP server before you answer, also when they do not say that it should be attached. Unless they ask for it, do not hand over a file of a repository that you changed, nor one you made only to do the work, such as a script or test data. When there is no `send_files` tool or it does not take a file, say in your answer that the file is not attached and why. Then a file in `out/` can still be downloaded from the session's page in the Werft console, unless it is past the size that `send_files` takes or you are told that the session does not keep it.";
+
+/**
  * The text appended to the engine's preset system prompt: the caller's own
  * addition first, then the words on hiding, on what fails, on memory, on the
- * session's tools, on `gh` and on the answer's language, then the agent's
- * instructions and the repository's, each under a heading that says where it
- * came from.
+ * session's tools and files, on `gh` and on the answer's language, then the
+ * agent's instructions and the repository's, each under a heading that says
+ * where it came from.
  */
 export function systemPromptAppend(
   config: Pick<
@@ -138,6 +145,7 @@ export function systemPromptAppend(
     WHEN_SOMETHING_FAILS,
     MEMORY_SEEN_FROM_HERE,
     shell ? SESSION_TOOLS : undefined,
+    shell ? FILES_ARE_HANDED_OVER : undefined,
     github ? GITHUB_TOOLS_NOT_GH : shell ? CHANGE_STAYS_HERE : undefined,
     answerLanguage(config),
     config.agentInstructions === undefined

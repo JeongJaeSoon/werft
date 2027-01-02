@@ -80,7 +80,7 @@ function routes({
 }
 
 const group = async () =>
-  within(await screen.findByRole("group", { name: "Docker" }));
+  within(await screen.findByRole("group", { name: /Docker/ }));
 
 test("keyboard selection confirms blocking, cancels safely and saves only the two Docker policies", async () => {
   const { api, patches } = routes();
@@ -117,7 +117,9 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
       name: "막기",
     }),
   );
-  await screen.findByText("꺼짐 (에이전트 관리자나 오너가 막음)");
+  await screen.findByText(
+    "꺼짐 (에이전트 관리자나 오너가 막음) · Docker가 필요한 저장소 · acme/web",
+  );
   expect(credentials()).toHaveLength(1);
   expect(block.getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(follow.hasAttribute("disabled")).toBe(false));
@@ -321,7 +323,7 @@ for (const [locale, said, off] of [
         .closest("details"),
     ).toBeNull();
     expect(document.body.textContent).toContain(
-      `${off}${DOCKER_ON_NOT_YET[locale]}`,
+      `${off} · ${DOCKER_ON_NOT_YET[locale]}`,
     );
   });
 }
@@ -331,8 +333,6 @@ test("a refused save keeps the old choice even when Docker is unavailable", asyn
   renderAt(page, api);
   const choices = await group();
   const user = await setupUser();
-  const section = screen.getByText(DOCKER_ON_NOT_YET.ko).closest("section");
-  if (!section) throw new Error("missing Docker section");
   await user.click(choices.getByRole("button", { name: "막음" }));
   await user.click(
     within(await screen.findByRole("alertdialog")).getByRole("button", {
@@ -370,7 +370,7 @@ test("older agent responses default to following repositories without claiming a
       .getByRole("button", { name: "저장소 설정을 따름" })
       .getAttribute("aria-pressed"),
   ).toBe("true");
-  expect(screen.getByText("저장소 설정을 확인할 수 없음")).toBeTruthy();
+  screen.getByText(/^저장소 설정을 확인할 수 없음/);
 });
 
 const reads: RepositoryConfigStatus["read"][] = [

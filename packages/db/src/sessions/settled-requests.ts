@@ -5,6 +5,7 @@ import {
   type SettledRequest,
 } from "@werft-ai/contracts";
 import {
+  ALLOW_WITHDRAWN,
   isRequestStopReason,
   type PendingRequestDisplay,
   REQUEST_CANCELLED_BY_DENIAL,
@@ -24,6 +25,7 @@ import { namedPeople } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { pendingRequests } from "../schema.ts";
 import { closedWithWait, pausedForGood } from "./pending-status.ts";
+import type { WithheldTurns } from "./readable-requests.ts";
 
 const SESSION_ENDED_STATES: ReadonlySet<string> = new Set(
   ENDED_ADMISSION_STATES,
@@ -46,10 +48,18 @@ export function deciderOf(
   return besideDenied(row) || typeof id !== "string" ? null : id;
 }
 
-/** How a request was settled. A typed answer's text is never here. */
+/**
+ * How a request was settled, with what was typed unless its turn is `held`
+ * back. What was typed in Slack is not kept up with the message there.
+ */
 export function settledAs(
-  row: AnsweredRow,
-): Pick<SettledRequest, "outcome" | "decided_at" | "answers" | "choice"> {
+  row: AnsweredRow & { answerSurface: string | null; turnSequence: number },
+  held: Awaited<ReturnType<WithheldTurns>>,
+): Omit<SettledRequest, "request" | "decided_by"> {
+  const words =
+    (row.answerSurface === "web" || row.answerSurface === "api") &&
+    held.all === null &&
+    !held.turns.has(row.turnSequence);
   const at = (besideDenied(row) ? row.resolvedAt : row.answeredAt) as Date;
   const decided_at = at.toISOString();
   if (besideDenied(row)) {
@@ -65,7 +75,7 @@ export function settledAs(
     return {
       outcome: "answered",
       decided_at,
-      answers: pickedAnswers(answer.answers),
+      answers: pickedAnswers(answer.answers, words),
     };
   }
   if (answer.decision !== "allow") return { outcome: "denied", decided_at };
@@ -73,6 +83,7 @@ export function settledAs(
     outcome: answer.remember === "session" ? "allowed_session" : "allowed",
     decided_at,
     ...(typeof answer.choice === "string" ? { choice: answer.choice } : {}),
+    ...(row.settledReason === ALLOW_WITHDRAWN ? { not_run: true } : {}),
   };
 }
 
@@ -93,13 +104,14 @@ export function closedAs(row: {
     : "stale";
 }
 
-/** What each question was answered with; only whether one was typed. */
+/** What each question was answered with; what was typed only with `words`. */
 export const pickedAnswers = (
   answers: readonly {
     question_id?: unknown;
     selected_option_ids?: unknown;
     free_text?: unknown;
   }[],
+  words = false,
 ) =>
   answers.flatMap((item) =>
     typeof item?.question_id === "string"
@@ -112,6 +124,9 @@ export const pickedAnswers = (
                 )
               : [],
             typed: typeof item.free_text === "string" && item.free_text !== "",
+            ...(words && typeof item.free_text === "string"
+              ? { text: item.free_text }
+              : {}),
           },
         ]
       : [],

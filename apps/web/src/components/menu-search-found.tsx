@@ -10,15 +10,22 @@ import { AgentFace, shortSessionId } from "@werft-ai/react/components";
 import type { CommandSearchItem } from "@werft-ai/ui";
 import { useI18n } from "../i18n/i18n.tsx";
 import { dmOn } from "../routes/dm-state.ts";
+import { talkAddress } from "../routes/team-talk-data.ts";
 import { useAgentsAllowing } from "./assigned-agents.ts";
+import {
+  matchesAgentQuery,
+  readsAgent,
+  useOutsideAgents,
+} from "./outside-agents.ts";
 import { useSearchTerm } from "./search-term.ts";
 import { SessionStateDot } from "./session-state.tsx";
+import { workAgents } from "./work-nav.tsx";
 
 /** Rows of each group the server answers. */
 const GROUP_ROWS = 4;
 
 export type FoundTarget =
-  | { readonly to: "/dm/$agentId"; readonly params: { agentId: string } }
+  | ReturnType<typeof talkAddress>
   | { readonly to: "/agents/$id"; readonly params: { id: string } }
   | { readonly to: "/sessions/$id"; readonly params: { id: string } };
 
@@ -67,6 +74,7 @@ export function useFoundRows(
   });
   // Until it is read nobody manages: the conversation opens for everyone.
   const administers = useAgentsAllowing("agent.manage", open);
+  const outside = useOutsideAgents();
 
   const items: CommandSearchItem[] = [];
   const targets = new Map<string, FoundTarget>();
@@ -75,16 +83,22 @@ export function useFoundRows(
     : (agents.data?.items ?? []).filter(
         (agent) => q || agent.activation === "active",
       );
+  const foundOutside = waiting
+    ? []
+    : outside.filter((agent) => matchesAgentQuery(agent, q ?? ""));
   const foundSessions = waiting ? [] : (sessions.data?.items ?? []);
-  for (const agent of foundAgents.slice(0, GROUP_ROWS)) {
+  for (const agent of [...foundAgents, ...foundOutside].slice(0, GROUP_ROWS)) {
     // The agent's page is for those who manage it; anyone else is taken to
     // the conversation, which says why when conversations are off.
-    const manages = administers.on(agent.id);
+    const ownPage =
+      readsAgent(agent) &&
+      administers.on(agent.id) &&
+      (!dmOn(agent) || workAgents([agent]).length === 0);
     const id = `agent:${agent.id}`;
     targets.set(
       id,
-      dmOn(agent) || !manages
-        ? { to: "/dm/$agentId", params: { agentId: agent.id } }
+      !ownPage
+        ? talkAddress(agent)
         : { to: "/agents/$id", params: { id: agent.id } },
     );
     items.push({

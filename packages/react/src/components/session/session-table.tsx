@@ -21,9 +21,7 @@ export interface SessionTableProps {
 
 export function SessionTable({ label, messages, children }: SessionTableProps) {
   return (
-    // The row opener's focus ring sits outside the row, so this frame must
-    // not clip overflow.
-    <div className="w-full min-w-0 rounded-card border bg-card">
+    <div className="w-full min-w-0 border-t">
       <GridTable
         aria-label={label}
         columns={SESSION_TEMPLATE}

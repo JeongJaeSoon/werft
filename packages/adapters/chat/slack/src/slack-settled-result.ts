@@ -15,6 +15,7 @@ const UNDECIDED = [
 export type SlackPromptResult =
   | "allowed"
   | "allowedSession"
+  | "allowedNotRun"
   | "denied"
   | "answered"
   | (typeof UNDECIDED)[number];
@@ -23,6 +24,7 @@ export type SlackPromptResult =
 export const SLACK_SETTLED_TELLS = {
   allowed: "request.granted",
   allowedSession: "request.granted",
+  allowedNotRun: "request.over",
   answered: "request.granted",
   denied: "request.refused",
   expired: "request.over",
@@ -62,5 +64,6 @@ export function slackSettledResult(
   if (display.state === "closed") return "closed";
   if (display.kind === "question") return "answered";
   if (display.decision !== "allow") return "denied";
+  if (display.notRun) return "allowedNotRun";
   return display.remember === "session" ? "allowedSession" : "allowed";
 }

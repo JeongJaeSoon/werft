@@ -142,10 +142,16 @@ function budgetServer({
   };
 }
 
-const section = async (name = "월 예산") =>
-  (await screen.findByRole("heading", { name })).closest(
+/** The section, once what it reads has come. */
+const section = async (name = "월 예산") => {
+  const box = (await screen.findByRole("heading", { name })).closest(
     "section",
   ) as HTMLElement;
+  await waitFor(() =>
+    expect(box.querySelectorAll("[aria-busy=true]").length).toBe(0),
+  );
+  return box;
+};
 
 type User = Awaited<ReturnType<typeof setupUser>>;
 

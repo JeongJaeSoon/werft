@@ -9,7 +9,7 @@ Mention `@agent` in a channel it is in, and it answers in that message's thread.
 
 - **Channel**: mention `@agent`. Editing a message you already posted to add the mention also gets one answer.
 - **Thread**: what you write in the thread of open work goes to the same session, without a mention.
-- **DM**: write 1:1 in the Slack app's Messages tab. It is the same conversation as your [one-to-one conversation](/agents/dm) on the web. The agent's **One-to-one conversations** must be on.
+- **DM**: write 1:1 in the Slack app's Messages tab. It is the same conversation as your [one-to-one conversation](/agents/conversations#slack) on the web. The agent's **One-to-one conversations** must be on.
 - **Emoji and menu**: put an emoji on a message, or pick from its ⋯ menu ([Ask with an emoji or the menu](#emoji)).
 
 A short chat cannot use MCP servers or skills. For work that needs tools, such as sorting inquiries, making a report or changing code, ask the agent to start a new task.
@@ -88,6 +88,14 @@ To stop work running in another thread of the channel, mention the agent and tel
 Anyone who can write to the session can stop it. When that is not the person who started it, the responsible team, an agent manager or an owner, only the queued messages they sent are cancelled.
 
 The session is not closed. To go on, mention the agent and tell it to continue. A session stopped by an emergency stop is resumed on the web after the stop is lifted.
+
+## Continue work that has ended [#go-on]
+
+After work has ended, because its session was ended or its PR was merged, mention the agent in the same thread and ask for more. A new session starts there, having read the earlier conversation. Nothing new is posted in the channel itself. Files that were not saved or pushed, and permissions given in the earlier work, do not carry over.
+
+A greeting or a simple question is answered without opening a session. When someone who cannot see the earlier session asks, the work starts anew without the earlier conversation. Messages deleted in Slack do not carry over.
+
+Writing on in that thread on the web also continues in the same Slack thread. You need a linked Slack account and must be able to ask the agent in that channel.
 
 ## Answer approval cards [#approvals]
 

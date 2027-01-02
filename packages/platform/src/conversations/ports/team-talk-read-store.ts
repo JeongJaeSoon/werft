@@ -71,7 +71,7 @@ export interface TeamTalkReadStore {
   /**
    * The threads of the talk, and the agent's work in the channels the viewer
    * sees: those of `waitingOn` first, then those worked on or waiting for
-   * someone else, then the rest, the latest first.
+   * someone else, then those at rest, then the ended, the latest first.
    */
   threads(input: {
     workspaceId: string;

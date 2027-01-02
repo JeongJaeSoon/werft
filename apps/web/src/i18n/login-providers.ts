@@ -3,7 +3,6 @@
  */
 export const loginProvidersKo = {
   "loginProviders.detailTitle": "로그인 서비스",
-  "loginProviders.sections": "목차",
   "loginProviders.services": "로그인 서비스",
   "loginProviders.servicesHint": "테스트 로그인이 통과해야 켤 수 있습니다.",
   "loginProviders.add": "로그인 서비스 추가",
@@ -305,7 +304,6 @@ export const loginProvidersKo = {
 
 export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.detailTitle": "Sign-in service",
-  "loginProviders.sections": "On this page",
   "loginProviders.services": "Sign-in services",
   "loginProviders.servicesHint":
     "One can be turned on once a test sign-in passes.",
@@ -613,7 +611,6 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
 
 export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.detailTitle": "ログインサービス",
-  "loginProviders.sections": "目次",
   "loginProviders.services": "ログインサービス",
   "loginProviders.servicesHint": "テストログインに成功するとオンにできます。",
   "loginProviders.add": "ログインサービスを追加",

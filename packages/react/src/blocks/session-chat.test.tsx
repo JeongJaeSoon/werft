@@ -2225,7 +2225,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     }
   });
 
-  test("a message from another place says which, and one from the same keeps its way to Slack", () => {
+  test("a message from another Slack place says which, one from the same keeps its way to Slack, and one from the web names no place", () => {
     const payments = { name: "payments", is_private: false };
     const link = "https://example.slack.com/archives/C1/p1";
     const { container, unmount } = draw(
@@ -2282,7 +2282,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         when: undefined,
         link,
       },
-      { over: "김도현|10:04|웹 콘솔", when: undefined, link: null },
+      { over: "김도현|10:04", when: "10:04", link: null },
     ]);
     unmount();
   });
@@ -2434,7 +2434,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     unmount();
   });
 
-  test("a tool line starts where the words do, and a day is said once where it turns", () => {
+  test("the calls made before the words stand under the agent's name with them, and a day is said once where it turns", () => {
     const { container, unmount } = draw(
       <QueryClientProvider client={new QueryClient()}>
         <WerftProvider
@@ -2445,15 +2445,15 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
           <SessionChat
             events={[
               frame("1", "1", "2", {
-                event: "assistant",
-                data: { type: "assistant", text: "읽어 보겠습니다" },
-              }),
-              frame("2", "1", "3", {
                 event: "tool_use",
                 data: {
                   type: "assistant",
                   tool_call: { id: "tu-1", name: "Read", input: {} },
                 },
+              }),
+              frame("2", "1", "3", {
+                event: "assistant",
+                data: { type: "assistant", text: "읽었습니다" },
               }),
             ]}
             state="open"
@@ -2474,21 +2474,24 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
       (item) => !item.parentElement?.closest("li"),
     );
     expect(
-      lines.map((item) => [
-        item.querySelector("[data-slot=chat-day]")
-          ? "day"
-          : (item
-              .querySelector("[data-slot=chat-message]")
-              ?.getAttribute("data-side") ?? "tools"),
-        item.classList.contains(CHAT_INDENT),
-      ]),
+      lines.map((item) => {
+        const said = item.querySelector("[data-slot=chat-message]");
+        return said === null
+          ? ["day"]
+          : [
+              said.getAttribute("data-side"),
+              said.hasAttribute("data-named"),
+              said.classList.contains(CHAT_INDENT),
+              said.querySelectorAll("[data-slot=chat-tool-group]").length,
+            ];
+      }),
     ).toEqual([
-      ["day", false],
-      ["self", false],
-      ["other", false],
-      ["tools", true],
-      ["day", false],
-      ["self", false],
+      ["day"],
+      ["self", false, false, 0],
+      ["other", true, true, 1],
+      ["other", false, true, 0],
+      ["day"],
+      ["self", false, false, 0],
     ]);
     expect(
       [...container.querySelectorAll("[data-slot=chat-day]")].map((day) =>

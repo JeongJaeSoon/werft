@@ -90,12 +90,6 @@ export {
   type CommandSearchProps,
 } from "./command-search.tsx";
 export {
-  CompactList,
-  CompactRow,
-  type CompactRowProps,
-  DiffStat,
-} from "./compact-list.tsx";
-export {
   ConfirmDialog,
   type ConfirmDialogProps,
 } from "./confirm-dialog.tsx";
@@ -107,10 +101,6 @@ export {
   type DangerZoneRowProps,
 } from "./danger-zone.tsx";
 export {
-  DestructiveActionDialog,
-  type DestructiveActionDialogProps,
-} from "./destructive-action-dialog.tsx";
-export {
   DETAIL_PANEL_BESIDE,
   DetailLayout,
   type DetailLayoutProps,
@@ -119,8 +109,9 @@ export {
   DetailPanelRoot,
   type DetailPanelRootProps,
   DetailPanelTrigger,
-  useDetailPanelColumn,
+  usePanelPage,
 } from "./detail-panel.tsx";
+export { DiffStat } from "./diff-stat.tsx";
 export {
   DisabledReason,
   type DisabledReasonProps,
@@ -183,6 +174,7 @@ export {
   PageHeadPart,
   PageHeadWhile,
   PageIconProvider,
+  PagePartTitleContext,
   usePageBreadcrumb,
 } from "./page-header.tsx";
 export { PageSaysContext } from "./page-says.ts";
@@ -223,16 +215,13 @@ export {
 } from "./request-row.tsx";
 export { RequestStack, type RequestStackProps } from "./request-stack.tsx";
 export { RowAction, type RowActionProps } from "./row-action.tsx";
+export * from "./row-group.tsx";
 export {
   focusBack,
   RowMenu,
   RowMenuItem,
   RowMenuLink,
 } from "./row-menu.tsx";
-export {
-  SecretField,
-  type SecretFieldProps,
-} from "./secret-field.tsx";
 export { PART_TITLE, Section, type SectionProps } from "./section.tsx";
 export {
   initialsOf,
@@ -257,19 +246,6 @@ export {
   SettingsSection,
   type SettingsSectionProps,
 } from "./settings-section.tsx";
-export {
-  SideNav,
-  SideNavGroup,
-  type SideNavGroupProps,
-  SideNavLayout,
-  type SideNavLayoutProps,
-  SideNavLink,
-  type SideNavLinkProps,
-  type SideNavProps,
-  type SideNavSectionGroup,
-  SideNavSections,
-  type SideNavSectionsProps,
-} from "./side-nav.tsx";
 export { StatCard, type StatCardProps } from "./stat-card.tsx";
 export {
   Stepper,
@@ -277,9 +253,12 @@ export {
   type StepperStep,
 } from "./stepper.tsx";
 export {
+  CopyField,
+  StepActions,
   Steps,
   type StepsItem,
   type StepsItemState,
   type StepsProps,
 } from "./steps.tsx";
+export { TalkHead, type TalkHeadProps } from "./talk-head.tsx";
 export { UNDRAWN, VisibleText } from "./visible-text.tsx";

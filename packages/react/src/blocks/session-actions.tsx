@@ -22,6 +22,7 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
+  usePhonePlaces,
 } from "@werft-ai/ui";
 import {
   type Dispatch,
@@ -34,6 +35,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useAttachments } from "../attachments.ts";
 import {
   ApprovalCard,
@@ -218,6 +220,7 @@ export function RecoveryDecisions({
   const unopened = waiting ? unopenedOf(session) : null;
   const endsAt =
     session.revision !== decidedOn &&
+    session.agent?.archived !== true &&
     session.admission_state === "recovery_required"
       ? session.task?.estimated_close_at
       : null;
@@ -1086,6 +1089,7 @@ export function SessionControls({
       {t(`session.control.${action}`)}
     </RowMenuItem>
   );
+  const headPlace = usePhonePlaces()?.actions;
   const menu =
     head && (own || adminItems) ? (
       <RowMenu label={t("session.menu")} disabled={control.isPending}>
@@ -1110,7 +1114,8 @@ export function SessionControls({
         <div className="flex flex-wrap items-center gap-2 self-stretch">
           {lead}
           {actions.length === 0 ? null : group}
-          {menu}
+          {/* On a phone it stands on the line on top, and stays there. */}
+          {menu && headPlace ? createPortal(menu, headPlace) : menu}
         </div>
         {/* No say in the width: a long outcome would widen the panel's
             column right after a press. In the head the state itself tells a

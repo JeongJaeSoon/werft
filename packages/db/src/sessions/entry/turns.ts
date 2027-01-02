@@ -86,6 +86,7 @@ export {
   requestsAskedIn,
   retryRunAgain,
   samePlace,
+  sessionAgentDeleted,
   sessionAwaitsRecovery,
   sessionClosed,
   sessionLimitOfTurn,

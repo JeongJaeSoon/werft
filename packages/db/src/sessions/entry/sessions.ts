@@ -17,6 +17,7 @@ export { eventWithNeutralFields } from "../event-payload.ts";
 export { sessionFrozen } from "../frozen.ts";
 export { INSTALLATION_STORAGE_SCOPE } from "../input-limits.ts";
 export type {
+  HeldThread,
   SessionHoldParticipation,
   SessionInputParticipation,
   TurnSources,

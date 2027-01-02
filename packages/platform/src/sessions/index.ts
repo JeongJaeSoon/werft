@@ -52,6 +52,7 @@ export {
   SESSION_SIGNALS,
   type SessionSignalCounts,
 } from "./session-signals.ts";
+export { ThreadContinued } from "./session-start.ts";
 export { startChannelReads } from "./session-start-channel-reads.ts";
 export type { SessionStop } from "./session-stop.ts";
 export type { ThreadGoneOn } from "./session-threads.ts";

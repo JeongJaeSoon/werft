@@ -103,7 +103,7 @@ export function RoutineDigestSetting({
   });
   const title = t("agent.routines.digest.title");
   return (
-    <div className="mt-4 flex min-w-0 flex-col gap-2 [--werft-row-padding-x:var(--werft-space-4)]">
+    <div className="mt-4 flex min-w-0 flex-col gap-2">
       <RowList variant="joined" aria-label={title}>
         <SettingRow
           title={title}

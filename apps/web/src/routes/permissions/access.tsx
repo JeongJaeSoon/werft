@@ -242,7 +242,7 @@ function ActionTable({
           <Table aria-label={label} stackOnPhone>
             <TableHeader>
               <TableRow>
-                <TableHead scope="col" ratio={3}>
+                <TableHead scope="col" ratio={1}>
                   {t("permissions.action")}
                 </TableHead>
                 {heads.map((head, index) => (
@@ -293,7 +293,8 @@ function ActionTable({
                       className={open ? undefined : "collapse as-rows:hidden"}
                     >
                       <TableCell summary={row.summary}>
-                        <span className="flex flex-wrap items-baseline gap-x-2 whitespace-normal py-1 wrap-anywhere">
+                        {/* Its words wrap, so the column is as wide as this says. */}
+                        <span className="flex flex-wrap items-baseline gap-x-2 whitespace-normal py-1 wrap-anywhere lg:min-w-48">
                           <span className="font-medium">
                             {actionName(t, row.action)}
                           </span>

@@ -7,9 +7,6 @@ const { render, waitFor, fireEvent } = await setupDom();
 // Radix decides at import time whether a DOM exists; loaded any earlier, its
 // portals silently never mount. See the note in test-support/dom.ts.
 const { ConfirmDialog } = await import("./confirm-dialog.tsx");
-const { DestructiveActionDialog } = await import(
-  "./destructive-action-dialog.tsx"
-);
 
 function ConfirmHarness({
   onConfirm = () => {},
@@ -32,54 +29,21 @@ function ConfirmHarness({
   );
 }
 
-function DestructiveHarness({
-  onConfirm = () => {},
-}: {
-  onConfirm?: () => void;
-}) {
-  const [open, setOpen] = useState(true);
-  return (
-    <DestructiveActionDialog
-      open={open}
-      onOpenChange={setOpen}
-      title="에이전트를 보관할까요?"
-      consequence="카드와 release가 비활성화되고, 끝나지 않은 세션은 종료됩니다."
-      resourceName="결제 담당"
-      confirmLabel="보관"
-      onConfirm={onConfirm}
-    />
-  );
-}
-
-/** The owner opens it from its own button and closes it itself. */
-function OwnedHarness({ destructive = false }: { destructive?: boolean }) {
+/** The owner opens it from its own button. */
+function OwnedHarness() {
   const [open, setOpen] = useState(false);
-  const props = {
-    open,
-    onOpenChange: setOpen,
-    title: "에이전트를 보관할까요?",
-    consequence: "카드와 release가 비활성화됩니다.",
-    onConfirm: () => {},
-  };
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}>
         여는 버튼
       </button>
-      {/* Stands in for "the server answered, so the owner closed it" — the
-          path that never goes through onOpenChange. */}
-      <button type="button" onClick={() => setOpen(false)}>
-        밖에서 닫기
-      </button>
-      {destructive ? (
-        <DestructiveActionDialog
-          {...props}
-          resourceName="결제 담당"
-          confirmLabel="보관"
-        />
-      ) : (
-        <ConfirmDialog {...props} />
-      )}
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="에이전트를 보관할까요?"
+        consequence="카드와 release가 비활성화됩니다."
+        onConfirm={() => {}}
+      />
     </>
   );
 }
@@ -333,98 +297,18 @@ describe("ConfirmDialog", () => {
     await user.click(button);
     expect(calls).toEqual([]);
   });
-});
 
-describe("DestructiveActionDialog", () => {
-  test("이름을 정확히 입력해야 확인 버튼이 열린다", async () => {
-    const user = await setupUser();
-    const calls: string[] = [];
-    const { baseElement, getByText } = render(
-      <DestructiveHarness onConfirm={() => calls.push("confirm")} />,
-    );
-
-    const confirm = getByText("보관").closest("button") as HTMLButtonElement;
-    const input = baseElement.querySelector("input") as HTMLInputElement;
-
-    expect(confirm.disabled).toBe(true);
-
-    await user.type(input, "결제");
-    expect(confirm.disabled).toBe(true);
-
-    await user.type(input, " 담당");
-    await waitFor(() => {
-      expect(confirm.disabled).toBe(false);
-    });
-
-    await user.click(confirm);
-    expect(calls).toEqual(["confirm"]);
-  });
-
-  test("matchText를 주면 그 문자열을 요구한다", async () => {
-    const user = await setupUser();
-    const { baseElement, getByText } = render(
-      <DestructiveActionDialog
-        open={true}
+  test("위험 동작임을 색이 아닌 표기로도 남긴다", () => {
+    const { baseElement } = render(
+      <ConfirmDialog
+        open
         onOpenChange={() => {}}
-        title="세션을 종료할까요?"
-        consequence="진행 중인 턴이 중단됩니다."
-        resourceName="설계 검토 세션"
-        matchText="ses_01J8Z5"
+        title="에이전트를 보관할까요?"
+        consequence="끝나지 않은 세션은 종료됩니다."
+        tone="danger"
         onConfirm={() => {}}
       />,
     );
-
-    const confirm = getByText("삭제").closest("button") as HTMLButtonElement;
-    const input = baseElement.querySelector("input") as HTMLInputElement;
-
-    await user.type(input, "설계 검토 세션");
-    expect(confirm.disabled).toBe(true);
-
-    await user.clear(input);
-    await user.type(input, "ses_01J8Z5");
-    await waitFor(() => {
-      expect(confirm.disabled).toBe(false);
-    });
-  });
-
-  test("주인이 밖에서 닫아도 입력한 이름이 남지 않는다", async () => {
-    const user = await setupUser();
-    const { baseElement, getByText } = render(
-      <OwnedHarness destructive={true} />,
-    );
-
-    await user.click(getByText("여는 버튼"));
-    await waitFor(() => {
-      expect(baseElement.querySelector("input")).not.toBeNull();
-    });
-    await user.type(
-      baseElement.querySelector("input") as HTMLInputElement,
-      "결제 담당",
-    );
-    await waitFor(() => {
-      expect(
-        (getByText("보관").closest("button") as HTMLButtonElement).disabled,
-      ).toBe(false);
-    });
-
-    // fireEvent, not user-event: Radix sets `pointer-events: none` on <body>
-    // while the modal is open, and a real owner closes it from its own code.
-    fireEvent.click(getByText("밖에서 닫기"));
-    await user.click(getByText("여는 버튼"));
-
-    await waitFor(() => {
-      expect(baseElement.querySelector("input")).not.toBeNull();
-    });
-    expect((baseElement.querySelector("input") as HTMLInputElement).value).toBe(
-      "",
-    );
-    expect(
-      (getByText("보관").closest("button") as HTMLButtonElement).disabled,
-    ).toBe(true);
-  });
-
-  test("위험 동작임을 색이 아닌 표기로도 남긴다", () => {
-    const { baseElement } = render(<DestructiveHarness />);
     expect(dialogOf(baseElement).getAttribute("data-tone")).toBe("danger");
   });
 });

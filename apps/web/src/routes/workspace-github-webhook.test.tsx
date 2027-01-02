@@ -13,7 +13,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const PATH = "/settings/workspace/integrations/github";
+const PATH = "/settings/workspace/integrations/github#github-webhook";
 const API = "/v1/github-webhook-settings";
 const APPS = `/v1/workspaces/${WORKSPACE_ID}/github-apps`;
 const REPOSITORIES = `/v1/workspaces/${WORKSPACE_ID}/github-repositories`;

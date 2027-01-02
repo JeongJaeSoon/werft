@@ -5,11 +5,18 @@ import {
   listDmThreadsResponseSchema,
   readDmTalkResponseSchema,
   readDmTopicResponseSchema,
+  readSessionConversationResponseSchema,
 } from "@werft-ai/contracts";
 import { refusalNote } from "@werft-ai/ui/test-support/dom";
 import { dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
-import { apiError, json, memberMe, USER_ID } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  memberMe,
+  RECEIPT_ID,
+  USER_ID,
+} from "../test-support/fake-api.ts";
 import { wait, watchServer } from "../test-support/fake-watches.ts";
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
@@ -454,6 +461,28 @@ describe("열린 스레드", () => {
     );
   });
 
+  test.each([false, true])(
+    "스레드를 연 첫 말에는 옮긴 뒤에만(%p) 옮겨졌다고 적는다",
+    async (moved) => {
+      const first = from(1, { moved });
+      const work = thread("결제 테스트 고치기", { from: [first] });
+      renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+        ...server([work], {
+          items: [said(first.message_id, "잘못 연 말", work)],
+        }),
+        ...workOf(work, { turns: ["잘못 연 말", "스레드에서 쓴 말"] }),
+      });
+      const side = await besideTalk();
+      await within(side).findByText("스레드에서 쓴 말");
+      expect(
+        within(side)
+          .getAllByRole("button")
+          .map((button) => button.textContent)
+          .filter((text) => text === "대화에서 전달됨" || text === "옮겨짐"),
+      ).toEqual(moved ? ["옮겨짐"] : []);
+    },
+  );
+
   test("그 일이 긴급 정지되면 까닭이 스레드에도 보이고 거기서 말을 보낼 수 없다", async () => {
     const work = thread("결제 테스트 고치기");
     renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
@@ -659,6 +688,58 @@ describe("여러 스레드가 함께 기다릴 때", () => {
     );
   });
 
+  test("가장 오래 기다린 요청부터 서고, 넘겨서 답해도 남은 것 가운데 가장 오래된 것이 선다", async () => {
+    const minutes = [30, 10, 40, 20];
+    const threads = minutes.map((_, index) =>
+      thread(`일 ${index}`, { group: "waiting" }),
+    );
+    const waiting = new Set(minutes.map((_, index) => `req_${index}`));
+    renderAt(`/dm/${AGENT.id}`, {
+      ...server(threads),
+      ...Object.assign(
+        {},
+        ...threads.map((one, index): Routes => {
+          const id = `req_${index}`;
+          const asked = {
+            ...command(id, `run ${index}`),
+            created_at: at(minutes[index] ?? 0),
+          };
+          return {
+            ...workOf(one, { asks: [asked] }),
+            // The oldest is the last to be read.
+            [`GET /v1/sessions/${sessionOf(one)}/pending-requests`]:
+              async () => {
+                if (index === 1)
+                  await new Promise((resolve) => setTimeout(resolve, 60));
+                return json(200, {
+                  answerable: true,
+                  items: waiting.has(id) ? [asked] : [],
+                });
+              },
+            [`POST /v1/sessions/${sessionOf(one)}/answers`]: () => {
+              waiting.delete(id);
+              return json(202, {
+                receipt_id: crypto.randomUUID(),
+                receipt_status: "accepted",
+              });
+            },
+          };
+        }),
+      ),
+    });
+    const foot = await talkFoot();
+    await within(foot).findByText("기다리는 요청 4개");
+    expect(cards(foot)).toEqual(["req_1"]);
+
+    // The newest of them, answered out of turn.
+    for (const _ of [1, 2, 3]) fireEvent.click(next(foot));
+    expect(cards(foot)).toEqual(["req_2"]);
+    for (const then of ["req_1", "req_3", "req_0"]) {
+      fireEvent.click(within(foot).getByRole("button", { name: /^허용/ }));
+      await waitFor(() => expect(cards(foot)).toEqual([then]));
+    }
+  });
+
   test("답하면 다른 스레드의 요청이 그 자리에 오고 초점도 거기로 가며, 거절된 답의 요청은 그 까닭과 함께 돌아온다", async () => {
     const [one, other] = [
       thread("하나", { group: "waiting" }),
@@ -732,6 +813,99 @@ describe("여러 스레드가 함께 기다릴 때", () => {
       expect(document.activeElement?.tagName).toBe("TEXTAREA");
     });
     expect(foot.querySelector("[data-slot=request-pages]") === null).toBe(true);
+  });
+});
+
+describe("나만의 끝난 스레드", () => {
+  const around = (old: DmThread, over: object = {}) => ({
+    [`GET /v1/sessions/${sessionOf(old)}/conversation`]: () =>
+      json(
+        200,
+        readSessionConversationResponseSchema.parse({
+          conversation: {
+            id: crypto.randomUUID(),
+            kind: "dm",
+            agent_id: AGENT.id,
+            topic_id: old.id,
+            team: null,
+            channel: null,
+          },
+          continues: null,
+          continued_by: null,
+          going_on: {
+            refused: null,
+            giver_session_id: null,
+            not_carried: null,
+          },
+          ...over,
+        }),
+      ),
+  });
+  const closed = { status: "stopped", admission_state: "closed" };
+
+  test("이어 쓸 수 있는지 읽지 못하면 그렇다고 말하고, 다시 읽으면 글 칸이 선다", async () => {
+    const old = thread("결제 테스트 고치기");
+    const path = `GET /v1/sessions/${sessionOf(old)}/conversation`;
+    const reads = around(old);
+    let down = true;
+    renderAt(`/dm/${AGENT.id}?topic=${old.id}`, {
+      ...server([old]),
+      ...workOf(old, { turns: ["고쳐 주세요"], over: closed }),
+      [path]: () =>
+        down
+          ? apiError(500, "INTERNAL", "down", false)
+          : (reads[path] as () => Response)(),
+    });
+    const foot = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        "section [data-slot=chat-foot], [role=region] [data-slot=chat-foot]",
+      );
+      if (found === null) throw new Error("no foot of the thread");
+      return found;
+    });
+    const again = await within(foot).findByRole("button", {
+      name: "다시 시도",
+    });
+    expect(within(foot).queryAllByRole("textbox").length).toBe(0);
+    down = false;
+    fireEvent.click(again);
+    await within(foot).findByRole("textbox");
+  });
+
+  test("쓰고 보내면 나만의 새 스레드가 열린다", async () => {
+    const old = thread("결제 테스트 고치기");
+    const next = thread("환불 테스트");
+    const { api, history } = renderAt(`/dm/${AGENT.id}?topic=${old.id}`, {
+      ...server([old, next]),
+      ...workOf(old, { turns: ["고쳐 주세요"], over: closed }),
+      ...around(old),
+      ...workOf(next, { turns: ["환불도요"] }),
+      ...around(next),
+      [`POST /v1/sessions/${sessionOf(old)}/continue`]: () =>
+        json(202, {
+          session_id: sessionOf(next),
+          turn_id: "1",
+          receipt_id: RECEIPT_ID,
+          created: true,
+          not_carried: null,
+        }),
+    });
+    const side = await besideTalk();
+    await within(side).findByText(dmTalkKo["dm.talk.ended.opens"]);
+    fireEvent.change(within(side).getByRole("textbox"), {
+      target: { value: "환불도요" },
+    });
+    fireEvent.click(within(side).getByRole("button", { name: "보내기" }));
+    await waitFor(() =>
+      expect(history.location.pathname + history.location.search).toBe(
+        `/dm/${AGENT.id}?topic=${next.id}`,
+      ),
+    );
+    expect(
+      api.calls
+        .filter(({ method }) => method === "POST")
+        .map(({ body }) => body),
+    ).toEqual([{ message: "환불도요" }]);
   });
 });
 

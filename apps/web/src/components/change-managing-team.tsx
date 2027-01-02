@@ -26,6 +26,7 @@ import {
   Sheet,
   SheetContent,
   Skeleton,
+  STACK,
   Text,
   useMediaQuery,
 } from "@werft-ai/ui";
@@ -249,7 +250,7 @@ function ChangeForm({
 
   return (
     <form
-      className="flex min-w-0 flex-col gap-5"
+      className={STACK.blocks}
       onSubmit={(event) => {
         event.preventDefault();
         if (!team || !preview.data || change.isPending) return;
@@ -597,6 +598,25 @@ function Consequences({
           title={t("teamChange.sessionsShut", { from: from.name })}
           hint={t("teamChange.sessionsShutHint")}
         />
+        {/* Where the answer leaves `team_talks` out, this says no more than
+            that the two teams' conversations are apart. */}
+        <Line
+          icon={MessageSquare}
+          title={
+            preview.team_talks?.to
+              ? t("teamChange.talkReopens", { to: to.name })
+              : t("teamChange.talkEmpty")
+          }
+          hint={
+            preview.team_talks?.from === false
+              ? undefined
+              : t("teamChange.talkHint", {
+                  from: from.name,
+                  to: to.name,
+                  back: locale === "ko" ? towards(from.name) : from.name,
+                })
+          }
+        />
       </Part>
       <details className="group flex flex-col">
         <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-sm text-caption text-muted-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
@@ -628,6 +648,13 @@ function Consequences({
   );
 }
 
+/** "결제 팀으로", "재무로", "서울로": the last sound decides, and ㄹ is as none. */
+function towards(name: string) {
+  const last = name.charCodeAt(name.length - 1) - 0xac00;
+  const closing = last >= 0 && last < 11_172 ? last % 28 : 0;
+  return `${name}${closing === 0 || closing === 8 ? "로" : "으로"}`;
+}
+
 function Part({
   title,
   children,
@@ -637,7 +664,7 @@ function Part({
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
+    <section aria-labelledby={id} className={STACK.titled}>
       <h3 id={id} className="m-0 font-medium text-control leading-5">
         {title}
       </h3>
@@ -716,7 +743,7 @@ function Choices({
 }) {
   const id = useId();
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className={STACK.blocks}>
       {groups
         .filter((group) => group.items.length > 0)
         .map((group) => (

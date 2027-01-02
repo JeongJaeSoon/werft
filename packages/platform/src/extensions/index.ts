@@ -75,6 +75,7 @@ export {
   sessionAttachments,
 } from "./mcp/session-attachments.ts";
 export type { McpSeenTools } from "./mcp/tool-changes.ts";
+export type { AbsentDriveReader } from "./ports/account-need-store.ts";
 export {
   type InstallationHostsCause,
   installationHostsRefusal,

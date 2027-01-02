@@ -322,6 +322,7 @@ test("a new spreadsheet goes to the folder of the account the channel uses, and 
   const places = createDocumentPlaces({
     store: createPostgresWorkspaceMcpEgressStore(db),
     tools: async () => ({ refused: null, shared: false }),
+    absent: { driveOn: async () => false, absentDrive: async () => null },
     chosen: createMcpConnectionChoice({}),
     folderOf: async (_workspace, server, subject) => ({
       folder: {

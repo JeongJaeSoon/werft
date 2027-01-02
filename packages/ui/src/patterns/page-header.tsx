@@ -120,6 +120,10 @@ export function PageHeadWhile({
 }
 
 const PageBreadcrumbContext = createContext<ReactNode>(undefined);
+/** The open part of a page kept in parts: the title in place of the page's. */
+export const PagePartTitleContext = createContext<string | undefined>(
+  undefined,
+);
 
 export interface PageBreadcrumbProviderProps {
   /** A `PageBreadcrumb`, or what draws one when the page has a way up. */
@@ -238,7 +242,7 @@ const STACK = {
  * a description; a second line of description moves the content down.
  */
 export function PageHeader({
-  title,
+  title: pageTitle,
   titleAside,
   icon,
   placeRef,
@@ -250,6 +254,7 @@ export function PageHeader({
   stackBelow = "md",
   className,
 }: PageHeaderProps): JSX.Element {
+  const title = useContext(PagePartTitleContext) ?? pageTitle;
   const descriptionId = useId();
   const inherited = useContext(PageBreadcrumbContext);
   const logo = useContext(PageIconContext);
@@ -326,7 +331,10 @@ export function PageHeader({
           >
             {description}
             {placeRef ? (
-              <span ref={placeRef("description")} data-head-part="" />
+              <>
+                {" "}
+                <span ref={placeRef("description")} data-head-part="" />
+              </>
             ) : null}
           </p>
         ) : null}

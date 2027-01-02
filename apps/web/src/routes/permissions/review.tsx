@@ -135,7 +135,7 @@ function ChangeCard({
   return (
     <section
       aria-label={label}
-      className="flex min-w-0 flex-col gap-3 rounded-card border p-4"
+      className="flex min-w-0 flex-col gap-3 border-t py-4"
     >
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={change === "remove" ? "red" : "gray"}>

@@ -38,6 +38,8 @@ export const dmTalkAnswerSchema = z
     sent_at: timestampSchema,
     /** The turn's; of what was said after it, how the work it left ended. */
     status: z.enum(TERMINAL_TURN_STATUS_VALUES),
+    /** A person stopped the turn by denying a call it asked about. */
+    denied: z.literal(true).optional(),
     /** Null when it said nothing, or Slack deleted what it answers. */
     text: z.string().nullable(),
     /** The files the agent handed over with it; absent when there are none. */
@@ -126,12 +128,14 @@ export const readDmTalkResponseSchema = z
 
 /**
  * Where a thread stands among the person's: `waiting` for their answer,
- * `working`, or `resting`.
+ * `working`, `resting`, or `ended`, where its work takes no more messages. In
+ * the order they are listed.
  */
 export const DM_THREAD_GROUP_VALUES = [
   "waiting",
   "working",
   "resting",
+  "ended",
 ] as const;
 export type DmThreadGroup = (typeof DM_THREAD_GROUP_VALUES)[number];
 

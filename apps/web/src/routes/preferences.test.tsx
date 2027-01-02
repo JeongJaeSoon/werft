@@ -41,7 +41,7 @@ describe("preferences", () => {
     renderAt("/account", signedIn);
     const user = await setupUser();
     expect(
-      await screen.findByRole("heading", { level: 1, name: "내 계정" }),
+      await screen.findByRole("heading", { level: 1, name: "내 정보" }),
     ).toBeDefined();
     const language = screen.getByRole("group", { name: "언어" });
     expect(
@@ -122,8 +122,9 @@ describe("preferences", () => {
           }),
       };
       const cell = async (table: string) =>
-        within(await screen.findByRole("table", { name: table }))
-          .getAllByRole("cell")[3]
+        // One of the two is in the part of the page that is not on show.
+        within(await screen.findByRole("table", { name: table, hidden: true }))
+          .getAllByRole("cell", { hidden: true })[3]
           ?.querySelector("time")?.textContent;
       const shown = async () => [
         await cell("개인 API 키 목록"),
@@ -150,11 +151,11 @@ describe("preferences", () => {
     const user = await setupUser();
     const start = (await screen.findByRole("heading", { level: 1 }))
       .textContent;
-    expect(start).not.toBe("アカウント");
+    expect(start).not.toBe("自分の情報");
 
     await user.click(screen.getByRole("button", { name: "日本語" }));
     expect(
-      await screen.findByRole("heading", { level: 1, name: "アカウント" }),
+      await screen.findByRole("heading", { level: 1, name: "自分の情報" }),
     ).toBeDefined();
     expect(document.documentElement.lang).toBe("ja");
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("ja");
@@ -162,7 +163,7 @@ describe("preferences", () => {
     cleanup();
     renderAt("/account", unsaved, null);
     expect(
-      await screen.findByRole("heading", { level: 1, name: "アカウント" }),
+      await screen.findByRole("heading", { level: 1, name: "自分の情報" }),
     ).toBeDefined();
     expect(
       screen
@@ -174,7 +175,7 @@ describe("preferences", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "My account",
+        name: "My details",
       }),
     ).toBeDefined();
     cleanup();
@@ -196,7 +197,7 @@ describe("preferences", () => {
     });
     const user = await setupUser();
     expect(
-      await screen.findByRole("heading", { level: 1, name: "アカウント" }),
+      await screen.findByRole("heading", { level: 1, name: "自分の情報" }),
     ).toBeDefined();
     const saves = () =>
       api.calls.filter(
@@ -208,7 +209,7 @@ describe("preferences", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "My account",
+        name: "My details",
       }),
     ).toBeDefined();
     await waitFor(() => expect(saves()).toHaveLength(1));
@@ -232,11 +233,11 @@ describe("preferences", () => {
         }),
     });
     const user = await setupUser();
-    await screen.findByRole("heading", { level: 1, name: "My account" });
+    await screen.findByRole("heading", { level: 1, name: "My details" });
     await user.click(screen.getByRole("button", { name: "日本語" }));
-    await screen.findByRole("heading", { level: 1, name: "アカウント" });
+    await screen.findByRole("heading", { level: 1, name: "自分の情報" });
     refuse();
-    await screen.findByRole("heading", { level: 1, name: "My account" });
+    await screen.findByRole("heading", { level: 1, name: "My details" });
     expect(
       screen
         .getByRole("button", { name: "English" })
@@ -262,7 +263,7 @@ describe("preferences", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "My account",
+        name: "My details",
       }),
     ).toBeDefined();
     const saves = () =>
@@ -285,7 +286,7 @@ describe("preferences", () => {
       null,
     );
     expect(
-      await screen.findByRole("heading", { level: 1, name: "내 계정" }),
+      await screen.findByRole("heading", { level: 1, name: "내 정보" }),
     ).toBeDefined();
     await waitFor(() =>
       expect(
@@ -319,7 +320,7 @@ describe("preferences", () => {
       "en",
     );
     const user = await setupUser();
-    await screen.findByRole("heading", { level: 1, name: "My account" });
+    await screen.findByRole("heading", { level: 1, name: "My details" });
     const patches = () =>
       api.calls.filter((call) => call.method === "PATCH").length;
     await user.click(screen.getByRole("button", { name: "日本語" }));
@@ -333,7 +334,7 @@ describe("preferences", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "My account",
+        name: "My details",
       }),
     ).toBeDefined();
   });

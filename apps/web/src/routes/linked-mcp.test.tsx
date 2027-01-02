@@ -210,7 +210,7 @@ describe("연동 계정의 MCP 서버", () => {
     for (const item of items) {
       expect(personalMcpConnectionSchema.safeParse(item).success).toBe(true);
     }
-    renderAt("/account", routes(items));
+    renderAt("/account#linked-accounts", routes(items));
     const user = await setupUser();
     for (const [{ name }, state, says, offers] of rows) {
       const status = (await rowOf(name)).querySelector(
@@ -232,7 +232,7 @@ describe("연동 계정의 MCP 서버", () => {
 
   test("a server an owner has not made ready is listed with the reason, and cannot be picked", async () => {
     const { api } = renderAt(
-      "/account",
+      "/account#linked-accounts",
       routes([
         server({
           name: "google-drive",
@@ -264,7 +264,7 @@ describe("연동 계정의 MCP 서버", () => {
 
   test("a person's own Google Drive is signed in to, with no place for a service account", async () => {
     renderAt(
-      "/account",
+      "/account#linked-accounts",
       routes([
         server({
           name: "google-drive",
@@ -284,7 +284,10 @@ describe("연동 계정의 MCP 서버", () => {
   });
 
   test("a sign-in an owner has not made ready leaves a token to paste", async () => {
-    renderAt("/account", routes([server({ sign_in_ready: false })]));
+    renderAt(
+      "/account#linked-accounts",
+      routes([server({ sign_in_ready: false })]),
+    );
     const dialog = await agreement(await setupUser());
     expect(within(dialog).getByLabelText("내 토큰")).toBeTruthy();
     expect(within(dialog).queryByRole("button", { name: "로그인" })).toBeNull();
@@ -292,7 +295,7 @@ describe("연동 계정의 MCP 서버", () => {
 
   test("signing in reads out what it is for, then leaves for the server's sign-in as the person", async () => {
     const authorization = "https://auth.example.com/authorize?state=s1";
-    const { api, left } = renderAt("/account", {
+    const { api, left } = renderAt("/account#linked-accounts", {
       ...routes([server()]),
       [`POST ${LIST}/${DOCS}/oauth/start`]: () =>
         json(200, { authorization_url: authorization, expires_at: AT }),
@@ -315,7 +318,7 @@ describe("연동 계정의 MCP 서버", () => {
   test("a pasted token goes out once, under the same consent, and the list is read again", async () => {
     const token = randomUUID();
     let items = [server()];
-    const { api, services } = renderAt("/account", {
+    const { api, services } = renderAt("/account#linked-accounts", {
       ...routes([]),
       [`GET ${LIST}`]: () => json(200, { items }),
       [`PUT ${LIST}/${DOCS}/token`]: () => {
@@ -352,7 +355,7 @@ describe("연동 계정의 MCP 서버", () => {
   });
 
   test("a sign-in the key service stopped says so in the dialog", async () => {
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...routes([server()]),
       [`POST ${LIST}/${DOCS}/oauth/start`]: () => keyServiceError(),
     });
@@ -365,7 +368,7 @@ describe("연동 계정의 MCP 서버", () => {
   });
 
   test("a refusal keeps the dialog and says why in the person's words", async () => {
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...routes([server()]),
       [`POST ${LIST}/${DOCS}/oauth/start`]: () =>
         apiError(400, "BAD_REQUEST", "refused", false, {
@@ -389,7 +392,7 @@ describe("연동 계정의 MCP 서버", () => {
         { account: { email: "sy@example.com", service_account: false } },
       ),
     ];
-    const { api } = renderAt("/account", {
+    const { api } = renderAt("/account#linked-accounts", {
       ...routes([]),
       [`GET ${LIST}`]: () => json(200, { items }),
       [`POST ${LIST}/${DOCS}/disconnect`]: () => {
@@ -427,7 +430,7 @@ describe("연동 계정의 MCP 서버", () => {
         { name: "search_issues", reason: "new", can_turn_on: true },
       ],
     });
-    const { api } = renderAt("/account", {
+    const { api } = renderAt("/account#linked-accounts", {
       ...routes([]),
       [`GET ${LIST}`]: () => json(200, { items }),
       [`POST ${LIST}/${DOCS}/tools/refresh`]: () => {
@@ -493,7 +496,7 @@ describe("연동 계정의 MCP 서버", () => {
 
   test("reading the tools again says so and refuses in the window", async () => {
     let refuse = true;
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...routes([signedIn()]),
       [`POST ${LIST}/${DOCS}/tools/refresh`]: () =>
         refuse
@@ -527,7 +530,7 @@ describe("연동 계정의 MCP 서버", () => {
   ])(
     "reading again that stops short says whether a list stays: %p tools",
     async (tool_count, says) => {
-      renderAt("/account", {
+      renderAt("/account#linked-accounts", {
         ...routes([signedIn({ tool_count })]),
         [`POST ${LIST}/${DOCS}/tools/refresh`]: () =>
           json(200, {

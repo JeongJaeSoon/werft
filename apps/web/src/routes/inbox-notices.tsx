@@ -10,7 +10,7 @@ import {
   formatTableDateTime,
   KeyValueList,
   personInitials,
-  useDetailPanelColumn,
+  STACK,
 } from "@werft-ai/ui";
 import { ArrowRight } from "lucide-react";
 import { type MouseEvent, useEffect } from "react";
@@ -193,12 +193,12 @@ export function NoticeList({
       ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, []);
   return (
-    <div data-slot="inbox-list" className="flex min-w-0 flex-col gap-5">
+    <div data-slot="inbox-list" className={STACK.groups}>
       {arranged(rows, now).map(({ group, rows: own }) => (
         <section
           key={group}
           aria-labelledby={`notices-${group}`}
-          className="flex min-w-0 flex-col gap-1"
+          className={STACK.name}
         >
           <h2
             id={`notices-${group}`}
@@ -305,7 +305,7 @@ export function NoticeBody({
       {lines.length > 0 ? (
         <KeyValueList
           variant="grid"
-          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6 max-md:gap-x-4"
+          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
           items={lines.map(({ label, value }) => ({
             label,
             value: <Value parts={value} />,
@@ -360,16 +360,15 @@ export function NoticeBody({
 
 export function NoticeDetail({
   notice,
-  opened,
+  chosen,
 }: {
   readonly notice: SystemNoticeItem;
-  /** Opened over the list, where the panel is no column beside it. */
-  readonly opened: boolean;
+  /** The reader picked it; one the screen shows by itself stays unread. */
+  readonly chosen: boolean;
 }) {
-  const column = useDetailPanelColumn();
   const markRead = useReadNotice();
   const { id, open } = notice;
-  const unseen = !notice.read && (column || opened);
+  const unseen = !notice.read && chosen;
   useEffect(() => {
     if (unseen) markRead(id);
   }, [unseen, id, markRead]);

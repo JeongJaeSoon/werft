@@ -17,6 +17,7 @@ import {
   Link,
   NativeSelect,
   NativeSelectOption,
+  PageHeadPart,
   SettingsSection,
   Skeleton,
   StatusText,
@@ -207,12 +208,15 @@ export function SecretRequests({
         )}
         actions={
           items.length === 0 ? null : (
-            <Button asChild variant="outline" size="sm">
-              <FileLink href={file} download className="hover:no-underline">
-                <Download aria-hidden="true" />
-                {t("secrets.requests.csv")}
-              </FileLink>
-            </Button>
+            // In the description's line it would push the tabs down.
+            <PageHeadPart at="actions">
+              <Button asChild variant="outline" size="sm">
+                <FileLink href={file} download className="hover:no-underline">
+                  <Download aria-hidden="true" />
+                  {t("secrets.requests.csv")}
+                </FileLink>
+              </Button>
+            </PageHeadPart>
           )
         }
       >

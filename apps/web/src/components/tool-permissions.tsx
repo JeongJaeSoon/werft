@@ -9,6 +9,7 @@ import {
   Code,
   cn,
   EmptyState,
+  FilterBar,
   PressedLabel,
   RowLines,
   RowList,
@@ -16,6 +17,7 @@ import {
   SearchInput,
   SegmentedControl,
   SegmentedControlItem,
+  STACK,
   TOUCH_CLASS,
 } from "@werft-ai/ui";
 import { Ban, Check, ChevronDown, Hand } from "lucide-react";
@@ -345,16 +347,16 @@ export function ToolPermissions({
     `${name} ${description ?? ""}`.toLowerCase().includes(sought),
   );
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <div className={STACK.groups}>
       {tools.length > SEARCH_FROM ? (
-        <div>
+        <FilterBar>
           <SearchInput
             aria-label={t("toolPermission.find")}
             placeholder={t("toolPermission.find")}
             value={words}
             onChange={(event) => setWords(event.currentTarget.value)}
           />
-        </div>
+        </FilterBar>
       ) : null}
       {found.length > 0 ? (
         <Signs />
@@ -379,15 +381,10 @@ export function ToolPermissions({
               )
             : null;
         return (
-          <section
-            key={group}
-            aria-label={title}
-            className="flex min-w-0 flex-col gap-3"
-          >
-            {/* Padded as the rows are, so the choices make one column. */}
+          <section key={group} aria-label={title} className={STACK.titled}>
             <div
               data-kind="tool-group"
-              className="@container flex min-h-6 flex-wrap items-center justify-between gap-x-3 pr-4 md:flex-nowrap [&>div]:-my-1"
+              className="@container flex min-h-6 flex-wrap items-center justify-between gap-x-3 md:flex-nowrap [&>div]:-my-1"
             >
               <h3 className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2 font-medium text-control leading-5">
                 {title} {mine.length}

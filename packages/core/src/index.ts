@@ -86,6 +86,7 @@ export {
   teamPagesQuery,
   teamQuery,
   teamsQuery,
+  usableAgentsQuery,
   usageAgentCostsQuery,
   viewerQuery,
   waitingSessionsQuery,

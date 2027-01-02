@@ -225,10 +225,15 @@ export function ModelPrices() {
                           className="whitespace-normal"
                           summary={
                             <TableFacts
-                              facts={PHONE_RATES.map(
-                                ([part, label]) =>
-                                  `${t(label)} ${dollars(price[part])}`,
-                              )}
+                              facts={[
+                                ...PHONE_RATES.map(
+                                  ([part, label]) =>
+                                    `${t(label)} ${dollars(price[part])}`,
+                                ),
+                                price.operator_connection === null
+                                  ? null
+                                  : t("settings.prices.operator"),
+                              ]}
                             />
                           }
                         >
@@ -242,7 +247,9 @@ export function ModelPrices() {
                           >
                             <ModelId model={price.model} />
                             {price.operator_connection === null ? null : (
-                              <Badge>{t("settings.prices.operator")}</Badge>
+                              <Badge className="as-rows:hidden">
+                                {t("settings.prices.operator")}
+                              </Badge>
                             )}
                           </button>
                         </TableCell>

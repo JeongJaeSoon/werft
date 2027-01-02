@@ -134,7 +134,7 @@ export function UsageToolCallsCard({
       title={messages.title}
       note={hatchNote(rows, USAGE_COST_TREND_MESSAGES[locale])}
     >
-      <div className="flex min-w-0 flex-col gap-3 px-4">
+      <div className="flex min-w-0 flex-col gap-3">
         <div
           data-slot="tool-calls-figure"
           className="flex min-w-0 flex-wrap items-center gap-x-3"

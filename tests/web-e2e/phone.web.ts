@@ -14,6 +14,7 @@ import {
   hiddenConversations,
   UNSEEN,
 } from "./hidden-fixture.ts";
+import { inParts } from "./parts.ts";
 import {
   offPhoneFrame,
   type PhoneFault,
@@ -213,6 +214,8 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
 }
 
 const agentTab = (tab: string) => `/agents/${AGENT}?tab=${tab}`;
+/** What is blue there adds nothing: it approves, and it connects again. */
+const BLUE_ON_PURPOSE = new Set(["/agents/slack-approvals", agentTab("mcp")]);
 /**
  * Lists whose rows say all of it: why an address needs care, what was asked of
  * one, and until when a deletion can be cancelled.
@@ -299,13 +302,13 @@ const SCREENS = [
     "network#con-web",
   ].map(agentTab),
 ];
+/** And each part of one that shows a part at a time. */
+const EVERY = [...new Set([...SCREENS, ...inParts(SCREENS)])];
 
 /** Each window that shows one thing, by the address that opens it. */
 const PAGES: Readonly<Record<string, string>> = {
   "an inbox request":
     "/inbox?request=3e2f5724-0000-4000-8000-000000000000%3Areq-4",
-  "one of my sessions":
-    "/my-sessions?session=3bb67940-0000-4000-8000-000000000000",
   "a team": `/teams?team=${TEAM}`,
   "an audit record": `/audit-log?event=decision:${EVENT}`,
   "a session's facts": `${SESSION}?panel=open`,
@@ -349,6 +352,8 @@ async function phonePage(locale: string, width = 390): Promise<Page> {
 }
 
 async function go(page: Page, path: string) {
+  // Another part of the page on show would not be read again.
+  if (path.includes("#")) await page.goto("about:blank");
   await page.goto(`${site.url}${path}`);
   // Not by its role: under an open window it has none.
   await page.locator("main").waitFor();
@@ -488,7 +493,7 @@ describe("on a phone", () => {
   for (const locale of ["ko-KR", "en-US", "ja-JP"])
     test(`every screen reads and presses well at 390 and 360: ${locale}`, async () => {
       const wrong: string[] = [];
-      await acrossPages(SCREENS, locale, async (page, path) => {
+      await acrossPages(EVERY, locale, async (page, path) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await go(page, path);
         for (const width of [390, 360]) {
@@ -499,7 +504,9 @@ describe("on a phone", () => {
           wrong.push(
             ...(await offPhoneFrame(page))
               .filter(
-                (what) => !(TALL_ROWS.has(path) && what.startsWith("rows of")),
+                (what) =>
+                  !(TALL_ROWS.has(path) && what.startsWith("rows of")) &&
+                  !(BLUE_ON_PURPOSE.has(path) && what.startsWith("a blue")),
               )
               .map((what) => `${path} ${width}: ${what}`),
             ...lines(`${path} ${width}`, await phoneFaults(page)),
@@ -545,7 +552,7 @@ describe("on a phone", () => {
   }, 120_000);
 
   test.each(["ko-KR", "en-US", "ja-JP"])(
-    "a routine's facts are each named on one line, and its runs stand 16px inside their card: %s",
+    "a routine's facts are each named on one line, and its runs begin where the page's words do: %s",
     async (locale) => {
       const page = await phonePage(locale, 360);
       await go(page, `/agents/${AGENT}/routines/${ROUTINE}`);
@@ -567,13 +574,8 @@ describe("on a phone", () => {
               ).size,
           ),
           runs: [...main.querySelectorAll("tbody tr")].map((row) => {
-            const card = row
-              .closest("[data-framed]")
-              ?.getBoundingClientRect() as DOMRect;
             const time = row.querySelector("time") as Element;
-            return Math.round(
-              words(time).getBoundingClientRect().left - card.left,
-            );
+            return Math.round(words(time).getBoundingClientRect().left);
           }),
         };
       });
@@ -617,6 +619,43 @@ describe("on a phone", () => {
     expect(wrong).toEqual([]);
   }, 120_000);
 
+  test("Back asks each time before words that are not saved are lost, and goes once told to", async () => {
+    const page = await phonePage("ko-KR");
+    await go(page, agentTab("memory"));
+    const list = page.url();
+    await page
+      .getByRole("navigation", { name: "기억 파일" })
+      .locator("li li button:visible")
+      .first()
+      .click();
+    await page.getByRole("button", { name: "고치기" }).click();
+    const field = page.getByRole("textbox", { name: "고치기" });
+    await field.fill("아직 저장하지 않은 글");
+    const file = page.url();
+    expect(file).not.toBe(list);
+    const question = page.getByRole("dialog", {
+      name: "고친 내용을 버릴까요?",
+    });
+    const back = async (answer: string) => {
+      await page.goBack();
+      await question.waitFor();
+      // A window takes no press as it rises.
+      await page.waitForTimeout(500);
+      await question.getByRole("button", { name: answer }).click();
+      await question.waitFor({ state: "detached" });
+      await page.waitForTimeout(150);
+    };
+    for (const _ of ["once", "and again"]) {
+      await back("취소");
+      expect(page.url()).toBe(file);
+      expect(await field.inputValue()).toBe("아직 저장하지 않은 글");
+    }
+    await back("버리기");
+    expect(page.url()).toBe(list);
+    expect(await field.count()).toBe(0);
+    await page.context().close();
+  }, 60_000);
+
   test("whatever waits in the inbox has its answers at the window's foot", async () => {
     const page = await phonePage("ko-KR");
     await go(page, "/inbox");
@@ -646,7 +685,7 @@ describe("on a phone", () => {
     // One of a list's rows stands for the rest.
     const buttons =
       "main button:visible:not(tbody tr:not(:first-child) *, li:nth-child(n+3) *)";
-    await acrossPages(SCREENS, "ko-KR", async (page, path) => {
+    await acrossPages(EVERY, "ko-KR", async (page, path) => {
       page.setDefaultTimeout(4_000);
       const start = async () => {
         // A screen may keep what was picked on it: a language, a filter.
@@ -734,8 +773,13 @@ test("rows of a name over a line are one height, and what is cut says so", async
   const wrong: string[] = [];
   /** Each list by the button that opens it, and the rows it has. */
   const lists = [
-    ["/account", null, "#linked-accounts li", 4],
-    ["/account", /계정 연결|Connect account|アカウントを接続/, null, 4],
+    ["/account#linked-accounts", null, "#linked-accounts li", 4],
+    [
+      "/account#linked-accounts",
+      /계정 연결|Connect account|アカウントを接続/,
+      null,
+      4,
+    ],
     [
       settings("mcp-servers"),
       /서버 등록|Register server|サーバーを登録/,

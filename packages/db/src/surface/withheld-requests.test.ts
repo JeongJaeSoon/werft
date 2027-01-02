@@ -231,6 +231,38 @@ test.each([
   },
 );
 
+test.each([
+  ["the message that started the session", FIRST_TS],
+  ["the turn's own message", SECOND_TS],
+])(
+  "[보안] what was typed on the web goes with %s, and of Slack is not listed",
+  async (_, ts) => {
+    const given = async (surface: "web" | "slack" | null) => {
+      const id = await asked(3, "question", "answered");
+      if (surface !== null) {
+        await lay(sql`UPDATE pending_requests SET answer_surface = ${surface},
+          answer_decision_id = ${randomUUID()} WHERE request_id = ${id}`);
+      }
+      return id;
+    };
+    const ids = [await given("web"), await given("slack"), await given(null)];
+    const typed = async () => {
+      const settled = await requests().listSettled(
+        stage.workspaceId,
+        sessionId,
+      );
+      return ids.map(
+        (id) =>
+          settled.find((one) => one.request.request_id === id)?.answers?.[0],
+      );
+    };
+    const named = { question_id: "q", selected_option_ids: [], typed: true };
+    expect(await typed()).toEqual([{ ...named, text: "yes" }, named, named]);
+    await deleted(ts);
+    expect(await typed()).toEqual([named, named, named]);
+  },
+);
+
 test("[보안] of another request's turn, its approval stays as it was", async () => {
   const id = await asked(1, "permission", "answered");
   await deleted(SECOND_TS);

@@ -239,12 +239,28 @@ function barOf(button: HTMLElement): HTMLElement | null {
   return null;
 }
 
+/**
+ * The window at a phone's foot that the button ends. What it asks stands right
+ * over the button, so the note stands over the window.
+ */
+function sheetOf(button: HTMLElement): HTMLElement | null {
+  const sheet = button
+    .closest('[data-slot="dialog-footer"], [data-window-foot]')
+    ?.closest<HTMLElement>('[role$="dialog"]');
+  return sheet && sheet.getBoundingClientRect().width >= innerWidth
+    ? sheet
+    : null;
+}
+
 /** What floating-ui measures; the element inside tells it what scrolls. */
 function measure(by: HTMLElement) {
   const bar = barOf(by);
+  const sheet = sheetOf(by);
   return {
     contextElement: by,
     getBoundingClientRect: () => {
+      const over = sheet?.getBoundingClientRect();
+      if (over && over.top >= ROOM) return over;
       const box = by.getBoundingClientRect();
       if (!bar) return box;
       const { top, height } = bar.getBoundingClientRect();
@@ -368,7 +384,7 @@ function Beside({
         side="top"
         // Out of sight with what it is beside, but not for want of a layout.
         hideWhenDetached={drawn}
-        className="flex max-h-[40dvh] gap-2 overflow-y-auto"
+        className="flex max-h-[min(40dvh,var(--radix-popover-content-available-height))] gap-2 overflow-y-auto"
         // A window under it holds what scrolls outside of it still.
         onWheel={(event) => event.stopPropagation()}
         onTouchMove={(event) => event.stopPropagation()}

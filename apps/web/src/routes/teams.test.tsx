@@ -467,7 +467,7 @@ describe("팀 화면", () => {
     ).toBe(true);
   });
 
-  test("팀 표의 행을 누르면 옆에 그 팀이 보이고, 거기서 팀 설정을 연다", async () => {
+  test("팀을 바꿀 수 있는 사람이 팀 표의 행을 누르면 팀 설정이 열린다", async () => {
     const server = teamServer({
       members: [
         {
@@ -489,9 +489,6 @@ describe("팀 화면", () => {
         selector: "td",
       }),
     );
-    const panel = screen.getByRole("complementary", { name: "팀 정보" });
-    await within(panel).findByText("Mate");
-    await user.click(within(panel).getByRole("link", { name: "팀 설정" }));
     await screen.findByRole("table", { name: "팀에 있는 사람" });
     expect(history.location.pathname).toBe(`/teams/${TEAM_ID}`);
   });
@@ -500,7 +497,7 @@ describe("팀 화면", () => {
     const server = teamServer();
     const { api } = renderAt("/teams", server.routes);
     const link = await screen.findByRole("link", { name: "결제팀" });
-    expect(link.getAttribute("href")).toBe(`/teams?team=${TEAM_ID}`);
+    expect(link.getAttribute("href")).toBe(`/teams/${TEAM_ID}`);
     // Same table as 멤버: a header row, and one link per row.
     const table = screen.getByRole("table", { name: "모든 팀" });
     expect(
@@ -593,7 +590,7 @@ describe("팀 화면", () => {
     expect(screen.queryByRole("button", { name: "팀 만들기" })).toBeNull();
   });
 
-  test("팀 만들기는 페이지 머리에 있고, 팀이 없으면 상자에 빈 상태만 둔다", async () => {
+  test("팀 만들기는 페이지 머리에 있고, 팀이 없으면 빈 상태만 둔다", async () => {
     const server = teamServer();
     renderAt("/teams", {
       ...server.routes,
@@ -603,7 +600,7 @@ describe("팀 화면", () => {
     expect(create.closest("[data-slot='page-header']") === null).toBe(false);
     expect(document.querySelector("main h2") === null).toBe(true);
     const empty = await screen.findByText(/아직 팀이 없습니다/);
-    expect(empty.closest("[class*='rounded-card']") === null).toBe(false);
+    expect(empty.closest(".werft-state--empty") === null).toBe(false);
     // No search box over a list that is empty to begin with.
     expect(screen.queryByRole("searchbox") === null).toBe(true);
     expect(screen.getAllByRole("button", { name: "팀 만들기" })).toHaveLength(
@@ -1763,6 +1760,67 @@ describe("팀 화면", () => {
     );
     // Nobody stays chosen once it is done.
     expect(screen.getByRole("checkbox", { name: "모두 선택" })).toBeDefined();
+  });
+
+  test("휴대폰에서는 [선택]을 눌러야 고르는 칸이 나오고, 그동안 줄의 [관리]와 [멤버 추가]가 없으며, 아래의 [역할 바꾸기]로 한 번에 바꾼다", async () => {
+    const all = window.matchMedia;
+    window.matchMedia = ((query: string) =>
+      query === "(width < 48rem)"
+        ? { matches: true, addEventListener() {}, removeEventListener() {} }
+        : all.call(window, query)) as typeof window.matchMedia;
+    try {
+      const server = teamServer({ members: [mateMember, ownerMember] });
+      const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
+      const user = await setupUser();
+      const start = () => screen.findByRole("button", { name: "선택" });
+      const counts = () => ({
+        boxes: screen.queryAllByRole("checkbox").length,
+        menus: screen.queryAllByRole("button", { name: /관리$/ }).length,
+        add: screen.queryAllByRole("button", { name: "멤버 추가" }).length,
+      });
+      await start();
+      expect(counts()).toEqual({ boxes: 0, menus: 2, add: 1 });
+      await user.click(await start());
+      expect(counts()).toEqual({ boxes: 3, menus: 0, add: 0 });
+      const everyone = screen.getByRole("checkbox", { name: "모두 선택" });
+      expect(document.activeElement === everyone).toBe(true);
+
+      // Leaving drops the choice.
+      await user.click(everyone);
+      await user.click(screen.getByRole("button", { name: "취소" }));
+      expect(counts()).toEqual({ boxes: 0, menus: 2, add: 1 });
+      await user.click(await start());
+      const change = screen.getByRole("button", { name: "역할 바꾸기" });
+      expect(change.getAttribute("aria-disabled")).toBe("true");
+
+      await user.click(screen.getByRole("checkbox", { name: "모두 선택" }));
+      await user.click(change);
+      const roles = within(
+        await screen.findByRole("dialog", { name: "역할 바꾸기" }),
+      );
+      // Both are members already.
+      expect(
+        (
+          roles.getByRole("button", {
+            name: "팀 멤버로 바꾸기",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      await user.click(
+        roles.getByRole("button", { name: "팀 관리자로 바꾸기" }),
+      );
+      await user.click(
+        within(
+          await screen.findByRole("dialog", {
+            name: "2명을 팀 관리자로 바꿀까요?",
+          }),
+        ).getByRole("button", { name: "팀 관리자로 바꾸기" }),
+      );
+      await waitFor(() => expect(rolePatches(api)).toHaveLength(2));
+      await waitFor(() => expect(counts().boxes).toBe(0));
+    } finally {
+      window.matchMedia = all;
+    }
   });
 
   test("한 번에 바꾸다 거절된 사람은 고른 채로 남고 누가 왜 안 됐는지 말한다", async () => {

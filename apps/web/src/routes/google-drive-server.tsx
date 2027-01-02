@@ -360,7 +360,6 @@ export function GoogleDriveServer({
       >
         <KeyValueList
           variant="grid"
-          stack="sm"
           items={[
             {
               label: t("drive.details.email"),

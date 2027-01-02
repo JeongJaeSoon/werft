@@ -8,7 +8,7 @@ const { render } = await setupDom();
 const { DangerZone, DangerZoneRow } = await import("../index.ts");
 
 describe("DangerZone", () => {
-  test("빨간 제목이 이름인 구역 하나에 다른 카드와 같은 목록으로 행을 둔다", () => {
+  test("빨간 제목이 이름인 구역 하나에 다른 목록과 같은 모양으로 행을 둔다", () => {
     const { getByRole } = render(
       <DangerZone title="위험 구역">
         <DangerZoneRow
@@ -23,7 +23,7 @@ describe("DangerZone", () => {
     const heading = getByRole("heading", { level: 2, name: "위험 구역" });
     expect(heading.className).toContain("text-destructive");
     const list = region.querySelector("ul");
-    expect(list?.className).toContain("shadow-card");
+    expect(list?.getAttribute("data-framed")).toBe("true");
     expect(list?.className).not.toContain("destructive");
     // 64 above the zone, less the gap a flex parent already adds.
     expect(region.className).toContain(
@@ -50,7 +50,7 @@ describe("DangerZone", () => {
     expect(ref.current === getByRole("button", { name: "팀 삭제" })).toBe(true);
   });
 
-  test("호출한 쪽 className은 구역에만 붙고, 제목·상자 간격과 행 패딩은 그 안 감싸개가 가진다", () => {
+  test("호출한 쪽 className은 구역에만 붙고, 제목과 목록의 간격은 그 안 감싸개가 가진다", () => {
     const { getByRole } = render(
       <DangerZone tabIndex={-1} title="위험 구역" className="scroll-mt-4 gap-8">
         <DangerZoneRow
@@ -71,13 +71,7 @@ describe("DangerZone", () => {
     const heading = getByRole("heading", { name: "위험 구역" });
     const inner = heading.parentElement as HTMLElement;
     expect(inner.parentElement === region).toBe(true);
-    // A page may zero the row padding; rows in the red box take it back.
-    for (const name of [
-      "flex",
-      "flex-col",
-      "gap-(--werft-space-heading)",
-      "[--werft-row-padding-x:var(--werft-space-4)]",
-    ]) {
+    for (const name of ["flex", "flex-col", "gap-(--werft-space-heading)"]) {
       expect(inner.className.split(" ")).toContain(name);
     }
     expect(inner.querySelector("ul")?.parentElement === inner).toBe(true);

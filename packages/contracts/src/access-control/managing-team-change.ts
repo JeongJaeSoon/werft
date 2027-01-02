@@ -138,6 +138,14 @@ export const managingTeamChangePreviewSchema = z
     from_team_may_use: z.boolean(),
     /** Files in the memory the new team would read. */
     memory_file_count: z.number().int().nonnegative(),
+    team_talks: z
+      .object({ from: z.boolean(), to: z.boolean() })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "Whether each team has a conversation with the agent that holds a message. Absent for someone who may not read the team's conversation, whatever it holds, and from a server older than the field.",
+      }),
   })
   .strict();
 export type ManagingTeamChangePreview = z.infer<

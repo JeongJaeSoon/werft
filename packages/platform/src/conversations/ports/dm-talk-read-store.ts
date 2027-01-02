@@ -47,7 +47,15 @@ export interface DmTalkReadStore {
         topicId?: ConversationTopicId | undefined;
         sessionId?: SessionId | undefined;
       },
-  ): Promise<{ items: DmThread[]; nextCursor: string | null }>;
+  ): Promise<{
+    items: DmThread[];
+    nextCursor: string | null;
+    /**
+     * Those begun in Slack with no work to be named by, and where the post
+     * each began with is read; none whose post is known to be deleted.
+     */
+    unnamed: Map<ConversationTopicId, DirectMessageTopicPlace>;
+  }>;
   /** One message written in the talk itself; null when none is there. */
   message(
     input: OwnDm & { messageId: ConversationInputId },

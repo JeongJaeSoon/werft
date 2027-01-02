@@ -3,6 +3,8 @@ import type { AgentListItem } from "@werft-ai/contracts";
 import { buttonVariants, cn } from "@werft-ai/ui";
 import { Settings } from "lucide-react";
 import { useI18n } from "../i18n/i18n.tsx";
+import { talkAddress } from "../routes/team-talk-data.ts";
+import { type ListedAgent, readsAgent } from "./outside-agents.ts";
 import { TABLE_ROW_LINK } from "./row-link.ts";
 import { workAgents } from "./work-nav.tsx";
 
@@ -10,12 +12,12 @@ import { workAgents } from "./work-nav.tsx";
  * An agent's name in a list, over its whole row: it opens the talk, or the
  * agent's page while nobody can talk to it.
  */
-export function AgentListLink({ agent }: { readonly agent: AgentListItem }) {
-  const talks = workAgents([agent]).length > 0;
+export function AgentListLink({ agent }: { readonly agent: ListedAgent }) {
+  const talks = !readsAgent(agent) || workAgents([agent]).length > 0;
   return (
     <Link
       {...(talks
-        ? ({ to: "/dm/$agentId", params: { agentId: agent.id } } as const)
+        ? talkAddress(agent)
         : ({ to: "/agents/$id", params: { id: agent.id } } as const))}
       title={agent.name}
       className={cn(

@@ -15,31 +15,20 @@ export interface KeyValueItem {
   readonly id?: Key | undefined;
 }
 
-/**
- * `list`: label left, value right, 4px apart, for a card's summary. `grid`: a
- * 140px label column, for a detail page.
- */
-type KeyValueListLayout =
-  | {
-      readonly variant: "grid";
-      /** Below the `sm` breakpoint each value goes under its label. */
-      readonly stack?: "sm" | undefined;
-    }
-  | {
-      readonly variant?: "list" | undefined;
-      readonly stack?: undefined;
-    };
-
-export type KeyValueListProps = Omit<ComponentProps<"dl">, "children"> &
-  KeyValueListLayout & {
-    readonly items: readonly KeyValueItem[];
-  };
+export type KeyValueListProps = Omit<ComponentProps<"dl">, "children"> & {
+  /**
+   * `list`: label left, value right, 4px apart, for a card's summary. `grid`: a
+   * 140px label column, for a detail page; on a phone each value goes under its
+   * label.
+   */
+  readonly variant?: "list" | "grid" | undefined;
+  readonly items: readonly KeyValueItem[];
+};
 
 /** Labelled values as a `<dl>`, in either of two layouts. */
 export function KeyValueList({
   items,
   variant = "list",
-  stack,
   className,
   ...props
 }: KeyValueListProps): JSX.Element {
@@ -50,11 +39,9 @@ export function KeyValueList({
       <dl
         data-slot="key-value-list"
         data-variant="grid"
-        data-stack={stack}
         className={cn(
-          "m-0 grid grid-cols-[140px_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-control",
-          stack === "sm" &&
-            "grid-cols-1 gap-y-1 sm:grid-cols-[140px_minmax(0,1fr)] sm:gap-y-2",
+          "m-0 grid grid-cols-[140px_minmax(0,1fr)] items-start gap-x-4 gap-y-1 text-control md:[&>dd]:min-h-6 md:[&>dt]:leading-6",
+          "max-md:grid-cols-1 max-md:gap-y-0 max-md:[&>dt:not(:first-of-type)]:mt-3 max-md:[&>dt]:text-description",
           className,
         )}
         {...props}

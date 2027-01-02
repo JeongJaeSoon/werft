@@ -158,7 +158,25 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
   const title = t("agent.isolation.title");
   const refusal = save.error ? reasonKey(save.error, REFUSALS) : null;
   const phone = useMediaQuery(PHONE_QUERY, false);
-  const pick = (next: SecurityLevel) => {
+  const levels = LEVELS.map((level) => {
+    const refused = refusalOf(detail, level);
+    const hint = hintOf(detail, level);
+    return {
+      level,
+      // The level the agent already has is never refused.
+      disabled: refused !== undefined && level !== current,
+      says: (
+        <>
+          {hint ? t(hint) : null}
+          {refused ? (
+            <span className="block">{t(REFUSALS[refused])}</span>
+          ) : null}
+        </>
+      ),
+    };
+  });
+  const pick = (value: string) => {
+    const next = value as SecurityLevel;
     if (lowers(current, next)) setLowering(next);
     else save.mutate({ level: next });
   };
@@ -172,28 +190,14 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
               locked={manages ? undefined : t("guard.only.agentManager")}
               choice={{
                 value: current,
+                options: levels.map(({ level, says, disabled }) => ({
+                  value: level,
+                  label: t(WORDS[level].name),
+                  hint: says,
+                  disabled,
+                })),
+                onChange: pick,
                 busy: save.isPending,
-                options: LEVELS.map((level) => {
-                  const hint = hintOf(detail, level);
-                  const refused = refusalOf(detail, level);
-                  return {
-                    value: level,
-                    label: t(WORDS[level].name),
-                    disabled: refused !== undefined && level !== current,
-                    hint:
-                      hint || refused ? (
-                        <>
-                          {hint ? t(hint) : null}
-                          {refused ? (
-                            <span className="block">
-                              {t(REFUSALS[refused])}
-                            </span>
-                          ) : null}
-                        </>
-                      ) : undefined,
-                  };
-                }),
-                onChange: (value) => pick(value as SecurityLevel),
               }}
             />
           </RowList>
@@ -202,33 +206,20 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
             aria-label={title}
             value={current}
             disabled={!manages || save.isPending}
-            onValueChange={(value) => pick(value as SecurityLevel)}
+            onValueChange={pick}
           >
             <RowList variant="joined">
-              {LEVELS.map((level) => {
-                const refused = refusalOf(detail, level);
-                const hint = hintOf(detail, level);
-                // The level the agent already has is never refused.
-                const disabled = refused !== undefined && level !== current;
-                return (
-                  <RowListItem key={level} className="max-lg:pt-3">
-                    <Field orientation="horizontal" data-disabled={disabled}>
-                      <RadioGroupItem value={level} disabled={disabled} />
-                      <FieldContent className="gap-1">
-                        <FieldLabel>{t(WORDS[level].name)}</FieldLabel>
-                        <FieldDescription>
-                          {hint ? t(hint) : null}
-                          {refused ? (
-                            <span className="block">
-                              {t(REFUSALS[refused])}
-                            </span>
-                          ) : null}
-                        </FieldDescription>
-                      </FieldContent>
-                    </Field>
-                  </RowListItem>
-                );
-              })}
+              {levels.map(({ level, says, disabled }) => (
+                <RowListItem key={level} className="max-lg:pt-3">
+                  <Field orientation="horizontal" data-disabled={disabled}>
+                    <RadioGroupItem value={level} disabled={disabled} />
+                    <FieldContent className="gap-1">
+                      <FieldLabel>{t(WORDS[level].name)}</FieldLabel>
+                      <FieldDescription>{says}</FieldDescription>
+                    </FieldContent>
+                  </Field>
+                </RowListItem>
+              ))}
             </RowList>
           </RadioGroup>
         )}

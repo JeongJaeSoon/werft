@@ -26,6 +26,7 @@ import {
   openPage,
   startConsole,
 } from "./harness.ts";
+import { inParts } from "./parts.ts";
 
 /*
  * Every setting row of the console, in a real browser: as high as the next
@@ -44,7 +45,7 @@ const SETTINGS = "/settings/workspace";
 const AGENT_PAGES = AGENT_TABS.filter((tab) => tab !== "overview").map(
   (tab) => `/agents/${AGENT}?tab=${tab}`,
 );
-const SCREENS = [
+const SCREENS = inParts([
   ...new Set<string>([
     ...CONSOLE_GROUPS.flatMap((group) =>
       WORKSPACE_MENU[group].map(({ to }) => to),
@@ -61,7 +62,7 @@ const SCREENS = [
     `/agents/${AGENT}?tab=mcp&server=${GOOGLE_DRIVE_MCP.name}`,
     ...AGENT_PAGES,
   ]),
-];
+]);
 /** Where each screen of the placement is, and its tab. */
 const addressOf = ({ screen, tab }: (typeof PLACED_SETTINGS)[number]) => {
   const menu = CONSOLE_GROUPS.flatMap(
@@ -216,6 +217,8 @@ async function newPage(who: Who, locale: Locale, width: number) {
 
 /** At an address, with all that folds open and nothing moving any more. */
 async function go(page: Page, who: Who, path: string) {
+  // Another part of the page on show would not be read again.
+  if (path.includes("#")) await page.goto("about:blank");
   await page.goto(`${sites[who]?.url}${path}`);
   await page.locator("main").waitFor();
   await settled(page);
@@ -289,7 +292,32 @@ const look = (page: Page) =>
       const bad = (what: string) => wrong.push(`${what}: ${said(row)}`);
       if (round(box.height) !== (phone ? 56 : 64))
         bad(`${round(box.height)} high`);
-      if (row.scrollWidth > row.clientWidth) bad("wider than its card");
+      // Its ground reaches past the page's edges, and so does the empty side of
+      // its arrow's box. Nothing else in it does, but what an ellipsis ends.
+      const clipped = (part: Element) => {
+        for (
+          let one = part.parentElement;
+          one && one !== row;
+          one = one.parentElement
+        )
+          if (getComputedStyle(one).overflowX !== "visible") return true;
+        return false;
+      };
+      const spills = () =>
+        [
+          ...row.querySelectorAll(
+            "*:not([data-slot=setting-row-press], svg, svg *)",
+          ),
+        ].some((part) => {
+          const { right, width } = part.getBoundingClientRect();
+          return (
+            right > box.right + 0.5 &&
+            width > 1 &&
+            shown(part) &&
+            !clipped(part)
+          );
+        });
+      if (spills()) bad("wider than its list");
       const value = row.querySelector("[data-slot=setting-row-value]");
       const end = row.querySelector("[data-slot=setting-row-end]") ?? value;
       const title = row.querySelector("label, .font-medium");
@@ -371,10 +399,7 @@ const look = (page: Page) =>
         cut(words)
       ) {
         value.style.flexShrink = "0";
-        const fits =
-          !cut(name) &&
-          name.clientWidth >= 80 &&
-          row.scrollWidth <= row.clientWidth;
+        const fits = !cut(name) && name.clientWidth >= 80 && !spills();
         value.style.flexShrink = "";
         if (fits) bad("the value is cut where the name could break");
       }
@@ -389,7 +414,7 @@ const look = (page: Page) =>
     const app = document
       .querySelector('main img[src="/werft-face-180.png"]')
       ?.closest("li");
-    if (app && app.offsetHeight !== (phone ? 72 : 64))
+    if (app && shown(app) && app.offsetHeight !== (phone ? 72 : 64))
       wrong.push(`the app's row ${app.offsetHeight} high`);
     const heads = [
       ...document.querySelectorAll<HTMLElement>("main [data-slot=fold-head]"),
@@ -530,7 +555,7 @@ test("each setting has its row on the screen it is placed on, and on no other", 
         ids as string[],
       );
       for (const [id, text] of there) {
-        found.set(id, [...(found.get(id) ?? []), path]);
+        found.set(id, [...(found.get(id) ?? []), path.split("#")[0] as string]);
         names.set(id, text);
       }
     },
@@ -556,7 +581,7 @@ test("each setting has its row on the screen it is placed on, and on no other", 
 // The card cuts off what is drawn outside a row, so a row search leads to, and
 // one a phone presses, draws its focus ring inside itself.
 test("the focus ring of a setting row is drawn inside it", async () => {
-  const path = "/settings/workspace/limits";
+  const path = "/settings/workspace/limits#cost";
   const page = await newPage("owner", "ko", 1440);
   const ring = (selector: string) =>
     page.evaluate((found) => {
@@ -578,8 +603,9 @@ test("the focus ring of a setting row is drawn inside it", async () => {
 /** A row's words and what can be pressed in it, as a PC shows them. */
 const onPc = (page: Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll("main [data-slot=setting-row]")].map(
-      (row) => {
+    [...document.querySelectorAll("main [data-slot=setting-row]")]
+      .filter((row) => row.checkVisibility())
+      .map((row) => {
         const end = row.querySelector("[data-slot=setting-row-end]");
         const name = (part: Element) =>
           (
@@ -612,8 +638,7 @@ const onPc = (page: Page) =>
             ) ?? []),
           ].map(name),
         };
-      },
-    ),
+      }),
   );
 
 test("a value a phone cuts is whole in the window its row opens", async () => {
@@ -625,7 +650,7 @@ test("a value a phone cuts is whole in the window its row opens", async () => {
     async (page, path) => {
       await page.setViewportSize({ width: 360, height: 844 });
       await go(page, "longest", path);
-      const rows = page.locator("main [data-slot=setting-row]");
+      const rows = page.locator("main [data-slot=setting-row]:visible");
       for (let index = 0; index < (await rows.count()); index++) {
         const row = rows.nth(index);
         const value = await row.evaluate((one) => {
@@ -676,9 +701,24 @@ test("on a phone one press of a row reaches all a PC does there", async () => {
       const wide = await onPc(page);
       await page.setViewportSize({ width: 390, height: 844 });
       await settled(page);
-      for (const [index, pc] of wide.entries()) {
+      // A phone may have one row for a choice a PC lays out, and has a name's
+      // badge beside it.
+      const names = (await onPc(page)).map(({ title }) => title);
+      for (const [nth, pc] of wide.entries()) {
         const where = `${path}: ${pc.title}`;
-        const row = page.locator("main [data-slot=setting-row]").nth(index);
+        const before = wide
+          .slice(0, nth)
+          .filter((one) => one.title === pc.title);
+        const index = names.flatMap((title, at) =>
+          title.startsWith(pc.title) ? [at] : [],
+        )[before.length];
+        if (index === undefined) {
+          wrong.push(`${where}: no row`);
+          continue;
+        }
+        const row = page
+          .locator("main [data-slot=setting-row]:visible")
+          .nth(index);
         const press = row.locator("[data-slot=setting-row-press]");
         const value = await row.evaluate((one) => {
           const words = one.querySelector<HTMLElement>(

@@ -1,10 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
 } from "@werft-ai/contracts";
-import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  refusalNote,
+  setupUser,
+  setViewport,
+} from "@werft-ai/ui/test-support/dom";
 import { meQuery } from "../api/queries.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -57,6 +61,85 @@ test("an owner is told once that everyone in the teams started as their manager"
   open();
   await shell();
   expect(banner() === null).toBe(true);
+});
+
+describe("on a phone", () => {
+  beforeEach(() => setViewport({ width: 390, height: 844 }));
+  afterEach(() => {
+    setViewport({ width: 1440, height: 900 });
+    // Kept closed for the login otherwise, in the tests after too.
+    localStorage.clear();
+  });
+  const line = () => within(banner() as HTMLElement).getByRole("button");
+
+  test("a note is a line with its close beside it, and a press opens all of it with its link, which closes it", async () => {
+    renderAt("/", {
+      [ME]: () =>
+        json(200, {
+          ...memberMe(),
+          slack_channel_members: { cause: "not_linked" },
+        }),
+    });
+    const user = await setupUser();
+    const short = await screen.findByRole("button", {
+      name: "Slack 계정을 연결해 주세요",
+    });
+    expect(banner()?.textContent).toBe("Slack 계정을 연결해 주세요닫기");
+    await user.click(short);
+    const all = within(
+      await screen.findByRole("dialog", { name: "Slack 계정을 연결해 주세요" }),
+    );
+    expect(
+      all.getByText(/비공개 채널의 대화는 Slack 계정을 연결하면 보입니다/),
+    ).toBeDefined();
+    await user.click(all.getByRole("link", { name: "연동 계정 보기" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    // Read, not closed: that is the line's own button.
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    await waitFor(() => expect(banner() === null).toBe(true));
+  });
+
+  for (const [locale, short] of [
+    ["ko", "Slack을 확인하지 못했습니다"],
+    ["en", "Slack could not be checked"],
+    ["ja", "Slackを確認できませんでした"],
+  ] as const)
+    test(`what only Slack's answer ends has no close, in ${locale}`, async () => {
+      renderAt(
+        "/",
+        {
+          [ME]: () =>
+            json(200, {
+              ...memberMe(),
+              slack_channel_members: { cause: "credentials" },
+            }),
+        },
+        locale,
+      );
+      await waitFor(() => expect(line().textContent).toBe(short));
+    });
+
+  test("checkpoints given up say how many on the line and why in the window, and closing them is as on a wide screen", async () => {
+    const { api } = renderAt("/", {
+      [ME]: () => json(200, me()),
+      [NOTICES]: () => json(200, twoStarts),
+      [CLOSE]: () => json(200, { notices: [] }),
+    });
+    const short = "세션 3개의 맥락을 잃었습니다";
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: short }));
+    const all = within(await screen.findByRole("dialog", { name: short }));
+    all.getByText("시험 설치라 다시 켤 때 저장되지 않았습니다.");
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    await waitFor(() => expect(banner() === null).toBe(true));
+    expect(api.calls.filter(({ method }) => method === "POST")).toHaveLength(1);
+  });
 });
 
 describe("the banner for a linked Slack account that could not be checked", () => {

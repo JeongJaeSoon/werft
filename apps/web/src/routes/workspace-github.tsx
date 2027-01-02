@@ -36,6 +36,8 @@ import {
   SettingsSection,
   Skeleton,
   StatusText,
+  StepActions,
+  Steps,
   Table,
   TableBody,
   TableCell,
@@ -97,13 +99,17 @@ import {
   permissionsText,
   useGitHubSettings,
 } from "./workspace-github-access.tsx";
+import { AddAccount } from "./workspace-github-add-account.tsx";
 import {
   AddAppDialog,
   type AddAppStep,
   NewKeyDialog,
 } from "./workspace-github-app-dialogs.tsx";
-import { githubNavigation } from "./workspace-github-new-app.tsx";
-import { OwnAppRepositories } from "./workspace-github-own-apps.tsx";
+import { GITHUB_WEB } from "./workspace-github-new-app.tsx";
+import {
+  OwnAppRepositories,
+  useOwnApps,
+} from "./workspace-github-own-apps.tsx";
 import {
   LateNote,
   ReceiveDialog,
@@ -123,7 +129,6 @@ import {
   type OnOutcome,
 } from "./workspace-settings.tsx";
 
-const GITHUB_WEB = "https://github.com/";
 /** The address GitHub's setup URL brings the browser back to. */
 export type GitHubSetupSearch = {
   installation_id?: number;
@@ -243,6 +248,7 @@ function useKeyLines() {
 }
 
 const APP_SECTION = "github-app";
+const STEPS = "github-steps";
 
 function GitHubConnection({
   settings,
@@ -269,7 +275,8 @@ function GitHubConnection({
   };
   const [removing, setRemoving] = useState<NamedConnection | null>(null);
   const appsHeadingRef = useRef<HTMLHeadingElement>(null);
-  const appSection = () => document.getElementById(APP_SECTION);
+  const appSection = () =>
+    document.getElementById(STEPS) ?? document.getElementById(APP_SECTION);
   const connections = namedConnections(settings.data);
   const accounts = new Set(
     connections.flatMap((connection) =>
@@ -287,6 +294,15 @@ function GitHubConnection({
       }),
     ]);
   const connected = connections.length > 0;
+  const installed = accounts.size > 0;
+  const ownApps = useOwnApps();
+  // Repositories stay in use after the App was uninstalled from their account.
+  const { data: kept } = useRepositoryPage(
+    defaultInstallation(connections),
+    1,
+    connected,
+  );
+  const held = connected && kept !== undefined && kept.catalog.length > 0;
   const webhook = canSetWebhook ? (
     <GitHubWebhookSetting onOutcome={onOutcome} />
   ) : null;
@@ -316,16 +332,75 @@ function GitHubConnection({
             }
           />
         }
+        steps={
+          installed ? null : (
+            <div id={STEPS} tabIndex={-1} className="outline-none">
+              <Steps
+                completedLabel={t("common.done")}
+                nowLabel={t("steps.now")}
+                items={[
+                  {
+                    id: "make",
+                    title: t("github.empty.create"),
+                    state: connected ? "done" : "now",
+                    description: connected
+                      ? connections.map(({ name }) => name).join(", ")
+                      : t("github.steps.make"),
+                    body: connected ? undefined : (
+                      <StepActions>
+                        <Button
+                          type="button"
+                          aria-label={t("github.empty.create")}
+                          onClick={(event) => add("new", event.currentTarget)}
+                        >
+                          {t("steps.create")}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={(event) =>
+                            add("existing", event.currentTarget)
+                          }
+                        >
+                          {t("github.add.existing")}
+                        </Button>
+                      </StepActions>
+                    ),
+                  },
+                  {
+                    id: "install",
+                    title: t("github.steps.install"),
+                    state: connected ? "now" : "todo",
+                    description: connected
+                      ? t("github.steps.installBody")
+                      : undefined,
+                    body: connected ? (
+                      <StepActions>
+                        <AddAccount
+                          connections={connections}
+                          onOutcome={onOutcome}
+                          first
+                        />
+                      </StepActions>
+                    ) : undefined,
+                  },
+                ]}
+              />
+            </div>
+          )
+        }
         target={
-          connected && {
+          (installed || held) && {
             id: "github-access",
             title: "connection.repositories",
             body: (
               <ConnectionParts>
-                <Installations
-                  connections={connections}
-                  onOutcome={onOutcome}
-                />
+                {installed ? (
+                  <Installations
+                    connections={connections}
+                    onOutcome={onOutcome}
+                  />
+                ) : null}
                 <Repositories
                   connections={connections}
                   onOpen={(from) => {
@@ -350,60 +425,40 @@ function GitHubConnection({
                 >
                   <FeatureList settings={settings} onOutcome={onOutcome} />
                 </SettingsSection>
-                <GitHubUserLinkRow settings={settings} onOutcome={onOutcome} />
+                {/* One more feature: as near as the list's own rows allow. */}
+                <div className="-mt-2">
+                  <GitHubUserLinkRow
+                    settings={settings}
+                    onOutcome={onOutcome}
+                  />
+                </div>
               </ConnectionParts>
             ),
           }
         }
-        app={{
-          id: APP_SECTION,
-          body: (
-            <ConnectionParts>
-              {connected ? (
-                <AppList
-                  connections={connections}
-                  ceiling={settings.data.ceiling}
-                  headingRef={appsHeadingRef}
-                  onAdd={(from) => add("choose", from)}
-                  onOutcome={onOutcome}
-                  onChanged={refresh}
-                />
-              ) : (
-                <>
-                  <EmptyState
-                    framed
-                    size="sm"
-                    title={t("github.empty.title")}
-                    description={t("github.empty.hint")}
-                    action={
-                      <Button
-                        type="button"
-                        onClick={(event) => add("new", event.currentTarget)}
-                      >
-                        {t("github.empty.create")}
-                      </Button>
-                    }
-                    secondaryAction={
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={(event) =>
-                          add("existing", event.currentTarget)
-                        }
-                      >
-                        {t("github.add.existing")}
-                      </Button>
-                    }
+        app={
+          (connected || ownApps !== null) && {
+            id: APP_SECTION,
+            body: (
+              <ConnectionParts>
+                {connected ? (
+                  <AppList
+                    connections={connections}
+                    ceiling={settings.data.ceiling}
+                    headingRef={appsHeadingRef}
+                    onAdd={(from) => add("choose", from)}
+                    onOutcome={onOutcome}
+                    onChanged={refresh}
                   />
-                  {webhook}
-                </>
-              )}
-              <OwnAppRepositories />
-            </ConnectionParts>
-          ),
-        }}
+                ) : null}
+                {ownApps === null ? null : (
+                  <OwnAppRepositories listed={ownApps} />
+                )}
+              </ConnectionParts>
+            ),
+          }
+        }
         advanced={
-          connected &&
           webhook !== null && {
             id: "github-advanced",
             parts: [t("github.webhook.title")],
@@ -433,7 +488,7 @@ function GitHubConnection({
         opener={opener}
         onOutcome={onOutcome}
         onAdded={() => {
-          // The first App replaces the empty state and the button with it.
+          // The first App ends the step and its buttons with it.
           setOpener(appSection());
           void refresh();
         }}
@@ -453,88 +508,11 @@ function GitHubConnection({
         onRemoved={async () => {
           await refresh();
           // The row and its button are gone; the App list (or, with the last
-          // App gone, its section) takes the focus.
+          // App gone, the steps) takes the focus.
           (appsHeadingRef.current ?? appSection())?.focus();
         }}
       />
     </>
-  );
-}
-
-/**
- * "조직 추가": the App's install page on GitHub, through a state the console
- * keeps so it can say who connected the installation. With several Apps,
- * a menu picks which one is installed.
- */
-function AddAccount({
-  connections,
-  onOutcome,
-}: {
-  readonly connections: readonly NamedConnection[];
-  readonly onOutcome: OnOutcome;
-}) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const role = useRole();
-  const workspaceId = useMe()?.workspace?.id ?? "";
-  const start = useMutation<{ install_url: string }, ApiError, string>({
-    mutationFn: (connectionId) =>
-      unwrap(
-        client.POST(
-          "/v1/workspaces/{id}/github-apps/{connectionId}/installations/start",
-          { params: { path: { id: workspaceId, connectionId } } },
-        ),
-      ),
-    onMutate: () => onOutcome(null),
-    onSuccess: ({ install_url }) => {
-      if (install_url.startsWith(GITHUB_WEB)) {
-        githubNavigation.assign(install_url);
-      }
-    },
-    onError: (error) =>
-      onOutcome({
-        kind: "error",
-        text: refusalText(t, error, "workspace.manage", role),
-      }),
-  });
-  const text = (
-    <>
-      <Plus aria-hidden="true" />
-      {t("github.card.addAccount")}
-    </>
-  );
-  const only = connections.length === 1 ? connections[0] : undefined;
-  if (only) {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        aria-disabled={start.isPending || undefined}
-        once={true}
-        onClick={() => {
-          if (!start.isPending) start.mutate(only.connection_id);
-        }}
-      >
-        {text}
-      </Button>
-    );
-  }
-  return (
-    <RowMenu label={t("github.card.addAccount")} text={text}>
-      {(close) =>
-        connections.map((connection) => (
-          <RowMenuItem
-            key={connection.connection_id}
-            onSelect={() => {
-              close();
-              if (!start.isPending) start.mutate(connection.connection_id);
-            }}
-          >
-            {t("github.card.install", { name: connection.name })}
-          </RowMenuItem>
-        ))
-      }
-    </RowMenu>
   );
 }
 
@@ -1205,31 +1183,17 @@ function Installations({
     .map((connection) => connection.installations_read_at)
     .filter((at): at is string => at !== null)
     .sort()[0];
-  const addAccount = (
-    <AddAccount connections={connections} onOutcome={onOutcome} />
-  );
   const section = (body: ReactNode) => (
     <SettingsSection
       {...sectionTarget("github-installations")}
       titleAs="h3"
       title={t("github.table.title")}
       description={t("github.table.hint")}
-      actions={rows.length > 0 ? addAccount : null}
+      actions={<AddAccount connections={connections} onOutcome={onOutcome} />}
     >
       {body}
     </SettingsSection>
   );
-  if (rows.length === 0) {
-    // No list yet: the call to action lives in the empty box.
-    return section(
-      <EmptyState
-        framed
-        size="sm"
-        title={t("github.table.empty")}
-        action={addAccount}
-      />,
-    );
-  }
 
   const type = (installation: GitHubSettingsInstallation) =>
     t(`github.table.type.${installation.account_type}`);
@@ -1256,7 +1220,7 @@ function Installations({
     const created = installation.detail?.created_at;
     return created
       ? t("github.table.installedAt", { at: dateOf(created, locale) })
-      : "—";
+      : null;
   };
 
   const named = ({ installation }: Row) => !!installation.detail?.connected?.by;
@@ -1317,7 +1281,7 @@ function Installations({
                           connection.name,
                           named(row)
                             ? t("github.table.connectedLine", {
-                                by: connectedBy(installation),
+                                by: connectedBy(installation) ?? "",
                               })
                             : connectedBy(installation),
                         ]}
@@ -1335,7 +1299,7 @@ function Installations({
                   </TableCell>
                   <TableCell variant="numeric">{repos(installation)}</TableCell>
                   <TableCell>{connection.name}</TableCell>
-                  <TableCell>{connectedBy(installation)}</TableCell>
+                  <TableCell>{connectedBy(installation) ?? "—"}</TableCell>
                   <TableCell variant="nowrap">
                     <InstallationState installation={installation} />
                   </TableCell>

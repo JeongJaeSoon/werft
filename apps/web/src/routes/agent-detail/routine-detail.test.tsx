@@ -400,9 +400,11 @@ describe("루틴 한 줄의 쪽", () => {
       "[data-slot=page-header]",
     ) as HTMLElement;
     expect(stateOf(head)).toEqual({ text: "멈춤", dot: "idle" });
-    expect(within(head).getByText(/^읽기만 합니다 ·/).textContent).toBe(
-      "읽기만 합니다 · 다음 회차 —",
-    );
+    expect(
+      within(head)
+        .getByText(/^읽기만 합니다 ·/)
+        .textContent?.trim(),
+    ).toBe("읽기만 합니다 · 다음 회차 —");
     const facts = document.querySelector("dl") as HTMLElement;
     expect(facts.querySelector("[data-slot=status-text]")).toBeNull();
     expect(facts.textContent).toContain(
@@ -2020,7 +2022,7 @@ describe("둘러보기의 열린 제안", () => {
       within(rows[0] as HTMLElement)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["시작", "넘기기"]);
+    ).toEqual(["넘기기", "시작"]);
     // The open ones, and those that never went up.
     expect(pacesOf(services.queryClient, "agent-task-proposals")).toEqual([
       READ_ONCE_MORE_MS,
@@ -2229,8 +2231,8 @@ describe("둘러보기의 열린 제안", () => {
           button.getAttribute("aria-disabled"),
         ]),
     ).toEqual([
-      ["시작", "true"],
       ["넘기기", "true"],
+      ["시작", "true"],
     ]);
     expect(within(kept).getByRole("status").textContent).toBe(
       "작업을 시작했습니다.",

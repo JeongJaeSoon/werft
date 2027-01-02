@@ -31,6 +31,11 @@ import {
 } from "../components/agent-state.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
+  type ListedAgent,
+  readsAgent,
+  useOutsideAgents,
+} from "../components/outside-agents.ts";
+import {
   SLACK_APPROVALS_PATH,
   useSlackApprovals,
 } from "../components/slack-approvals.tsx";
@@ -63,7 +68,7 @@ function tabOf(agent: AgentListItem): AgentsTab {
 }
 
 /** What an agent is for: its card's role, else its description. */
-export const aboutOf = (agent: Pick<UsedAgent, "summary" | "description">) =>
+const aboutOf = (agent: Pick<UsedAgent, "summary" | "description">) =>
   agent.summary?.version.role ?? agent.description ?? null;
 
 /** The phone's list: whom to talk to and how each stands, waiting ones first. */
@@ -72,6 +77,7 @@ export function PhoneAgents() {
   const { client } = useWerft();
   const asked = agentsSearch(useSearch({ from: "/authed/agents" })).tab;
   const agents = useQuery(agentsQuery(client));
+  const outside = useOutsideAgents();
   if (agents.isPending)
     return <Skeleton lines={3} label={t("status.loading.title")} />;
   if (agents.isError)
@@ -85,14 +91,20 @@ export function PhoneAgents() {
   const inTab = (tab: AgentsTab) =>
     working.filter((agent) => tabOf(agent) === tab);
   const tabs = STATES.filter((tab) => tab === asked || inTab(tab).length > 0);
-  // Those nobody can talk to yet, or any more, come last and under no state.
-  const rows = asked
+  const total = all.length + outside.length;
+  // Another team's are talked to, and how they stand is not told. Those
+  // nobody can talk to yet, or any more, come last and under no state.
+  const rows: readonly ListedAgent[] = asked
     ? inTab(asked)
-    : [...working, ...all.filter((agent) => !working.includes(agent))];
+    : [
+        ...working,
+        ...outside,
+        ...all.filter((agent) => !working.includes(agent)),
+      ];
   return (
     <>
       <LinkTabs aria-label={t("roster.tabs")}>
-        <LinkTab asChild current={!asked} count={all.length}>
+        <LinkTab asChild current={!asked} count={total}>
           <Link
             to="/agents"
             activeOptions={{ exact: true, includeSearch: true }}
@@ -120,7 +132,7 @@ export function PhoneAgents() {
       {rows.length === 0 ? (
         <EmptyState
           size="sm"
-          title={t(all.length === 0 ? "agents.empty" : "roster.emptyTab")}
+          title={t(total === 0 ? "agents.empty" : "roster.emptyTab")}
         />
       ) : (
         <TableContainer label={t("roster.table")}>
@@ -132,17 +144,21 @@ export function PhoneAgents() {
                     lead={<AgentFace agent={agent} />}
                     summary={
                       <TableFacts
-                        facts={[
-                          working.includes(agent) ? (
-                            <RosterStateText
-                              key="state"
-                              state={rosterState(agent)}
-                            />
-                          ) : (
-                            <AgentStateText key="state" agent={agent} />
-                          ),
-                          aboutOf(agent),
-                        ]}
+                        facts={
+                          readsAgent(agent)
+                            ? [
+                                working.includes(agent) ? (
+                                  <RosterStateText
+                                    key="state"
+                                    state={rosterState(agent)}
+                                  />
+                                ) : (
+                                  <AgentStateText key="state" agent={agent} />
+                                ),
+                                aboutOf(agent),
+                              ]
+                            : [agent.managing_team_name, agent.description]
+                        }
                       />
                     }
                   >

@@ -119,7 +119,7 @@ const answered = (
   text: string | null,
   sent_files?: Answered["sent_files"],
   over: Partial<
-    Pick<Answered, "status" | "slack_late" | "files_withheld">
+    Pick<Answered, "status" | "denied" | "slack_late" | "files_withheld">
   > = {},
 ): DmTalkItem =>
   readDmTalkResponseSchema.parse({
@@ -176,7 +176,7 @@ const lines = (of: HTMLElement, name: string) =>
   within(of).getAllByRole("link", { name: `스레드 열기: ${name}` });
 
 describe("나와 에이전트의 대화", () => {
-  test("일이 된 말에는 그 스레드의 줄이, 스레드에서 온 답에는 이름 옆에 줄이 있고, 상태는 가장 새 줄에만 있다", async () => {
+  test("이어진 한 스레드의 말에는 줄이 마지막 아래에만 있고, 사이에 다른 말이 끼면 앞에도 상태 없이 있다", async () => {
     const work = thread("결제 테스트 고치기", {
       group: "working",
       status: "running",
@@ -185,9 +185,10 @@ describe("나와 에이전트의 대화", () => {
       `/dm/${AGENT.id}`,
       talkServer(
         [
-          said("안녕하세요", 1, null, { answer: "네, 안녕하세요." }),
-          said("결제 테스트를 고쳐 주세요", 2, work),
+          said("결제 테스트를 고쳐 주세요", 1, work),
+          said("안녕하세요", 2, null, { answer: "네, 안녕하세요." }),
           answered(work, 5, "세 개가 시간대 때문에 실패합니다."),
+          answered(work, 6, "하나를 고쳤습니다."),
         ],
         [work],
       ),
@@ -236,6 +237,20 @@ describe("나와 에이전트의 대화", () => {
       expect(lineOf(done)).not.toContain(words);
     },
   );
+
+  test("도구 사용을 거절해 멈춘 일은 거절로 멈췄다고 적는다", async () => {
+    const work = thread("매출 정리");
+    const over = { status: "interrupted", denied: true } as const;
+    renderAt(
+      `/dm/${AGENT.id}`,
+      talkServer([answered(work, 3, null, undefined, over)], [work]),
+    );
+    const list = await feed();
+    await within(list).findByText(dmTalkKo["dm.talk.ended.denied"]);
+    expect(list.textContent).not.toContain(
+      dmTalkKo["dm.talk.ended.interrupted"],
+    );
+  });
 
   test("하루가 지나 Slack에 올리지 않은 답은 그대로 있고, 그 답에만 그렇다고 적는다", async () => {
     const work = thread("매출 정리");
@@ -1316,17 +1331,9 @@ describe("휴대폰의 머리글", () => {
       talkServer([said("고쳐 주세요", 2, work)], [work]),
     );
     await waitFor(async () => expect(await title()).toBe("결제 테스트 고치기"));
-    const details = await within(await line()).findByRole("link", {
-      name: dmTalkKo["dm.talk.session"],
-    });
-    expect(details.getAttribute("href")).toBe(
-      `/sessions/${work.session?.id}?tab=activity`,
-    );
-    expect(
-      within(await line())
-        .getAllByRole("button")
-        .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["대화 메뉴"]);
+    const [menu, ...rest] = within(await line()).getAllByRole("button");
+    expect(menu?.getAttribute("aria-label")).toBe("대화 메뉴");
+    expect(rest).toHaveLength(0);
 
     const back = async () =>
       fireEvent.click(within(await line()).getByRole("link", { name: "뒤로" }));
@@ -1338,10 +1345,10 @@ describe("휴대폰의 머리글", () => {
     expect(history.location.search).toBe("");
   });
 
-  test("대화의 줄에서 연 스레드는 바로 대화로 돌아간다", async () => {
+  test("대화의 줄에서 연 스레드는 바로 대화로 돌아가고, 메뉴의 첫 줄이 그 세션을 연다", async () => {
     setViewport({ width: 390, height: 844 });
     const work = thread("결제 테스트 고치기");
-    renderAt(
+    const { history } = renderAt(
       `/dm/${AGENT.id}?topic=${work.id}`,
       talkServer([said("고쳐 주세요", 2, work)], [work]),
     );
@@ -1351,5 +1358,16 @@ describe("휴대폰의 머리글", () => {
         .getByRole("link", { name: "뒤로" })
         .getAttribute("href"),
     ).toBe(`/dm/${AGENT.id}`);
+    fireEvent.click(
+      within(await line()).getByRole("button", { name: "대화 메뉴" }),
+    );
+    const [details] = await screen.findAllByRole("menuitem");
+    expect(details?.textContent).toBe(dmTalkKo["dm.talk.session"]);
+    fireEvent.click(details as HTMLElement);
+    await waitFor(() =>
+      expect(history.location.pathname + history.location.search).toBe(
+        `/sessions/${work.session?.id}?tab=activity`,
+      ),
+    );
   });
 });

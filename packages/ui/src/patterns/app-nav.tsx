@@ -15,10 +15,10 @@ import {
   useRef,
   useState,
 } from "react";
-
 import { cn } from "../foundations/cn.ts";
 import { Button } from "../primitives/button.tsx";
 import { ItemCount, type ItemCountTone } from "../primitives/item-count.tsx";
+import { GROUP_BREAK, GROUP_LABEL } from "./row-group.tsx";
 
 /*
  * The app's sidebar: the workspace's head, a search row, the list of rows and
@@ -485,13 +485,15 @@ export function AppNavGroup({
       <div
         data-slot="app-nav-group"
         className={cn(
-          "flex h-11 flex-none items-center justify-between gap-2 whitespace-nowrap px-2 pt-6 pb-1 font-medium text-caption text-muted-foreground leading-4 transition-colors",
+          GROUP_LABEL,
+          GROUP_BREAK,
+          "justify-between px-2 transition-colors",
           MOVE,
           "group-data-[collapsed=true]/app-nav:text-transparent",
           // Right under the list's title there is no break to make.
-          "[[data-slot=app-nav-title]+*>&]:h-9 [[data-slot=app-nav-title]+*>&]:pt-4",
+          "[[data-slot=app-nav-title]+*>&]:mt-1",
           tight &&
-            "h-5 pt-1 pb-0 group-data-[collapsed=true]/app-nav:h-1 group-data-[collapsed=true]/app-nav:p-0",
+            "group-data-[collapsed=true]/app-nav:mt-0 group-data-[collapsed=true]/app-nav:h-1",
           only && ONLY[only],
           className,
         )}

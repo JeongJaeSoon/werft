@@ -54,9 +54,9 @@ export function hidingRefOf(pasted: string): HidingRef | null {
   if (/^[0-9a-f]{8}$/.test(lower)) {
     return { by: "session_prefix", prefix: lower };
   }
-  // A 1:1's address names the agent first, which is not what was asked about.
+  // A talk's address names the agent first, which is not what was asked about.
   const named = /\/dm\//.test(lower)
-    ? (/[?&]topic=([^&#]*)/.exec(lower)?.[1] ?? "")
+    ? (/[?&](?:topic|session)=([^&#]*)/.exec(lower)?.[1] ?? "")
     : lower;
   const id = UUID.exec(named)?.[0];
   return id === undefined ? null : { by: "id", id };

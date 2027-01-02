@@ -652,7 +652,7 @@ export function OperationsModelCallsScreen() {
             "grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-(--werft-column-gap)",
             roomy &&
               !folded &&
-              "grid-cols-[var(--werft-layout-toc-width)_minmax(0,1fr)]",
+              "grid-cols-[var(--werft-layout-facets-width)_minmax(0,1fr)]",
           )}
         >
           {roomy ? (

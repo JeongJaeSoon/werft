@@ -1,5 +1,6 @@
 // {to} and {from} are the teams' names. {items} is a list of counts, "연결 3개",
-// that comes with its Korean particle; the other languages have no use for one.
+// and {back} the name of {from}: both come with their Korean particle; the other
+// languages have no use for one.
 export const managingTeamChangeKo = {
   "teamChange.title": "담당 팀 바꾸기",
   "teamChange.pick": "새 담당 팀 선택",
@@ -52,6 +53,10 @@ export const managingTeamChangeKo = {
   "teamChange.seesMemory": "설정, 지침, 스킬, 변경 이력, 기억 {count}개",
   "teamChange.sessionsShut": "{from}만 보던 세션은 열리지 않습니다",
   "teamChange.sessionsShutHint": "지난 세션은 그때의 팀이 전처럼 봅니다.",
+  "teamChange.talkEmpty": "팀 대화는 빈 방에서 시작합니다",
+  "teamChange.talkReopens": "{to}의 지난 팀 대화가 다시 열립니다",
+  "teamChange.talkHint":
+    "{from}의 글은 {to}에 보이지 않습니다. 담당 팀을 {back} 되돌리면 그 대화가 다시 열립니다.",
   "teamChange.same": "그대로인 것",
   "teamChange.sameSessions":
     "도는 세션은 계속합니다. 끊긴 연결을 쓰려는 일만 실패합니다.",
@@ -161,6 +166,10 @@ export const managingTeamChangeEn: Record<
   "teamChange.sessionsShut": "Sessions only {from} could see stay closed",
   "teamChange.sessionsShutHint":
     "The team of that time keeps seeing its past sessions.",
+  "teamChange.talkEmpty": "The team conversation starts empty",
+  "teamChange.talkReopens": "The earlier conversation of {to} opens again",
+  "teamChange.talkHint":
+    "{to} can't see what {from} wrote. If {back} manages the agent again, its conversation opens again.",
   "teamChange.same": "What stays the same",
   "teamChange.sameSessions":
     "Running sessions go on. Only work that needs a cut connection fails.",
@@ -271,6 +280,10 @@ export const managingTeamChangeJa: Record<
   "teamChange.sessionsShut": "{from}だけが見ていたセッションは開きません",
   "teamChange.sessionsShutHint":
     "過去のセッションは、そのときのチームがこれまでどおり見ます。",
+  "teamChange.talkEmpty": "チームの会話は空の状態から始まります",
+  "teamChange.talkReopens": "{to}の以前のチームの会話がもう一度開きます",
+  "teamChange.talkHint":
+    "{from}の投稿は{to}には表示されません。担当チームを{back}に戻すと、その会話がもう一度開きます。",
   "teamChange.same": "変わらないもの",
   "teamChange.sameSessions":
     "実行中のセッションは続きます。切った接続を使う作業だけが失敗します。",

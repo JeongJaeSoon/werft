@@ -1,11 +1,7 @@
 /*
  * The one column of a settings page (`PageFrame fit="settings"`): its head,
- * tabs, sections, tables and cards are all `--werft-w-settings` wide. From
- * 1280px a page's contents list stands to the left of the column, and the
- * column starts after it; the head and the tabs run over both. A window too narrow for both takes the width from
- * the column of a page with a list alone.
+ * tabs, sections, tables and lists are all `--werft-w-settings` wide, in the
+ * middle of the page.
  */
 export const FIT =
-  "in-data-[fit=settings]:max-w-(--werft-w-settings) xl:in-data-[fit=settings]:has-data-[slot=side-nav]:max-w-[calc(var(--werft-w-settings)+var(--werft-layout-toc-width)+2rem)]";
-/** Which side of the page its contents list stands on, from 1280px. */
-export const TOC_SIDE = "xl:flex-row";
+  "in-data-[fit=settings]:mx-auto in-data-[fit=settings]:w-full in-data-[fit=settings]:max-w-(--werft-w-settings)";

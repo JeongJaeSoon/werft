@@ -103,11 +103,9 @@ export function UsageOutcomes({
       description={messages.description}
     >
       {error ? (
-        <div className="px-4">{error}</div>
+        error
       ) : none ? (
-        <div className="px-4">
-          <EmptyState title={messages.empty} />
-        </div>
+        <EmptyState title={messages.empty} />
       ) : (
         <div className="flex min-w-0 flex-col gap-2">
           <GridTable
@@ -168,7 +166,7 @@ export function UsageOutcomes({
             ))}
           </GridTable>
           {data ? (
-            <Text as="p" className="px-4 text-caption text-subtle-foreground">
+            <Text as="p" className="text-caption text-subtle-foreground">
               {messages.basis(
                 format.count(data.session_count),
                 costWithUnknownPrice(words, data.cost_usd, unpriced),

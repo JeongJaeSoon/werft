@@ -38,7 +38,10 @@ import { AgentBudgetLink } from "../components/budget-zero.tsx";
 import { channelText } from "../components/channel-text.ts";
 import { useFoundChannels } from "../components/found-channels.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { MissingTopic } from "../components/own-conversation-hiding.tsx";
+import {
+  MissingTopic,
+  topicLink,
+} from "../components/own-conversation-hiding.tsx";
 import { useSentPress } from "../components/sent-press.ts";
 import {
   errorKey,
@@ -97,18 +100,13 @@ const inOrder = (read: ReturnType<typeof useTopic>) =>
   [...(read.data?.pages ?? [])].reverse().flatMap((page) => page.messages);
 
 /** In place of a thread that is not the reader's, was never one, or is hidden. */
-export function MissingThread({
-  agentId,
-  topicId,
-}: {
-  readonly agentId: string;
-  readonly topicId: string;
-}) {
+export function MissingThread(
+  named: Pick<Parameters<typeof MissingTopic>[0], "conversation" | "link">,
+) {
   const { t } = useI18n();
   return (
     <MissingTopic
-      agentId={agentId}
-      topicId={topicId}
+      {...named}
       notFound={
         <div data-status="not-found" className="flex flex-col gap-1">
           <Text weight="medium">{t("dm.talk.notFound.title")}</Text>
@@ -133,7 +131,12 @@ export function DmConversation({
   const last = messages.at(-1);
   const newest = read.data?.pages[0];
   if (isApiError(read.error, "NOT_FOUND"))
-    return <MissingThread agentId={agent.id} topicId={topicId} />;
+    return (
+      <MissingThread
+        conversation={topicId}
+        link={topicLink(agent.id, topicId)}
+      />
+    );
   if (newest === undefined)
     return read.isPending ? (
       <Skeleton lines={4} label={t("status.loading.title")} />
@@ -146,11 +149,13 @@ export function DmConversation({
       latest={`${last?.id ?? last?.sent_at ?? ""}/${last?.turns.length ?? 0}/${last?.turns.at(-1)?.state ?? ""}`}
       read={read}
       foot={
-        <ThreadComposer
+        <DmComposer
           agent={agent}
           topicId={topicId}
           off={!dmOn(newest)}
           notOn={!rolloutOn(newest)}
+          budgetZero={Boolean(agent.awaiting_budget)}
+          stopped={Boolean(agent.emergency_stop)}
         />
       }
     >
@@ -160,30 +165,6 @@ export function DmConversation({
         <TopicMessages agent={agent} topicId={topicId} messages={messages} />
       )}
     </DmScroll>
-  );
-}
-
-/** Writes in the thread by the conversation, not by its session. */
-export function ThreadComposer({
-  agent,
-  topicId,
-  off,
-  notOn,
-}: {
-  readonly agent: TalkAgent;
-  readonly topicId: string;
-  readonly off: boolean;
-  readonly notOn: boolean;
-}) {
-  return (
-    <DmComposer
-      agent={agent}
-      topicId={topicId}
-      off={off}
-      notOn={notOn}
-      budgetZero={Boolean(agent.awaiting_budget)}
-      stopped={Boolean(agent.emergency_stop)}
-    />
   );
 }
 
@@ -447,16 +428,17 @@ function ChannelsReadLine({
   );
 }
 
-/** A message of the person's own: its words, or why they are not here, and its files. */
+/** A person's message: its words, or why they are not here, and its files. */
 export const messageWords = (
   message: Pick<DmMessage, "body" | "body_state" | "files" | "source">,
   t: Translate,
+  own = true,
 ) => {
   const { body, files } = message;
   const said =
     body !== null && files !== undefined ? withoutFileNames(body) : body;
   return {
-    files: files ? <MessageFileCards files={files} own /> : null,
+    files: files ? <MessageFileCards files={files} own={own} /> : null,
     children:
       said === null ? (
         <span className="italic">{t(missingBody(message))}</span>

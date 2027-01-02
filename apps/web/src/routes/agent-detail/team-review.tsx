@@ -217,7 +217,7 @@ export function TeamReview({
       })}
       foot={
         done.length > 0 ? (
-          <ul className="m-0 flex list-none flex-col gap-1 p-0 px-4">
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {done.map((line) => (
               <li key={line}>
                 <Text variant="sub">{line}</Text>

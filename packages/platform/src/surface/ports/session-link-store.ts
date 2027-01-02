@@ -46,7 +46,8 @@ export interface SessionLinkStore {
     input: SessionLinkReservation,
   ): Promise<{ link: SessionLinkRecord; reserved: boolean }>;
   /**
-   * The sessions of the thread's closed links, the history `find` skips.
+   * The sessions of the thread's closed links, the history `find` skips, the
+   * newest first.
    */
   closedSessions(installationId: string, surfaceRef: string): Promise<string[]>;
   /**

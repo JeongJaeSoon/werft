@@ -15,6 +15,15 @@ export type DocumentAccount =
   | { state: "ready"; owner: DocumentAccountOwner; makes: boolean }
   | { state: "sign_in_again"; owner: DocumentAccountOwner }
   | { state: "none" }
+  /** None is there yet; `owner` is whose would be used. */
+  | { state: "not_connected"; owner: DocumentAccountOwner }
+  /**
+   * In a channel's thread, the asker's own alone: they are asked for it after
+   * the turn, whether or not they have one.
+   */
+  | { state: "asked_apart" }
+  /** Nobody can connect one until an owner finishes setting Drive up. */
+  | { state: "not_prepared" }
   /** Connected tools are off where the session answers. */
   | { state: "off_here" };
 
@@ -27,7 +36,9 @@ export type DocumentFileReason =
   | "tool_off"
   | "folder_closed"
   | "no_folder"
-  | { signInAgain: DocumentAccountOwner };
+  | "not_prepared"
+  | { signInAgain: DocumentAccountOwner }
+  | { connect: DocumentAccountOwner };
 
 /** An account's default folder as Google describes it now. */
 export type DefaultFolderNow = {
@@ -41,6 +52,7 @@ export type DocumentPlace =
   | ({ in: "folder" } & DefaultFolderNow)
   | { in: "named_folder"; unattended: boolean }
   | { in: "own_drive" }
+  | { in: "asked_apart" }
   | { in: "ask_folder" }
   /** What the agent gave as the person's words is in nothing a person wrote. */
   | { in: "not_their_words" };
@@ -77,6 +89,10 @@ export function documentPlaceOf(facts: {
   if (!facts.uploads) return file("no_uploads");
   if (account.state === "off_here") return file("off_here");
   if (account.state === "none") return file("no_account");
+  if (account.state === "asked_apart") return { in: "asked_apart" };
+  if (account.state === "not_prepared") return file("not_prepared");
+  if (account.state === "not_connected")
+    return file({ connect: account.owner });
   if (account.state === "sign_in_again") {
     return file({ signInAgain: account.owner });
   }

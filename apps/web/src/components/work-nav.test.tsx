@@ -9,40 +9,13 @@ import {
 } from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { SIDEBAR_FOLD_STORAGE_KEY } from "./sidebar-fold.ts";
-import {
-  countFolded,
-  rowsShown,
-  startsConversations,
-  workAgents,
-} from "./work-nav.tsx";
+import { countFolded, rowsShown, workAgents } from "./work-nav.tsx";
 
 const { fireEvent, renderAt, screen, waitFor, within } = await appHarness();
 
 const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
 
 afterEach(() => localStorage.clear());
-
-describe("a phone's new-conversation button", () => {
-  for (const [path, shown] of [
-    ["/inbox", true],
-    ["/my-sessions", true],
-    ["/dm/abc", true],
-    ["/sessions/abc", true],
-    ["/sessions/abc/carry", true],
-    ["/agents", false],
-    ["/sessions", false],
-    ["/inboxes", false],
-    ["/account", false],
-    ["/settings/linked-accounts", false],
-    ["/teams", false],
-    ["/teams/abc", false],
-    ["/settings", false],
-  ] as const) {
-    test(`${path} → ${shown ? "shown" : "none"}`, () => {
-      expect(startsConversations(path)).toBe(shown);
-    });
-  }
-});
 
 describe("the menu's order", () => {
   test("agents: waiting, then running, then the rest in the list's order; drafts and paused ones are left out, a stopped one stays", () => {

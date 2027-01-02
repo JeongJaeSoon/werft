@@ -512,7 +512,9 @@ function mcpServersOf(
       ({ on, unchecked, serverId }) =>
         on && !unchecked && signedIn?.get(serverId) !== null,
     )
-    .map(({ serverId, name, state, agentAccount, sessionLeftOut, tools }) => {
+    .map((server) => {
+      const { serverId, name, state, agentAccount, sessionLeftOut } = server;
+      const { tools, unprepared } = server;
       const carried =
         started === undefined
           ? sessionLeftOut === undefined
@@ -529,7 +531,9 @@ function mcpServersOf(
       return {
         name,
         state: signedOut
-          ? "sign_in_needed"
+          ? unprepared
+            ? "not_prepared"
+            : "sign_in_needed"
           : carried
             ? "connected"
             : "left_out",

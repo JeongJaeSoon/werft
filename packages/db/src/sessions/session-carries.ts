@@ -88,14 +88,24 @@ export async function lockCarried(
   return shown && source;
 }
 
-/** The session `carry` names, held as what it is carried on for needs. */
-export const holdCarried = async (
+/**
+ * The chat thread `carry` goes on in, and then the session it names, each held
+ * as what it is carried on for needs.
+ */
+export async function holdCarried(
   tx: Database,
-  ownerId: string,
-  carry: Carry | undefined,
-) =>
-  carry &&
-  lockCarried(tx, ownerId, carry.sessionId, carry.thread && "no key update");
+  participation: Pick<SessionInputParticipation, "holdThread">,
+  { carry, principal }: Pick<AcceptSessionInput, "carry" | "principal">,
+) {
+  if (carry === undefined) return {};
+  const { sessionId, thread } = carry;
+  const inChat = thread?.inChat
+    ? await participation.holdThread(tx, sessionId)
+    : undefined;
+  const hold = thread && "no key update";
+  const carriedOn = await lockCarried(tx, principal.ownerId, sessionId, hold);
+  return { carry, inChat, carriedOn };
+}
 
 /** The last turn before the session was last started over; null for never. */
 async function startedOverAfter(
@@ -230,6 +240,18 @@ type Given = Taken & { refused: null } & {
   thread: boolean;
 };
 
+/**
+ * The next thread closes by the rules of the one it goes on from, but for a
+ * task, which has its own.
+ */
+export const closingOf = (
+  task: AcceptSessionInput["task"],
+  carried: Given | null | undefined,
+) =>
+  carried?.thread && task === undefined
+    ? { taskClosing: carried.source.taskClosing }
+    : {};
+
 /** What the start `input` asks for takes of `source`, held for it. */
 export async function takenBy(
   tx: Database,
@@ -265,7 +287,8 @@ export async function takenBy(
         readBefore,
       })) === "source_deleted",
   );
-  return taken.refused === null ? { ...taken, source, thread: true } : taken;
+  if (taken.refused === null) return { ...taken, source, thread: true };
+  return carry.thread.orAnew ? null : taken;
 }
 
 /** Gives the session just written what it takes, and its place after it. */

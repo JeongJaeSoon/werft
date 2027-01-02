@@ -24,11 +24,7 @@ if (root) {
     ) : (
       <Gallery
         openDialog={
-          dialog === "confirm" ||
-          dialog === "destructive" ||
-          dialog === "command"
-            ? dialog
-            : undefined
+          dialog === "confirm" || dialog === "command" ? dialog : undefined
         }
       />
     ),

@@ -11,6 +11,7 @@ import {
   Button,
   Code,
   CopyButton,
+  CopyField,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -30,6 +31,7 @@ import {
   SettingRow,
   Skeleton,
   StatusText,
+  StepActions,
   Switch,
   Text,
 } from "@werft-ai/ui";
@@ -448,6 +450,7 @@ export function SlackChannels({
   lockedApp = null,
   canRecheck = false,
   installed = true,
+  asStep = false,
 }: {
   readonly agentId: string;
   /** The line to paste in a channel to add the bot. */
@@ -472,6 +475,8 @@ export function SlackChannels({
    * but `/invite` would add a bot that hears nothing.
    */
   readonly installed?: boolean;
+  /** Inside the step that picks the home, which says what a home is. */
+  readonly asStep?: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -752,6 +757,10 @@ export function SlackChannels({
     ) : undefined;
   };
   const badgesOf = (row: Binding) => {
+    const end = endOf(row);
+    // A name withheld says it by itself.
+    const said =
+      end === "archived" && nameOf(row) === t("slack.archivedPrivateChannel");
     return (
       <>
         {row.surface_kind === "private_channel" ? (
@@ -767,10 +776,12 @@ export function SlackChannels({
         {guestPausedAt(row) ? (
           <Badge variant="amber">{t("slack.agentAccount.pausedShort")}</Badge>
         ) : null}
-        {endOf(row) ? (
-          <StatusText status="idle" className="text-control">
-            {t("slack.gone")}
-          </StatusText>
+        {end ? (
+          said ? null : (
+            <StatusText status="idle" className="text-control">
+              {t(end === "archived" ? "agentSlack.archived" : "slack.gone")}
+            </StatusText>
+          )
         ) : row.status === "left" ? (
           <StatusText status="wait" className="text-control">
             {t("agentSlack.left")}
@@ -922,8 +933,35 @@ export function SlackChannels({
     !homeStep && bindings.isSuccess && rows.length === 0 && hidden === 0;
   // homeStep needs the bindings read, so rows here are the server's.
   const stepOnly = homeStep && rows.length === 0;
-  return (
-    <>
+  const framed = (body: ReactNode) =>
+    asStep ? (
+      <>
+        <StepActions>
+          <Button
+            type="button"
+            aria-label={t("slack.pickHome")}
+            onClick={(event) => {
+              pickerOpener.current = event.currentTarget;
+              setPickHome(true);
+              setPicking(true);
+            }}
+          >
+            {t("steps.pick")}
+          </Button>
+        </StepActions>
+        <CopyField
+          value={invite}
+          name={t("slack.inviteCommand")}
+          caption={t("slack.steps.private")}
+          label={t("slack.copy")}
+          copiedLabel={t("drive.share.copied")}
+        />
+        {narrowed ? (
+          <Text variant="sub">{t("agentUsage.channelsNarrowed")}</Text>
+        ) : null}
+        {body}
+      </>
+    ) : (
       <ConnectionSection
         description={
           <>
@@ -945,7 +983,13 @@ export function SlackChannels({
       >
         {/* Outside the lock: "verified" is said after the lock has gone. */}
         <Outcome slack={slack} at="channels" />
-        {locked ? (
+        {body}
+      </ConnectionSection>
+    );
+  return (
+    <>
+      {framed(
+        locked ? (
           <ChannelsLock
             appId={lockedApp}
             slack={canRecheck ? slack : null}
@@ -1086,8 +1130,8 @@ export function SlackChannels({
               </>
             )}
           </div>
-        )}
-      </ConnectionSection>
+        ),
+      )}
       <EmergencyStopDialog
         agentId={agentId}
         target={stopTarget}

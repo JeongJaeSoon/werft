@@ -140,7 +140,7 @@ export type SettingRowProps = {
 };
 
 const TITLE = "m-0 font-medium text-control leading-5";
-const LINE = "text-description text-muted-foreground leading-5";
+const LINE = "text-description text-muted-foreground";
 const ROW =
   "scroll-mt-4 min-h-(--werft-setting-row-height)! py-(--werft-setting-row-padding-y)! outline-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2! [&:has(+[data-slot=setting-row-result])]:border-b-0!";
 
@@ -149,7 +149,7 @@ const ROW =
  * they are. With a line under its name (`data-lines`) a phone gives it 72px.
  */
 export const FOLD_HEAD =
-  "flex min-h-(--werft-setting-row-height) w-full cursor-pointer items-center justify-between gap-3 rounded-card px-(--werft-row-padding-x) py-(--werft-setting-row-padding-y) text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-focus-ring max-md:data-lines:min-h-(--werft-phone-row-two)";
+  "flex min-h-(--werft-setting-row-height) w-full cursor-pointer items-center justify-between gap-3 px-(--werft-row-padding-x) py-(--werft-setting-row-padding-y) text-left underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring max-md:data-lines:min-h-(--werft-phone-row-two)";
 
 const there = (node: ReactNode) =>
   node !== undefined && node !== null && node !== false && node !== "";
@@ -297,15 +297,15 @@ function useWholeValue(
 ): void {
   useLayoutEffect(() => {
     const [words, beside] = [name.current, value.current];
-    const row = beside?.parentElement;
-    if (!words || !beside || !row) return;
+    if (!words || !beside) return;
     const look = () => {
       beside.toggleAttribute("data-whole", true);
       const lines = words.firstElementChild?.getClientRects().length ?? 1;
       if (
         words.scrollHeight > words.clientHeight + 1 ||
         (lines > 1 && words.clientWidth < NAME_ROOM) ||
-        row.scrollWidth > row.clientWidth
+        // Words that cannot break are wider than what is left for them.
+        words.scrollWidth > words.clientWidth + 1
       )
         beside.toggleAttribute("data-whole", false);
     };

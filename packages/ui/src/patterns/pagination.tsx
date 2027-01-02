@@ -50,7 +50,7 @@ export function Pagination({
     <div
       data-slot="pagination"
       className={cn(
-        "mt-4 flex min-h-8 w-full items-center justify-between gap-3",
+        "mt-3 flex min-h-8 w-full items-center justify-between gap-3",
         className,
       )}
     >

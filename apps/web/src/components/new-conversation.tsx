@@ -9,13 +9,11 @@ import type {
 import { agentSessionListsFilter, sessionListsFilter } from "@werft-ai/core";
 import { useAttachments, useWerft } from "@werft-ai/react";
 import {
-  AgentFace,
   AttachTextarea,
   filesUnavailable,
   useAttaching,
 } from "@werft-ai/react/components";
 import {
-  AppNavItem,
   Button,
   Dialog,
   DialogClose,
@@ -30,16 +28,10 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
-  FieldLegend,
-  FieldSet,
-  Input,
-  RadioGroup,
-  RadioGroupItem,
   RefusalNote,
   Text,
   useEnterSends,
 } from "@werft-ai/ui";
-import { SquarePen } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -49,27 +41,15 @@ import {
   useState,
 } from "react";
 import { queryKeysOf } from "../api/queries.ts";
-import { useMe, useScopeReason } from "../auth/guard.tsx";
+import { useMe } from "../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { newSessionRefusal } from "../routes/agent-detail/new-session.tsx";
-import {
-  EmergencyStopWord,
-  listedAgentState,
-  published,
-  RosterStateDot,
-  type UsedAgent,
-} from "./agent-state.tsx";
+import { listedAgentState, published, type UsedAgent } from "./agent-state.tsx";
 import { reasonCode } from "./refusal.ts";
 import { audienceLine } from "./session-audience.ts";
 
-const emergencyStopped = (agent: UsedAgent) =>
-  listedAgentState(agent) === "emergencyStopped";
-
 const utf8 = new TextEncoder();
-
-/** Past this many agents the list gets a box to find one by name. */
-const FIND_PAST = 8;
 
 /**
  * Who sees the session about to open. The dialog has no choice of its own:
@@ -96,45 +76,32 @@ type Attempt = { readonly key: string; readonly body: CreateBody };
 export function startable(agent: UsedAgent): boolean {
   return (
     agent.activation === "active" &&
-    !emergencyStopped(agent) &&
+    listedAgentState(agent) !== "emergencyStopped" &&
     !agent.awaiting_budget &&
     published(agent)
   );
 }
 
-/**
- * Starts a session: pick an agent, write the first message, and the session
- * it makes opens. `agents` are the work side's, in its order, or the one
- * agent whose screen it stands on.
- */
+/** Starts a session with the agent: write the first message, and the session it makes opens. */
 export function NewConversation({
-  agents,
+  agent,
   title,
   trigger,
-  onStarted,
 }: {
-  readonly agents: readonly UsedAgent[];
-  /** The dialog's title and its button's words, for a start elsewhere. */
-  readonly title?: string;
-  /** The button that opens it, in place of the sidebar's row. */
-  readonly trigger?: ReactElement;
-  readonly onStarted?: () => void;
+  readonly agent: UsedAgent;
+  readonly title: string;
+  /** The button that opens it. */
+  readonly trigger: ReactElement;
 }) {
   const { t, locale } = useI18n();
-  const name = title ?? t("shell.newChat");
   const { client, messages } = useWerft();
   const attaching = useAttaching(useAttachments());
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const scopeReason = useScopeReason("sessions:write");
   const shareScope = startShareScope(useMe()?.session_defaults?.share_scope);
-  const legendId = useId();
   const textId = useId();
   const hintId = useId();
-  const itemId = useId();
   const [open, setOpen] = useState(false);
-  const [find, setFind] = useState("");
-  const [picked, setPicked] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const sendButton = useRef<HTMLButtonElement>(null);
   // An answer that never came may still have made the session: the same key
@@ -144,16 +111,6 @@ export function NewConversation({
     utf8.encode(message).length > MESSAGE_MAX_BYTES
       ? t("agent.newSession.messageTooLong", { max: MESSAGE_MAX_BYTES / 1024 })
       : undefined;
-  const needle = find.trim().toLocaleLowerCase(locale);
-  const listed = needle
-    ? agents.filter((agent) =>
-        agent.name.toLocaleLowerCase(locale).includes(needle),
-      )
-    : agents;
-  // The pick follows the list: a filtered-out or stopped agent is never sent.
-  const agent =
-    listed.find((each) => each.id === picked && startable(each)) ??
-    listed.find(startable);
   const create = useMutation<CreateSessionResponse, ApiError, Attempt>({
     mutationFn: ({ key, body }) =>
       unwrap(
@@ -163,16 +120,12 @@ export function NewConversation({
         }),
       ) as Promise<CreateSessionResponse>,
     onSuccess: async (created) => {
-      // The dialog stays in the sidebar: what it held is sent, so it starts
-      // empty next time.
-      setFind("");
-      setPicked(null);
+      // What it held is sent, so it starts empty next time.
       setMessage("");
       unanswered.current = null;
       void queryClient.invalidateQueries(sessionListsFilter(client));
       void queryClient.invalidateQueries(agentSessionListsFilter(client));
       setOpen(false);
-      onStarted?.();
       await navigate({
         to: "/sessions/$id",
         params: { id: created.session_id },
@@ -189,16 +142,13 @@ export function NewConversation({
 
   const withheld = create.isPending
     ? undefined
-    : agent === undefined
-      ? t("shell.start.needAgent")
-      : message.trim() === "" && attaching.now.files.length === 0
-        ? t("shell.start.needText")
-        : (lengthError ?? attaching.wait);
+    : message.trim() === "" && attaching.now.files.length === 0
+      ? t("shell.start.needText")
+      : (lengthError ?? attaching.wait);
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     if (create.isPending) return;
-    // `agent` is startable, so it has active settings to start on.
-    if (withheld !== undefined || agent === undefined) {
+    if (withheld !== undefined) {
       if (withheld === attaching.wait) attaching.say();
       // Enter in the text: the button says why once it has the keyboard.
       else if (message.trim() !== "") sendButton.current?.focus();
@@ -262,24 +212,11 @@ export function NewConversation({
         setOpen(next);
       }}
     >
-      <DialogTrigger asChild>
-        {trigger ?? (
-          <AppNavItem
-            variant="filled"
-            icon={<SquarePen aria-hidden="true" />}
-            disabled={scopeReason !== undefined}
-            title={scopeReason ?? name}
-          >
-            {name}
-          </AppNavItem>
-        )}
-      </DialogTrigger>
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent
         className="max-h-[calc(100dvh-var(--werft-space-8))] overflow-y-auto sm:max-w-130 md:p-6"
         onOpenAutoFocus={(event) => {
-          // With the agent already known, writing starts at once; with a
-          // choice, the first field is the search or the list.
-          if (agents.length !== 1) return;
+          // Writing starts at once.
           event.preventDefault();
           document.getElementById(textId)?.focus();
         }}
@@ -290,87 +227,9 @@ export function NewConversation({
           noValidate
         >
           <DialogHeader className="text-left">
-            <DialogTitle>{name}</DialogTitle>
-            <DialogDescription>
-              {t(
-                agents.length === 1
-                  ? "shell.start.leadChosen"
-                  : "shell.start.lead",
-              )}
-            </DialogDescription>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>{t("shell.start.leadChosen")}</DialogDescription>
           </DialogHeader>
-          {/* A fieldset is as wide as its longest line unless told otherwise. */}
-          <FieldSet className="min-w-0">
-            <FieldLegend id={legendId} variant="label">
-              {t("shell.start.agent")}
-            </FieldLegend>
-            {agents.length > FIND_PAST ? (
-              <Input
-                type="search"
-                value={find}
-                placeholder={t("shell.start.find")}
-                aria-label={t("shell.start.find")}
-                autoComplete="off"
-                onChange={(event) => setFind(event.target.value)}
-              />
-            ) : null}
-            {listed.length === 0 ? (
-              <Text variant="sub">
-                {t(
-                  agents.length === 0
-                    ? "shell.start.none"
-                    : "shell.start.noMatch",
-                )}
-              </Text>
-            ) : (
-              <RadioGroup
-                value={agent?.id ?? ""}
-                onValueChange={setPicked}
-                disabled={create.isPending}
-                aria-labelledby={legendId}
-                // One column no wider than the box: a long description would
-                // push the state dot out of it.
-                className="max-h-51 grid-cols-1 gap-0 overflow-y-auto rounded-control border"
-              >
-                {listed.map((each) => (
-                  <Field
-                    key={each.id}
-                    orientation="horizontal"
-                    data-agent={each.id}
-                    className="min-h-10 items-center px-3 hover:bg-hover has-data-[state=checked]:bg-picked"
-                  >
-                    <RadioGroupItem
-                      id={`${itemId}-${each.id}`}
-                      value={each.id}
-                      disabled={!startable(each)}
-                    />
-                    <FieldLabel
-                      htmlFor={`${itemId}-${each.id}`}
-                      className="flex min-w-0 flex-1 items-center gap-2 font-normal"
-                    >
-                      <AgentFace agent={each} />
-                      <span className="truncate font-medium">{each.name}</span>
-                      <Text
-                        as="span"
-                        variant="meta"
-                        truncate
-                        className="min-w-0 flex-1"
-                      >
-                        {emergencyStopped(each) ? (
-                          <EmergencyStopWord short={false} />
-                        ) : each.awaiting_budget ? (
-                          t("budgetZero.state")
-                        ) : (
-                          (each.description ?? "")
-                        )}
-                      </Text>
-                      <RosterStateDot agent={each} said={!startable(each)} />
-                    </FieldLabel>
-                  </Field>
-                ))}
-              </RadioGroup>
-            )}
-          </FieldSet>
           <Field>
             <FieldLabel htmlFor={textId}>{t("shell.start.first")}</FieldLabel>
             <AttachTextarea

@@ -5,7 +5,8 @@ import { chatLooks, type SpokenLine } from "./chat-looks.ts";
 
 const { fireEvent, render, cleanup } = await setupDom();
 const { CHAT_INDENT, ChatMessage } = await import("./chat.tsx");
-const { DiffStat } = await import("./compact-list.tsx");
+const { DiffStat } = await import("./diff-stat.tsx");
+const { FileCard } = await import("./file-card.tsx");
 const { VisibleText } = await import("./visible-text.tsx");
 
 afterEach(cleanup);
@@ -90,6 +91,75 @@ describe("ChatMessage", () => {
     fireEvent.click(message);
     expect(told()).toBe(false);
   });
+
+  test("보낸 파일은 글 위에, 에이전트가 만든 파일은 글 아래에 서고, 글이 없으면 빈 말풍선을 두지 않는다", () => {
+    const order = (props: Partial<Parameters<typeof ChatMessage>[0]>) => {
+      const { container, unmount } = render(
+        <ChatMessage side="other" author="문서 지기" named {...props} />,
+      );
+      const slots = [...container.querySelectorAll("[data-slot]")].map((one) =>
+        one.getAttribute("data-slot"),
+      );
+      unmount();
+      return slots;
+    };
+    const card = <i data-slot="card" />;
+    expect(order({ files: card, children: "글" })).toEqual([
+      "chat-message",
+      "card",
+      "chat-bubble",
+    ]);
+    expect(order({ made: card, children: "글" })).toEqual([
+      "chat-message",
+      "chat-bubble",
+      "card",
+    ]);
+    expect(order({ made: card })).toEqual(["chat-message", "card"]);
+    expect(order({ files: card })).toEqual(["chat-message", "card"]);
+  });
+});
+
+describe("FileCard", () => {
+  test("받는 카드는 누르는 것이 카드를 덮는 링크 하나이고, 파일 이름을 말한다", () => {
+    const { container } = render(
+      <FileCard
+        name="표.xlsx"
+        detail="2kB"
+        download={{ href: "/files/1", label: "표.xlsx 다운로드" }}
+      />,
+    );
+    const pressed = [...container.querySelectorAll("a, button")];
+    expect(
+      pressed.map((one) => [
+        one.getAttribute("href"),
+        one.getAttribute("download"),
+        one.getAttribute("aria-label"),
+      ]),
+    ).toEqual([["/files/1", "표.xlsx", "표.xlsx 다운로드"]]);
+    expect([...(pressed[0]?.classList ?? [])]).toEqual(
+      expect.arrayContaining(["static!", "after:absolute", "after:inset-0"]),
+    );
+  });
+
+  test("보내기 전의 카드는 빼는 단추만 눌린다", () => {
+    let removed = 0;
+    const { container } = render(
+      <FileCard
+        name="표.xlsx"
+        detail="2kB"
+        actions={
+          <button type="button" onClick={() => removed++}>
+            빼기
+          </button>
+        }
+      />,
+    );
+    fireEvent.click(container.querySelector("li") as HTMLElement);
+    expect(removed).toBe(0);
+    fireEvent.click(container.querySelector("button") as HTMLElement);
+    expect(removed).toBe(1);
+    expect(container.querySelectorAll("a")).toHaveLength(0);
+  });
 });
 
 describe("chatLooks", () => {
@@ -114,7 +184,7 @@ describe("chatLooks", () => {
     );
   const DAY = 24 * 60;
 
-  test("얼굴과 이름은 묶음의 첫 글 위에 한 번이고, 앞선 도구 줄에는 없다", () => {
+  test("얼굴과 이름은 묶음의 첫 글 위에 한 번이고, 이름 아래 서지 않는 줄에는 없다", () => {
     expect(
       looks(
         line("ask", "me", 0, { own: true }),

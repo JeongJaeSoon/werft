@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { ApiError } from "@werft-ai/client";
 import {
-  LINK_MESSAGES,
+  type ApiErrorCode,
   type LinkedAccount,
   linkedAccountSchema,
   type PersonalMcpConnection,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { translate } from "../i18n/i18n.tsx";
 import {
   apiError,
   EMPTY_ACCOUNT,
@@ -19,6 +21,7 @@ import {
   USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { linkRefusal } from "./link-callback.tsx";
 import { slackUnlinkHint } from "./linked-accounts.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -67,7 +70,7 @@ async function unlinkFocused(user: Awaited<ReturnType<typeof setupUser>>) {
 
 describe("연동 계정", () => {
   test("계정을 연결하는 창에 지금 로그인한 사람을 적는다", async () => {
-    renderAt("/account", meOk);
+    renderAt("/account#linked-accounts", meOk);
     const { user } = me();
     const dialog = await pick(await setupUser());
     const line = within(dialog).getByText(/여기서 연결하는 계정은/);
@@ -92,7 +95,7 @@ describe("연동 계정", () => {
         bearer_last4: null,
         tool_count: state === "active" ? 3 : null,
       }) satisfies PersonalMcpConnection;
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items: [slack] }),
       "GET /v1/linked-accounts/mcp-servers": () =>
@@ -130,7 +133,7 @@ describe("연동 계정", () => {
   });
 
   test("모두 연결했으면 버튼에 수가 없고, 창은 더 없다고 말한다", async () => {
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () =>
         json(200, {
@@ -170,7 +173,7 @@ describe("연동 계정", () => {
   });
 
   test("GitHub과 Slack은 자기 로고로 보이고, 로고는 읽지 않는다", async () => {
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items: [] }),
     });
@@ -188,7 +191,7 @@ describe("연동 계정", () => {
     ["앱이 설치되지 않았으면 적지 않는다", undefined, false],
     ["앱이 다른 Slack에 설치되어 있으면 적지 않는다", "T0OTHER", false],
   ])("%s", async (_, team, said) => {
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () =>
         json(200, { items: [slack], ...(team && { notice_team: team }) }),
@@ -204,7 +207,7 @@ describe("연동 계정", () => {
   });
 
   test("연결이 없으면 연결 버튼이 Slack 동의 화면으로 보낸다", async () => {
-    const { api, left } = renderAt("/account", {
+    const { api, left } = renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items: [] }),
       "POST /v1/linked-accounts/slack/start": () =>
@@ -231,15 +234,11 @@ describe("연동 계정", () => {
     text: string;
   }[] = [
     {
-      name: "설치가 없다는 거절은 서버의 안내 문구 그대로다",
+      name: "설치가 없다는 거절은 오너에게 설치를 요청하라고 한다",
       provider: "slack",
       button: "Slack",
-      error: [
-        409,
-        "SLACK_NOT_INSTALLED",
-        "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 오너에게 문의하세요",
-      ],
-      text: "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 오너에게 문의하세요",
+      error: [409, "SLACK_NOT_INSTALLED", "not installed"],
+      text: "Slack이 아직 설치되지 않았습니다 — 오너에게 Slack 설치를 요청하세요.",
     },
     {
       name: "설정이 없는 설치에서 연결을 시작하면 운영자 문의를 안내한다",
@@ -264,15 +263,11 @@ describe("연동 계정", () => {
       text: "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 워크스페이스 설정 > 연결 > Slack 설정을 요청하세요.",
     },
     {
-      name: "설정이 안 됐다는 시작 거절은 서버의 안내 문구 그대로다",
+      name: "설정이 안 됐다는 시작 거절은 어디서 켜는지 말한다",
       provider: "github",
       button: "GitHub",
-      error: [
-        409,
-        "GITHUB_LINK_NOT_CONFIGURED",
-        "오너가 워크스페이스 설정 > 연결 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
-      ],
-      text: "오너가 워크스페이스 설정 > 연결 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+      error: [409, "GITHUB_LINK_NOT_CONFIGURED", "not configured"],
+      text: "GitHub 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 워크스페이스 설정 > 연결 > GitHub의 사용자 연결 설정을 요청하세요.",
     },
   ];
 
@@ -283,7 +278,7 @@ describe("연동 계정", () => {
   test.each(REFUSED_STARTS)(
     "$name",
     async ({ provider, button, error, text }) => {
-      renderAt("/account", {
+      renderAt("/account#linked-accounts", {
         ...meOk,
         "GET /v1/linked-accounts": () => json(200, { items: [] }),
         [`POST /v1/linked-accounts/${provider}/start`]: () =>
@@ -304,7 +299,7 @@ describe("연동 계정", () => {
   ] as const)(
     "키 서비스를 쓸 수 없어 %s 연결을 시작하지 못하면 그 까닭을 말한다 (%s, retryable: %p)",
     async (provider, button, retryable) => {
-      renderAt("/account", {
+      renderAt("/account#linked-accounts", {
         ...meOk,
         "GET /v1/linked-accounts": () => json(200, { items: [] }),
         [`POST /v1/linked-accounts/${provider}/start`]: () =>
@@ -321,7 +316,7 @@ describe("연동 계정", () => {
 
   test("연결된 계정을 보이고 해제한다", async () => {
     let items = [slack];
-    const { api } = renderAt("/account", {
+    const { api } = renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items }),
       [`DELETE /v1/linked-accounts/${LINK_ID}`]: () => {
@@ -363,7 +358,7 @@ describe("연동 계정", () => {
   });
 
   test("Slack이 준 이름을 보이고 ID는 줄을 눌러야 나온다", async () => {
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () =>
         json(200, {
@@ -386,7 +381,7 @@ describe("연동 계정", () => {
   });
 
   test("이름 하나만 있으면 빠진 쪽은 ID로 보인다", async () => {
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () =>
         json(200, { items: [{ ...slack, external_user_name: "재순" }] }),
@@ -429,7 +424,7 @@ describe("연동 계정", () => {
   }
 
   test("해제한 행 자리에 온 다음 행의 해제 버튼으로 포커스가 간다", async () => {
-    renderAt("/account", twoLinks());
+    renderAt("/account#linked-accounts", twoLinks());
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
     slackRows()[0]?.focus();
@@ -447,7 +442,7 @@ describe("연동 계정", () => {
   });
 
   test("마지막 행을 해제하면 바로 위 행의 해제 버튼으로 포커스가 간다", async () => {
-    renderAt("/account", twoLinks());
+    renderAt("/account#linked-accounts", twoLinks());
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
     slackRows()[1]?.focus();
@@ -500,7 +495,7 @@ describe("연동 계정", () => {
       });
       return json(200, { receipt_id: RECEIPT_ID, receipt_status: "succeeded" });
     };
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items }),
       [`DELETE /v1/linked-accounts/${LINK_ID}`]: held(LINK_ID),
@@ -541,7 +536,7 @@ describe("연동 계정", () => {
     const otherGate = new Promise<void>((resolve) => {
       releaseOther = resolve;
     });
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items }),
       // Applied only when answered, so the other row leaves first.
@@ -580,7 +575,7 @@ describe("연동 계정", () => {
 
   test("해제 뒤 목록을 다시 읽지 못해 목록이 사라지면 제목으로 간다", async () => {
     let reads = 0;
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...twoLinks(),
       "GET /v1/linked-accounts": () =>
         ++reads === 1
@@ -604,7 +599,7 @@ describe("연동 계정", () => {
 
   test("해제를 기다리는 동안 같은 버튼을 다시 눌러도 다음 행으로 간다", async () => {
     const { release, routes } = heldUnlink();
-    const { api } = renderAt("/account", routes);
+    const { api } = renderAt("/account#linked-accounts", routes);
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
     const first = slackRows()[0];
@@ -625,7 +620,7 @@ describe("연동 계정", () => {
 
   test("해제를 기다리는 동안 다른 곳을 누른 사람의 포커스는 옮기지 않는다", async () => {
     const { release, routes } = heldUnlink();
-    renderAt("/account", routes);
+    renderAt("/account#linked-accounts", routes);
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
     slackRows()[0]?.focus();
@@ -644,7 +639,7 @@ describe("연동 계정", () => {
 
   test("응답보다 먼저 다시 읽은 목록에서 행이 빠져도 그 자리의 다음 행으로 간다", async () => {
     const { release, routes } = heldUnlink();
-    const { services } = renderAt("/account", routes);
+    const { services } = renderAt("/account#linked-accounts", routes);
     await screen.findByText("Slack 사용자 U0OTHER (워크스페이스 T0OTHER)");
     const user = await setupUser();
     slackRows()[0]?.focus();
@@ -677,7 +672,7 @@ describe("연동 계정", () => {
     const answered = new Promise<void>((resolve) => {
       answer = resolve;
     });
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...routes,
       [`DELETE /v1/linked-accounts/${LINK_ID}`]: async () => {
         await refused;
@@ -707,7 +702,7 @@ describe("연동 계정", () => {
   });
 
   test("해제가 거절되면 포커스는 누른 버튼에 남고 이유를 알린다", async () => {
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items: [slack] }),
       [`DELETE /v1/linked-accounts/${LINK_ID}`]: () =>
@@ -748,14 +743,55 @@ describe("연동 계정", () => {
     ).toEqual([{ code: "c1", state: "s1" }]);
   });
 
-  test("다른 사람에게 연결된 계정이면 서버 문구와 돌아갈 링크다", async () => {
+  test("a refused link says why in the reader's language, whatever language the server wrote", () => {
+    const said = (
+      locale: "ko" | "en" | "ja",
+      provider: "slack" | "github",
+      code: ApiErrorCode,
+      details: unknown = null,
+    ) =>
+      linkRefusal(
+        (key, vars) => translate(locale, key, vars),
+        new ApiError(409, code, "서버가 쓴 글", { details }),
+        provider,
+        "member",
+      );
+    const acme = { workspace_name: "Acme" };
+    expect(said("en", "slack", "LINK_TEAM_MISMATCH", acme)).toBe(
+      "That isn't the connected Slack workspace — try again with an account in Acme.",
+    );
+    expect(said("en", "slack", "BAD_REQUEST")).toBe(
+      "The link request has expired — start again.",
+    );
+    expect(said("en", "slack", "LINK_TAKEN")).toContain("This Slack account");
+    expect(said("en", "github", "LINK_TAKEN")).toContain("This GitHub account");
+    expect(said("en", "slack", "LINK_EXISTS")).toContain("A Slack account");
+    expect(said("en", "github", "LINK_EXISTS")).toContain("A GitHub account");
+    for (const provider of ["slack", "github"] as const)
+      for (const [code, details] of [
+        ["BAD_REQUEST"],
+        ["SLACK_NOT_INSTALLED"],
+        ["LINK_TEAM_MISMATCH", acme],
+        // From a server that does not name the workspace yet.
+        ["LINK_TEAM_MISMATCH"],
+        ["LINK_TAKEN"],
+        ["LINK_EXISTS"],
+        ["GITHUB_LINK_NOT_CONFIGURED"],
+      ] as const) {
+        expect(said("ko", provider, code, details)).not.toBe("서버가 쓴 글");
+        expect(said("en", provider, code, details)).not.toMatch(/[가-힣{]/);
+        expect(said("ja", provider, code, details)).not.toMatch(/[가-힣{]/);
+      }
+  });
+
+  test("다른 사람에게 연결된 계정이면 까닭과 돌아갈 링크다", async () => {
     renderAt("/settings/linked-accounts/slack?code=c1&state=s1", {
       ...meOk,
       "POST /v1/linked-accounts/slack/callback": () =>
-        apiError(409, "LINK_TAKEN", LINK_MESSAGES.taken),
+        apiError(409, "LINK_TAKEN", "taken"),
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      LINK_MESSAGES.taken,
+      "이 Slack 계정은 다른 사용자에게 연결돼 있습니다 — 오너에게 문의하세요.",
     );
     expect(
       screen.getByRole("link", { name: "연동 계정으로" }).getAttribute("href"),
@@ -795,7 +831,7 @@ describe("연동 계정", () => {
 
   test("목록을 불러오지 못하면 다시 시도로 다시 묻는다", async () => {
     let calls = 0;
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () =>
         ++calls === 1
@@ -841,7 +877,7 @@ describe("연동 계정 — GitHub", () => {
   });
 
   test("사용자 연결이 준비됐으면 연결 버튼이 GitHub 동의 화면으로 보낸다", async () => {
-    const { api, left } = renderAt("/account", {
+    const { api, left } = renderAt("/account#linked-accounts", {
       ...meOk,
       "POST /v1/linked-accounts/github/start": () =>
         json(200, {
@@ -860,7 +896,7 @@ describe("연동 계정 — GitHub", () => {
   });
 
   test("서버가 연결할 수 없다고 하면 버튼을 막고 오너에게 맡긴다는 안내를 보이며, GitHub 설정은 묻지 않는다", async () => {
-    const { api } = renderAt("/account", {
+    const { api } = renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () =>
         json(200, { items: [], linkable_providers: ["slack"] }),
@@ -880,7 +916,7 @@ describe("연동 계정 — GitHub", () => {
   });
 
   test("이 설치에 Slack이 없으면 누르기 전에 까닭을 보이고 버튼을 막는다", async () => {
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () =>
         json(200, { items: [], linkable_providers: ["github"] }),
@@ -893,7 +929,7 @@ describe("연동 계정 — GitHub", () => {
 
   test("연결된 GitHub 계정은 login과 commit에 들어갈 줄을 보이고 해제한다", async () => {
     let items = [github];
-    renderAt("/account", {
+    renderAt("/account#linked-accounts", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items }),
       [`DELETE /v1/linked-accounts/${GITHUB_LINK_ID}`]: () => {
@@ -956,14 +992,14 @@ describe("연동 계정 — GitHub", () => {
     ]);
   });
 
-  test("이미 다른 사람에게 연결된 GitHub 계정이면 서버 문구와 돌아갈 링크다", async () => {
+  test("이미 다른 사람에게 연결된 GitHub 계정이면 까닭과 돌아갈 링크다", async () => {
     renderAt("/settings/linked-accounts/github?code=c1&state=s1", {
       ...meOk,
       "POST /v1/linked-accounts/github/callback": () =>
-        apiError(409, "LINK_TAKEN", LINK_MESSAGES.githubTaken),
+        apiError(409, "LINK_TAKEN", "taken"),
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      LINK_MESSAGES.githubTaken,
+      "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다 — 오너에게 문의하세요.",
     );
     expect(
       screen.getByRole("link", { name: "연동 계정으로" }).getAttribute("href"),

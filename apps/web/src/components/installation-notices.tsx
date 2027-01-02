@@ -8,9 +8,8 @@ import type {
 } from "@werft-ai/contracts";
 import { meQuery, scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { Alert, Button, Link, RefusalNote, Text } from "@werft-ai/ui";
+import { Alert, Button, Link, Text } from "@werft-ai/ui";
 import {
-  type ReactNode,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -24,6 +23,7 @@ import type { MessageKey } from "../i18n/ko.ts";
 import { refresh } from "../new-version.ts";
 import { useAppServices } from "../services.tsx";
 import { NoticeBand, useNoticeBand } from "./notice-band.tsx";
+import { ShellNotice } from "./shell-notice.tsx";
 import { useNoticesFollowActions } from "./system-notices.tsx";
 
 // Another owner may close it, and a restart may add to it.
@@ -160,29 +160,6 @@ function useLoginNotice(
 ): (() => void) | undefined {
   const login = useMe()?.user?.login_session_id ?? "";
   return useDatedNotice(storedAs, at && `${login} ${at}`);
-}
-
-/** A note to the person, with the button that closes it. */
-function PersonalNotice(props: {
-  slot: string;
-  close: () => void;
-  closeLabel: string;
-  children: ReactNode;
-}) {
-  return (
-    <Alert
-      variant="amber"
-      data-slot={props.slot}
-      className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <Text className="text-foreground wrap-anywhere">{props.children}</Text>
-        <Button type="button" variant="outline" size="sm" onClick={props.close}>
-          {props.closeLabel}
-        </Button>
-      </div>
-    </Alert>
-  );
 }
 
 type SlackNotices = Pick<
@@ -386,10 +363,13 @@ export function InstallationNotices() {
     <div ref={box} data-slot="installation-notice">
       {newVersion ? <NewVersionNotice /> : null}
       {closeTeamManagers ? (
-        <PersonalNotice
+        <ShellNotice
           slot="team-managers-made"
-          close={closeTeamManagers}
-          closeLabel={t("shell.teamManagersMade.close")}
+          short={t("shell.teamManagersMade.short")}
+          close={{
+            label: t("shell.teamManagersMade.close"),
+            press: closeTeamManagers,
+          }}
         >
           {t("shell.teamManagersMade")}{" "}
           <Link asChild underline="always">
@@ -397,25 +377,23 @@ export function InstallationNotices() {
               {t("shell.teamManagersMade.open")}
             </RouterLink>
           </Link>
-        </PersonalNotice>
+        </ShellNotice>
       ) : null}
       {slackAccount ? (
-        <Alert
-          variant="amber"
-          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
-        >
-          <Text className="text-foreground">
-            {slackAccount === "unreadable"
-              ? t("shell.slackAccount.unreadable")
-              : t("shell.slackAccount.unconfirmed")}
-          </Text>
-        </Alert>
+        <ShellNotice slot="slack-account" short={t("shell.slackUnchecked")}>
+          {slackAccount === "unreadable"
+            ? t("shell.slackAccount.unreadable")
+            : t("shell.slackAccount.unconfirmed")}
+        </ShellNotice>
       ) : null}
       {closeNotLinked ? (
-        <PersonalNotice
+        <ShellNotice
           slot="slack-channel-members"
-          close={closeNotLinked}
-          closeLabel={t("shell.slackMembers.not_linked.close")}
+          short={t("shell.slackMembers.not_linked.short")}
+          close={{
+            label: t("shell.slackMembers.not_linked.close"),
+            press: closeNotLinked,
+          }}
         >
           {t("shell.slackMembers.not_linked")}{" "}
           <Link asChild underline="always">
@@ -423,48 +401,34 @@ export function InstallationNotices() {
               {t("shell.slackMembers.not_linked.open")}
             </RouterLink>
           </Link>
-        </PersonalNotice>
+        </ShellNotice>
       ) : null}
       {uncheckedMembers ? (
-        <Alert
-          variant="amber"
-          data-slot="slack-channel-members"
-          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+        <ShellNotice
+          slot="slack-channel-members"
+          short={t("shell.slackUnchecked")}
         >
-          <Text className="text-foreground wrap-anywhere">
-            <SlackChannelMembersNotice {...uncheckedMembers} />
-          </Text>
-        </Alert>
+          <SlackChannelMembersNotice {...uncheckedMembers} />
+        </ShellNotice>
       ) : null}
       {lost ? (
-        <Alert
-          variant="amber"
-          // One line beside a taller button: the icon centres on the row. The
-          // page frame's gutter, so the icon starts on the page's left line.
-          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+        <ShellNotice
+          slot="lost-checkpoints"
+          short={t("shell.lostCheckpoints.short", { count })}
+          wide={t("shell.lostCheckpoints", { count })}
+          close={{
+            label: t("shell.lostCheckpoints.close"),
+            press: () => close.mutate(notices.map((notice) => notice.id)),
+            busy: close.isPending,
+          }}
+          error={
+            close.error
+              ? `${t("shell.lostCheckpoints.closeFailed")} ${t(errorKey(close.error.code))}`
+              : undefined
+          }
         >
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <Text className="text-foreground">
-              {t("shell.lostCheckpoints", { count })}
-            </Text>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={close.isPending}
-              once={true}
-              onClick={() => close.mutate(notices.map((notice) => notice.id))}
-            >
-              {t("shell.lostCheckpoints.close")}
-            </Button>
-          </div>
-          {close.error ? (
-            <RefusalNote>
-              {t("shell.lostCheckpoints.closeFailed")}{" "}
-              {t(errorKey(close.error.code))}
-            </RefusalNote>
-          ) : null}
-        </Alert>
+          {t("shell.lostCheckpoints.why")}
+        </ShellNotice>
       ) : null}
       {band ? <NoticeBand {...band} /> : null}
     </div>

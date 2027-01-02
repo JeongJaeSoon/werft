@@ -27,6 +27,7 @@ import { unverifiedApp, useSlackBindings } from "./slack/queries.ts";
 import { SlackSearchRow } from "./slack/search.tsx";
 import { isLive, SECTION } from "./slack/shared.ts";
 import { SlackHeader } from "./slack/status.tsx";
+import { SlackSteps } from "./slack/steps.tsx";
 
 export { SlackConnect } from "./slack/connect.tsx";
 
@@ -106,7 +107,8 @@ export default function SlackTab({
       );
     if (app.isPending || identities.isPending) return <SlackSkeleton />;
   }
-  // Before the first install there are no channels yet.
+  // Until the agent hears a channel, the way there comes before the rest.
+  const first = manages && app.data !== undefined && (!connected || homeStep);
   return (
     <>
       <ConnectionPage
@@ -122,8 +124,21 @@ export default function SlackTab({
             <SlackDayResult agentId={agentId} notify={notify} />
           </>
         }
+        steps={
+          first ? (
+            <SlackSteps
+              agentId={agentId}
+              slack={slack}
+              name={name}
+              active={active}
+              invite={`/invite @${slug}`}
+              notify={notify}
+            />
+          ) : null
+        }
         target={
-          connected && {
+          connected &&
+          !first && {
             id: SECTION.channels,
             // A step of its own while there is nothing else to list.
             ...(homeStep && bindings.data?.items.length === 0
@@ -176,12 +191,19 @@ export default function SlackTab({
           }
         }
         app={
-          manages && {
+          // The steps make the app, so only one that is there is told here.
+          manages &&
+          (!first || (slack.record != null && !slack.record.uncertain)) && {
             id: SECTION.app,
             title: "connection.app",
             body: (
               <ConnectionParts>
-                <SlackAppSection slack={slack} name={name} active={active} />
+                <SlackAppSection
+                  slack={slack}
+                  name={name}
+                  active={active}
+                  stepped={first}
+                />
                 <SlackTokenSection slack={slack} />
               </ConnectionParts>
             ),

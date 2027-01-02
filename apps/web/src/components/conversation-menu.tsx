@@ -23,7 +23,6 @@ import {
   useHide,
   useRereadHidden,
 } from "./hidden-conversation.tsx";
-import { topicLink } from "./own-conversation-hiding.tsx";
 import { useNotify } from "./toast.tsx";
 
 /** Items of a ⋯ menu, and the window one of them opens. */
@@ -57,7 +56,8 @@ export function useConversationActs(
   const { client } = useWerft();
   const notify = useNotify();
   const reread = useRereadHidden();
-  const [deleting, setDeleting] = useState(false);
+  // Which one the window asks about: the talk under this menu can become another.
+  const [deleting, setDeleting] = useState<string | null>(null);
   const read = useQuery({
     ...hidingQuery(client, conversation),
     enabled: asked,
@@ -92,20 +92,21 @@ export function useConversationActs(
             tone="danger"
             onSelect={() => {
               close()?.focus();
-              setDeleting(true);
+              setDeleting(conversation);
             }}
           >
             {t("hiddenConversations.delete")}
           </RowMenuItem>
         )
       : undefined,
-    dialog: deleting ? (
-      <DeleteConversationDialog
-        conversation={conversation}
-        leave={leave}
-        onClose={() => setDeleting(false)}
-      />
-    ) : null,
+    dialog:
+      deleting === conversation ? (
+        <DeleteConversationDialog
+          conversation={conversation}
+          leave={leave}
+          onClose={() => setDeleting(null)}
+        />
+      ) : null,
   };
 }
 
@@ -114,39 +115,47 @@ export function useConversationActs(
  * owner who sees neither finds the conversation by it.
  */
 export function ConversationMenu({
-  agentId,
   conversation,
+  link,
   leave,
+  first,
 }: {
-  readonly agentId: string;
-  readonly conversation: string;
+  /** Null before anything is said in it. */
+  readonly conversation: string | null;
+  readonly link: string | null;
   readonly leave?: () => unknown;
+  /** The screen's own items, before these. */
+  readonly first?: MenuPart["item"];
 }) {
   const { t } = useI18n();
   const notify = useNotify();
-  const { items, adminItems, dialog } = useConversationActs(conversation, {
-    ...(leave ? { leave } : {}),
-  });
+  const { items, adminItems, dialog } = useConversationActs(
+    conversation ?? "",
+    { asked: conversation !== null, ...(leave ? { leave } : {}) },
+  );
+  if (link === null && !first) return null;
   return (
     <>
       <RowMenu label={t("hiddenConversations.menu")}>
         {(close) => (
           <>
-            <RowMenuItem
-              onSelect={() => {
-                close()?.focus();
-                writeClipboard(topicLink(agentId, conversation)).then(
-                  (copied) =>
+            {first?.(close)}
+            {link === null ? null : (
+              <RowMenuItem
+                onSelect={() => {
+                  close()?.focus();
+                  writeClipboard(link).then((copied) =>
                     copied
                       ? notify(t("hiddenConversations.linkCopied"))
                       : notify(t("hiddenConversations.copyLinkFailed"), {
                           tone: "error",
                         }),
-                );
-              }}
-            >
-              {t("hiddenConversations.copyLink")}
-            </RowMenuItem>
+                  );
+                }}
+              >
+                {t("hiddenConversations.copyLink")}
+              </RowMenuItem>
+            )}
             {items?.(close)}
             {adminItems?.(close)}
           </>

@@ -149,7 +149,7 @@ export function UsageBreakdown({
           : ""}
       </output>
       {findable ? (
-        <FilterBar className="px-4">
+        <FilterBar>
           <SearchInput
             aria-label={messages.find}
             type="search"
@@ -165,9 +165,9 @@ export function UsageBreakdown({
         </FilterBar>
       ) : null}
       {error ? (
-        <div className="px-4">{error}</div>
+        error
       ) : find !== undefined && shown?.rows.length === 0 ? (
-        <Text as="p" variant="meta" className="m-0 px-4">
+        <Text as="p" variant="meta" className="m-0">
           {messages.noMatch}
         </Text>
       ) : (
@@ -183,7 +183,7 @@ export function UsageBreakdown({
         />
       )}
       {by === "model" && !error ? (
-        <Text as="p" variant="meta" className="m-0 px-4">
+        <Text as="p" variant="meta" className="m-0">
           {messages.sessionsOnly}
         </Text>
       ) : null}

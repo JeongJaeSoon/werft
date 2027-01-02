@@ -19,23 +19,24 @@ import { FormError } from "../components/auth-page.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 
-// Refusals whose server message is the product copy written for the person
-// linking (contracts LINK_MESSAGES); the page shows those words unchanged.
-const LINK_COPY_CODES = new Set([
-  "BAD_REQUEST",
-  "SLACK_NOT_INSTALLED",
-  "LINK_TEAM_MISMATCH",
-  "LINK_TAKEN",
-  "LINK_EXISTS",
-  "GITHUB_LINK_NOT_CONFIGURED",
-]);
-
 export function linkRefusal(
   t: Translate,
   error: ApiError,
+  provider: "slack" | "github",
   role: string | undefined,
 ): string {
-  if (LINK_COPY_CODES.has(error.code)) return error.message;
+  // The one thing these calls send is the state, which is good for a while.
+  if (error.code === "BAD_REQUEST") return t("linked.expired");
+  if (error.code === "LINK_TEAM_MISMATCH") {
+    const team = (error.details as { workspace_name?: unknown } | null)
+      ?.workspace_name;
+    if (typeof team === "string") return t("linked.teamMismatch", { team });
+  }
+  // The shared words for these two name Slack.
+  if (provider === "github" && error.code === "LINK_TAKEN")
+    return t("linked.github.taken");
+  if (provider === "github" && error.code === "LINK_EXISTS")
+    return t("linked.github.exists");
   // Slack briefly out of reach is worth another try; linking not set up on
   // this installation never is.
   if (error.code === "BACKEND_UNAVAILABLE" && !error.retryable)
@@ -128,7 +129,7 @@ function LinkCallback({
             : "linked.cancelled",
         )
       : finish.error
-        ? linkRefusal(t, finish.error, role)
+        ? linkRefusal(t, finish.error, provider, role)
         : null;
   return (
     <Page

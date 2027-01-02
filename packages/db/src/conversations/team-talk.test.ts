@@ -11,26 +11,31 @@ import { type Caller, callerFor, InvalidCursorError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresManagingTeamStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentAdmins,
   agentAdminTeams,
   conversations,
+  memberships,
   memberTeamMembers,
+  users,
 } from "../schema.ts";
 import { asks, PERMISSION } from "../testing/asking-session.ts";
 import { moveToChannel } from "../testing/channel-session.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { hiddenBy } from "../testing/hiding.ts";
 import { leavesWork } from "../testing/left-work.ts";
-import { idOf, person } from "../testing/people.ts";
+import { acting, idOf, person } from "../testing/people.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import {
   threadIds as idsOf,
   talkLines as lines,
   teamTalkScene,
 } from "../testing/team-talk.ts";
 import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
-import { turnClosedToAsker } from "./turn-asker.ts";
+import { teamTalkTurn, turnClosedToAsker } from "./turn-asker.ts";
 
 let client: PGlite;
 let db: Database;
@@ -42,7 +47,12 @@ beforeAll(async () => {
 
 afterAll(() => client.close());
 
-const NOTHING = { waiting: 0, working: 0, resting: 0 };
+const NOTHING = { waiting: 0, working: 0, resting: 0, ended: 0 };
+
+const close = (sessionId: string) =>
+  client.query("UPDATE sessions SET admission_state = 'closed' WHERE id = $1", [
+    sessionId,
+  ]);
 
 const scene = () => teamTalkScene(db);
 
@@ -82,6 +92,7 @@ describe("an agent's talk with its team", () => {
       expect(idsOf(threads)).toEqual([asked.sessionId]);
       expect(threads.items[0]).toMatchObject({
         group: "resting",
+        asked_by: { id: idOf(mina) },
         place: { kind: "talk", topic_id: asked.topicId },
       });
       expect(threads.counts).toEqual({ ...NOTHING, resting: 1 });
@@ -246,6 +257,72 @@ describe("an agent's talk with its team", () => {
     expect(await refusedAs(s.readAs(others.lead))).toBe("NOT_FOUND");
   });
 
+  test("is told of before the team changes to those who may read it, and to a guest the same whatever it holds", async () => {
+    const s = await scene();
+    const mina = await s.teammate("manager");
+    const owner = await person(db, s.workspaceId, "owner");
+    const first = await fixtureTeam(db, s.workspaceId);
+    const others = await s.anotherTeam();
+    const member = { agentIds: [], privateChannels: [] };
+    const guest = { ...member, guest: { publicIn: [], dms: true } };
+    const told = async (
+      teamId: string,
+      sees: typeof member | typeof guest | null = member,
+      agentId: string = s.agentId,
+    ) => {
+      const seen = await createPostgresManagingTeamStore(db).preview({
+        actor: acting(owner),
+        agentId,
+        teamId,
+        ...(sees && { sees }),
+      });
+      if (seen.outcome !== "preview") throw new Error(seen.outcome);
+      return seen.preview;
+    };
+    const toGuest = await told(others.teamId, guest);
+    expect("team_talks" in toGuest).toBe(false);
+    expect((await told(others.teamId)).team_talks).toEqual({
+      from: false,
+      to: false,
+    });
+
+    const { receipt } = await (await s.write(mina)).writeOnWeb("ours");
+    expect((await told(others.teamId)).team_talks).toEqual({
+      from: true,
+      to: false,
+    });
+    await s.manage(others.teamId);
+    expect((await told(first)).team_talks).toEqual({ from: false, to: true });
+    const theirs = await s.work.askedFor(
+      await s.write(others.lead),
+      "a new start",
+    );
+    expect((await told(first)).team_talks).toEqual({ from: true, to: true });
+    const beside = await releaseAgent(
+      db,
+      await makeFixtureRelease(db, { workspaceId: s.workspaceId }),
+    );
+    expect(
+      (await told(others.teamId, member, beside.agentId)).team_talks,
+    ).toEqual({ from: false, to: false });
+
+    await s.manage(first);
+    for (const unread of [guest, null]) {
+      expect(await told(others.teamId, unread)).toStrictEqual(toGuest);
+    }
+    await hiddenBy(db, s, owner, receipt.topicId);
+    expect((await told(others.teamId)).team_talks).toEqual({
+      from: false,
+      to: true,
+    });
+    // Its one message went to a thread that is hidden since.
+    await hiddenBy(db, s, owner, theirs.topicId);
+    expect((await told(others.teamId)).team_talks).toEqual({
+      from: false,
+      to: false,
+    });
+  });
+
   test("tells nothing of a thread the reader may no longer see", async () => {
     const s = await scene();
     const mina = await s.teammate();
@@ -268,15 +345,42 @@ describe("an agent's talk with its team", () => {
     expect(idsOf(await s.threadsAs(mina))).toEqual([asked.sessionId]);
     expect(lines(await s.readAs(mina))).toEqual(["sort tickets", "> Sorted."]);
   });
+
+  test("fills each page with what the reader sees, however much lies between that they do not", async () => {
+    const s = await scene();
+    const mina = await s.teammate();
+    const jun = await s.teammate();
+    const talk = await s.write(mina);
+    const said: string[] = [];
+    for (const name of ["a", "b", "c", "d", "e", "f"]) {
+      const asked = await s.work.askedFor(talk, name);
+      await s.work.ended(asked.sessionId, 1, `${name} is done.`);
+      said.push(name);
+      if (name === "a" || name === "f") said.push(`> ${name} is done.`);
+      else await s.keepToSelf(mina, asked.sessionId);
+    }
+    const pages: (string | null)[][] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await s.readAs(jun, { limit: 3, ...(cursor && { cursor }) });
+      pages.unshift(lines(page));
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined);
+    expect(pages.flat()).toEqual(said);
+    expect(pages.map((page) => page.length)).toEqual([2, 3, 3]);
+  });
 });
 
 describe("the threads of an agent's talk with its team", () => {
-  test("wait for who may answer first, then are worked on, then rest", async () => {
+  test("wait for who may answer first, then are worked on, then rest, then are over", async () => {
     const s = await scene();
     const mina = await s.teammate();
     const talk = await s.write(mina);
     const rests = await s.work.askedFor(talk, "one");
     await s.work.ended(rests.sessionId, 1, "Done.");
+    const over = await s.work.askedFor(talk, "over");
+    await s.work.ended(over.sessionId, 1, "Done.");
+    await close(over.sessionId);
     const waits = await s.work.askedFor(talk, "two");
     await asks(db, waits.sessionId, PERMISSION);
     const queued = await s.work.askedFor(talk, "three");
@@ -287,12 +391,19 @@ describe("the threads of an agent's talk with its team", () => {
       [waits.sessionId, "waiting"],
       [queued.sessionId, "working"],
       [rests.sessionId, "resting"],
+      [over.sessionId, "ended"],
     ]);
-    expect(threads.counts).toEqual({ waiting: 1, working: 1, resting: 1 });
+    expect(threads.counts).toEqual({
+      waiting: 1,
+      working: 1,
+      resting: 1,
+      ended: 1,
+    });
     for (const [group, id] of [
       ["waiting", waits.sessionId],
       ["working", queued.sessionId],
       ["resting", rests.sessionId],
+      ["ended", over.sessionId],
     ] as const) {
       const alone = await s.threadsAs(mina, { group });
       expect(idsOf(alone)).toEqual([id]);
@@ -339,6 +450,7 @@ describe("the threads of an agent's talk with its team", () => {
     for (const name of ["a", "b", "c", "d", "e"]) {
       const asked = await s.work.askedFor(talk, name);
       if (name !== "e") await s.work.ended(asked.sessionId, 1, "Done.");
+      if (name === "a" || name === "b") await close(asked.sessionId);
       if (name === "b" || name === "d") {
         await s.keepToSelf(mina, asked.sessionId);
       } else {
@@ -350,13 +462,22 @@ describe("the threads of an agent's talk with its team", () => {
     let pages = 0;
     do {
       const page = await s.threadsAs(jun, { limit: 1, cursor });
-      expect(page.counts).toEqual({ waiting: 0, working: 1, resting: 2 });
+      expect(page.counts).toEqual({
+        waiting: 0,
+        working: 1,
+        resting: 1,
+        ended: 1,
+      });
       read.push(...idsOf(page));
       cursor = page.next_cursor ?? undefined;
       pages += 1;
     } while (cursor !== undefined);
     expect(read).toEqual(shown);
     expect(pages).toBe(3);
+    // Full, though one left out lies between the two.
+    expect(idsOf(await s.threadsAs(jun, { limit: 2 }))).toEqual(
+      shown.slice(0, 2),
+    );
     expect(
       await s.threadsAs(jun, { cursor: "not one" }).catch((error) => error),
     ).toBeInstanceOf(InvalidCursorError);
@@ -366,25 +487,47 @@ describe("the threads of an agent's talk with its team", () => {
 describe("what was asked in a talk that closed to its writer since", () => {
   const closings: [
     string,
+    /** What they are told when they write again. */
+    string,
     (s: Awaited<ReturnType<typeof scene>>, who: Caller) => Promise<unknown>,
   ][] = [
     [
       "as another team has the agent",
+      "talk_closed",
       async (s) => s.manage((await s.anotherTeam()).teamId),
     ],
     [
       "as they left the team",
+      "talk_closed",
       (_, who) =>
         db
           .update(memberTeamMembers)
           .set({ removedAt: new Date() })
           .where(eq(memberTeamMembers.userId, idOf(who))),
     ],
+    [
+      "as their account was turned off",
+      "not_member",
+      (_, who) =>
+        db
+          .update(users)
+          .set({ disabledAt: new Date() })
+          .where(eq(users.id, idOf(who))),
+    ],
+    [
+      "as they lost the workspace",
+      "not_member",
+      (_, who) =>
+        db
+          .update(memberships)
+          .set({ disabledAt: new Date() })
+          .where(eq(memberships.userId, idOf(who))),
+    ],
   ];
 
   test.each(closings)(
     "%s, gets no turn, runs none that waits, and starts no work",
-    async (_, close) => {
+    async (_, told, close) => {
       const s = await scene();
       await s.teammate("manager");
       const mina = await s.teammate();
@@ -396,15 +539,35 @@ describe("what was asked in a talk that closed to its writer since", () => {
 
       await close(s, mina);
       expect(await turnClosedToAsker(db, waiting.turnId)).toBe(true);
-      expect(await talk.writeOnWeb("hello?").catch(String)).toContain(
-        "talk_closed",
-      );
+      expect(await talk.writeOnWeb("hello?").catch(String)).toContain(told);
       expect(
         await s.work.effects(talk).spawn(asking.turnId).catch(String),
-      ).toContain("talk_closed");
+      ).toContain(told === "talk_closed" ? told : "refused");
       expect(await s.work.threadsOf(talk)).toEqual([]);
     },
   );
+});
+
+describe("whose message a turn in the talk answers", () => {
+  test("is its writer by the name they go by now, and nobody's for a turn of a one-to-one talk", async () => {
+    const s = await scene();
+    const mina = await s.teammate();
+    const { turnId } = await (await s.write(mina)).writeOnWeb("hello");
+    const named = (displayName: string) =>
+      db
+        .update(users)
+        .set({ displayName })
+        .where(eq(users.id, idOf(mina)));
+    await named("Mina");
+    expect(await teamTalkTurn(db, turnId)).toEqual({ writer: "Mina" });
+    await named("Mina Kim");
+    expect(await teamTalkTurn(db, turnId)).toEqual({ writer: "Mina Kim" });
+
+    const dm = await s.person({ linked: false });
+    const alone = await dm.writeOnWeb("hello");
+    expect(await teamTalkTurn(db, alone.turnId)).toBeNull();
+    expect(await teamTalkTurn(db, randomUUID())).toBeNull();
+  });
 });
 
 describe("a message to an agent in its talk with its team", () => {

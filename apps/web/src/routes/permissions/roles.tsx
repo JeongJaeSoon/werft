@@ -199,12 +199,11 @@ export function Roles({
                     cells: [rulesText(t, row.permissions), holderNames(row.id)],
                   };
                 })}
-                picked={shown}
                 onPick={onPick}
               />
             )}
           </SettingsSection>
-          <BaseRoleList picked={shown} onPick={onPick} onWhole={onWhole} />
+          <BaseRoleList onPick={onPick} onWhole={onWhole} />
         </>
       }
       picked={shown}

@@ -88,6 +88,7 @@ import {
   announceInputWaitEnded,
   inputWaitBefore,
   recordEvent,
+  recordInputWaitStage,
   recordStatus,
   takeInputAgain,
 } from "./session-events.ts";
@@ -789,7 +790,7 @@ export function createPostgresWorkerPendingStore(
       return db.transaction(async (tx) => {
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") return fenced;
-        await tx
+        const withdrawn = await tx
           .update(pendingRequests)
           .set({ settledReason: ALLOW_WITHDRAWN })
           .where(
@@ -799,7 +800,6 @@ export function createPostgresWorkerPendingStore(
               isNull(pendingRequests.settledAt),
               isNull(pendingRequests.settledReason),
               sql`${pendingRequests.answer} ->> 'decision' = 'allow'`,
-              sql`${pendingRequests.payload} ->> 'classifier' IS NOT NULL`,
               notExists(
                 tx
                   .select({ one: sql`1` })
@@ -812,7 +812,12 @@ export function createPostgresWorkerPendingStore(
                   ),
               ),
             ),
-          );
+          )
+          .returning({ requestId: pendingRequests.requestId });
+        await notices.redrawParkedCards(tx, {
+          sessionId: fence.sessionId,
+          requestIds: withdrawn.map((row) => row.requestId),
+        });
         return { outcome: "ok" as const };
       });
     },
@@ -941,6 +946,21 @@ export function createPostgresWorkerPendingStore(
                   eq(receipts.status, "accepted"),
                 ),
               );
+          }
+          // What an MCP server asked: its call was told no and the turn goes
+          // on. Any other expiry ends the turn, which says so (endExpiredWait).
+          if (
+            settlement.outcome === "expired" &&
+            row.answeredAt === null &&
+            mcpConfirmOf(row.payload) !== undefined
+          ) {
+            await recordInputWaitStage(tx, {
+              sessionId: fence.sessionId,
+              stage: "expired",
+              requestIds: [row.requestId],
+              turnRowId: row.turnId,
+              now: at,
+            });
           }
         }
         // Their cards say an answer that nothing acted on.

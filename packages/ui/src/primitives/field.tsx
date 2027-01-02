@@ -121,7 +121,7 @@ export function FieldLegend({
       data-slot="field-legend"
       data-variant={variant}
       className={cn(
-        "mb-3 font-medium",
+        "mb-3 font-medium data-[invalid=true]:text-destructive",
         "data-[variant=legend]:text-body",
         "data-[variant=label]:text-control",
         className,
@@ -260,9 +260,7 @@ export function FieldDescription({
       data-slot="field-description"
       id={usePartId("description", id)}
       className={cn(
-        "font-normal text-caption text-muted-foreground leading-normal group-has-[[data-orientation=horizontal]]/field:text-balance",
-        // Beside a choice it reads as a setting row's description does.
-        "group-data-[orientation=horizontal]/field:text-description group-data-[orientation=horizontal]/field:leading-5",
+        "font-normal text-description text-muted-foreground group-has-[[data-orientation=horizontal]]/field:text-balance",
         // Counted without the error, which must not move it by coming.
         "[&:nth-last-child(2_of_:not([hidden],[data-slot=field-error]))]:-mt-1 [&:nth-last-child(1_of_:not([hidden],[data-slot=field-error]))]:mt-0 [[data-variant=legend]+&]:-mt-1",
         "[&>a:hover]:text-link [&>a]:underline [&>a]:underline-offset-4",
@@ -310,6 +308,12 @@ export function FieldError({
 
 /** Finds the control a part belongs to. */
 const describedBy = (partId: string) => `[aria-describedby~="${partId}"]`;
+
+/** What the note stands over: a box to check is too small, so its whole row. */
+const placeOf = (control: HTMLElement | null) =>
+  (control?.matches("[role=checkbox]") &&
+    control.closest<HTMLElement>("[data-slot=field]")) ||
+  control;
 
 /** The sending whose first error is said already. */
 let saidOf = -1;
@@ -384,8 +388,10 @@ function FieldErrorMessage({
           <RefusalNote
             key={note}
             over={() =>
-              document.querySelector<HTMLElement>(describedBy(partId)) ??
-              control.current
+              placeOf(
+                document.querySelector<HTMLElement>(describedBy(partId)) ??
+                  control.current,
+              )
             }
           >
             {props.children}

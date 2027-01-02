@@ -10,6 +10,7 @@ import {
   PhoneMenu,
   PhoneMenuRow,
   PhoneMenuTile,
+  RowGroup,
 } from "@werft-ai/ui";
 import { useEffect, useRef } from "react";
 import { agentQuery } from "../api/queries.ts";
@@ -175,16 +176,11 @@ export function AgentPhoneMenu({ agent }: { readonly agent: Agent }) {
   return (
     <nav
       aria-label={t("agent.menu.label", { agent: agent.name })}
-      className="flex flex-col gap-5 md:hidden"
+      className="flex flex-col md:hidden"
     >
-      {menu.map((group) => (
-        <div key={group.id}>
-          {group.label ? (
-            <h2 className="m-0 mb-2 font-medium text-caption text-muted-foreground leading-4">
-              {t(group.label)}
-            </h2>
-          ) : null}
-          <PhoneMenu>
+      {menu.map((group) => {
+        const rows = (
+          <PhoneMenu key={group.id}>
             {group.items
               .filter((item) => item.tab !== "overview")
               .map((item) => (
@@ -203,8 +199,15 @@ export function AgentPhoneMenu({ agent }: { readonly agent: Agent }) {
                 </li>
               ))}
           </PhoneMenu>
-        </div>
-      ))}
+        );
+        return group.label ? (
+          <RowGroup key={group.id} label={t(group.label)}>
+            {rows}
+          </RowGroup>
+        ) : (
+          <div key={group.id}>{rows}</div>
+        );
+      })}
     </nav>
   );
 }

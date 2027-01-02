@@ -66,6 +66,7 @@ import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { ownAccountKo } from "./own-account.ts";
 import { packageSecurityKo } from "./package-security.ts";
+import { partsKo } from "./parts.ts";
 import { permissionsKo } from "./permissions.ts";
 import { personalMcpKo } from "./personal-mcp.ts";
 import { preferencesKo } from "./preferences.ts";
@@ -89,6 +90,7 @@ import { skillRepositorySkillsKo } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
 import { slackApprovalsKo } from "./slack-approvals.ts";
+import { stepsScreensKo } from "./steps-screens.ts";
 import { teamsKo } from "./teams.ts";
 import { toolPermissionsKo } from "./tool-permissions.ts";
 import { usageKo } from "./usage.ts";
@@ -508,6 +510,7 @@ export const ko = {
   ...shellKo,
   ...authKo,
   ...homeKo,
+  ...stepsScreensKo,
   ...inboxKo,
   ...managingTeamChangeKo,
   ...membersKo,
@@ -556,6 +559,7 @@ export const ko = {
   ...auditViewKo,
   ...packageSecurityKo,
   ...outputsKo,
+  ...partsKo,
   ...ownAccountKo,
   ...sessionTaskKo,
   ...agentEmergencyStopKo,

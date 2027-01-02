@@ -23,7 +23,6 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
-  FormActions,
   formatTableDateTime,
   IntegrationHeader,
   Link,
@@ -35,9 +34,12 @@ import {
   SettingsSection,
   Skeleton,
   StatusText,
+  StepActions,
   Steps,
+  type StepsItem,
   Text,
 } from "@werft-ai/ui";
+import { ExternalLink } from "lucide-react";
 import {
   type FormEvent,
   type ReactNode,
@@ -88,12 +90,14 @@ import {
   SlackSystemDisconnect,
   SlackSystemNotices,
   SlackSystemSection,
+  slackSystemStep,
+  useInstallStart,
   useSlackSystemApp,
 } from "./workspace-slack-system.tsx";
 
 const SLACK_APPS_URL = "https://api.slack.com/apps";
-const SLACK_APPS_LABEL = "api.slack.com/apps";
 
+const STEPS = "slack-steps";
 const FOLD = "slack-advanced";
 const PLACES = SETTING_PLACES.slack;
 
@@ -118,9 +122,9 @@ function useConfigToken() {
 }
 
 /**
- * The workspace's Slack. Until a token works and no app exists, nothing else can
- * take effect, so only the way to start is shown. What connecting takes (the
- * token and the addresses) is in the way until it works, and folded after.
+ * The workspace's Slack. Until an app exists the steps to the first one lead the
+ * page, and until a token works too nothing else can take effect. What
+ * connecting takes (the token and the addresses) is folded once it works.
  */
 function WorkspaceSlackScreen() {
   const { t } = useI18n();
@@ -152,16 +156,27 @@ function WorkspaceSlackScreen() {
   const deciding = unready && apps.status === "pending";
   const tokenOnly =
     unready && apps.status === "success" && apps.data.items.length === 0;
-  const start = tokenOnly && token.data?.state === "unset";
   const ready = !tokenOnly && !deciding;
   const connected = token.data?.state === "active";
-  const appToken = useAppToken({ start, deciding, onOutcome: setOutcome });
+  // No app yet, so the way to the first one comes before the rest. With a
+  // token that works, that is the one app this page installs.
+  const first =
+    canManage &&
+    token.status === "success" &&
+    apps.status === "success" &&
+    apps.data.items.length === 0 &&
+    (system.data ? system.data.state === "not_installed" : !system.isError);
+  const appToken = useAppToken({ deciding, onOutcome: setOutcome });
+  const installStart = useInstallStart(setOutcome);
+  // What connecting takes is in the way only while nothing above it leads there.
+  const folded = connected || first;
   // Its place follows from the token's state, so it waits for it.
   const setup =
     canManage && !token.isPending ? (
       <>
-        {appToken.section}
-        {token.data && !start ? (
+        {/* Until it works, the steps are where it is registered. */}
+        {first && !connected ? null : appToken.section}
+        {token.data && !(first && token.data.state === "unset") ? (
           <SlackAddresses urls={token.data.urls} onOutcome={setOutcome} />
         ) : null}
         {canSetEvents ? (
@@ -189,7 +204,7 @@ function WorkspaceSlackScreen() {
             summary={
               !canManage
                 ? permissionReason(t, "workspace.manage", role)
-                : start
+                : first && !connected
                   ? t("workspace.slackNone")
                   : apps.isSuccess
                     ? t("workspace.slackCount", {
@@ -204,6 +219,22 @@ function WorkspaceSlackScreen() {
           <OutcomeLine outcome={outcome} />
           <SlackOverduePurges />
         </>
+      }
+      steps={
+        first ? (
+          <div id={STEPS} tabIndex={-1} className="outline-none">
+            <Steps
+              completedLabel={t("common.done")}
+              nowLabel={t("steps.now")}
+              items={[
+                ...appToken.steps,
+                ...(system.data
+                  ? [slackSystemStep(t, installStart, connected)]
+                  : []),
+              ]}
+            />
+          </div>
+        ) : null
       }
       target={
         ready && {
@@ -239,7 +270,8 @@ function WorkspaceSlackScreen() {
         }
       }
       app={
-        canManage && {
+        canManage &&
+        !first && {
           id: "slack-app",
           body: (
             <ConnectionParts>
@@ -256,18 +288,17 @@ function WorkspaceSlackScreen() {
         }
       }
       advanced={
-        ready && {
+        (ready ||
+          (first && (canSetEvents || token.data.state !== "unset"))) && {
           id: FOLD,
           parts: [
-            t("workspace.channelReading"),
-            ...(connected
-              ? [
-                  t("workspace.tokenSection"),
-                  t("workspace.addressesTitle"),
-                  ...(canSetEvents ? [t("workspace.eventsTitle")] : []),
-                ]
+            ...(ready ? [t("workspace.channelReading")] : []),
+            ...(connected ? [t("workspace.tokenSection")] : []),
+            ...(folded && token.data?.state !== "unset"
+              ? [t("workspace.addressesTitle")]
               : []),
-            ...(canSetEvents ? [t("limits.group.checks")] : []),
+            ...(folded && canSetEvents ? [t("workspace.eventsTitle")] : []),
+            ...(ready && canSetEvents ? [t("limits.group.checks")] : []),
           ],
           ids: [
             "slack-token",
@@ -278,19 +309,21 @@ function WorkspaceSlackScreen() {
           ],
           body: (
             <>
-              <SettingsSection
-                {...sectionTarget("slack-reading-posts")}
-                titleAs="h3"
-                title={t("workspace.channelReading")}
-                rows={
-                  <ChannelReadingRow
-                    name="channel_history_posts"
-                    onOutcome={setOutcome}
-                  />
-                }
-              />
-              {connected ? setup : null}
-              {canSetEvents ? (
+              {ready ? (
+                <SettingsSection
+                  {...sectionTarget("slack-reading-posts")}
+                  titleAs="h3"
+                  title={t("workspace.channelReading")}
+                  rows={
+                    <ChannelReadingRow
+                      name="channel_history_posts"
+                      onOutcome={setOutcome}
+                    />
+                  }
+                />
+              ) : null}
+              {folded ? setup : null}
+              {ready && canSetEvents ? (
                 <SettingsSection
                   {...sectionTarget("slack-checks")}
                   titleAs="h3"
@@ -349,13 +382,10 @@ const focusFirst = (...refs: RefObject<HTMLElement | null>[]) =>
  * the same PUT as setting it the first time.
  */
 function useAppToken({
-  start,
   deciding,
   onOutcome,
 }: {
-  /** No token and no app yet: only the way to start. */
-  readonly start: boolean;
-  /** Whether `start` applies is not known yet. */
+  /** Whether the steps to the first app apply is not known yet. */
   readonly deciding: boolean;
   readonly onOutcome: OnOutcome;
 }) {
@@ -394,8 +424,10 @@ function useAppToken({
       // Only when the focus went with what was swapped out (or sits in the
       // closing delete dialog), not when the user moved elsewhere.
       if (focusLeftBehind(after === "delete")) {
+        const toSteps = document.getElementById(STEPS);
+        if (toSteps) toSteps.focus();
         // A token that works is folded away, so the fold opens on it.
-        if (after === "save") document.getElementById(FOLD)?.focus();
+        else if (after === "save") document.getElementById(FOLD)?.focus();
         else focusFirst(actionRef, tokenHeadingRef);
       }
     }
@@ -499,44 +531,57 @@ function useAppToken({
     setFormError(null);
     setEditing(false);
   };
+  const submit = (value: string) => {
+    if (!save.isPending) {
+      // Detach the observer so gcTime 0 drops the attempt and its value.
+      save.mutate(value, { onSettled: () => save.reset() });
+    }
+  };
   const form = editing ? (
-    <TokenForm
-      pending={save.isPending}
-      error={formError}
-      onCancel={close}
-      onSubmit={(value) => {
-        if (!save.isPending) {
-          // Detach the observer so gcTime 0 drops the attempt and its value.
-          save.mutate(value, { onSettled: () => save.reset() });
-        }
-      }}
+    <Steps
+      items={tokenSteps(t, {
+        body: (
+          <TokenForm
+            pending={save.isPending}
+            error={formError}
+            onCancel={close}
+            onSubmit={submit}
+          />
+        ),
+      })}
     />
   ) : null;
 
-  const section = start ? (
-    // No list yet: the call to action lives in the section's empty box.
-    <SettingsSection
-      {...sectionTarget("slack-token")}
-      titleAs="h3"
-      titleRef={tokenHeadingRef}
-      title={t("workspace.tokenSection")}
-      box
-    >
-      <div className="flex flex-col items-start gap-3">
-        <Text weight="medium">{t("workspace.slackEmpty")}</Text>
-        <Text variant="sub">{t("workspace.slackEmptyHint")}</Text>
-        {form ?? (
-          <Button
-            ref={actionRef}
-            type="button"
-            onClick={() => setEditing(true)}
-          >
-            {t("workspace.tokenAdd")}
-          </Button>
-        )}
-      </div>
-    </SettingsSection>
-  ) : (
+  // Registered, its row is under Advanced, where it is replaced.
+  const steps = tokenSteps(
+    t,
+    summary?.state === "active"
+      ? {
+          state: "done",
+          description: `${t("workspace.tokenActive")}${summary.last4 ? ` · ••••${summary.last4}` : ""}`,
+        }
+      : {
+          description: (
+            <>
+              {summary?.state === "needs_reentry" ? (
+                <span className="block text-(color:--werft-tone-danger-fg)">
+                  {t("workspace.tokenNeedsReentryHint")}
+                </span>
+              ) : null}
+              {t("slack.steps.pasteBody")}
+            </>
+          ),
+          body: (
+            <TokenForm
+              pending={save.isPending}
+              error={formError}
+              onSubmit={submit}
+            />
+          ),
+        },
+  );
+
+  const section = (
     <SettingsSection
       {...sectionTarget("slack-token")}
       titleAs="h3"
@@ -600,7 +645,7 @@ function useAppToken({
       />
     </>
   );
-  return { section, removal, refresh };
+  return { section, steps, removal, refresh };
 }
 
 function SlackAddresses({
@@ -759,7 +804,6 @@ function TokenRow({
   );
 }
 
-/** Where to find the value in Slack, then the field that takes it. */
 function TokenForm({
   pending,
   error,
@@ -768,7 +812,8 @@ function TokenForm({
 }: {
   readonly pending: boolean;
   readonly error: string | null;
-  readonly onCancel: () => void;
+  /** None where the field is a step of the page itself. */
+  readonly onCancel?: () => void;
   readonly onSubmit: (value: string) => void;
 }) {
   const { t } = useI18n();
@@ -776,9 +821,10 @@ function TokenForm({
   const refusedId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   // Mounted by the button that opened it; the field is where the user goes.
+  const opened = onCancel !== undefined;
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (opened) inputRef.current?.focus();
+  }, [opened]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -797,33 +843,8 @@ function TokenForm({
     if (input instanceof HTMLInputElement) input.value = "";
     onSubmit(value);
   };
-  // Only the address is the link; `{url}` marks where it sits in each language.
-  const [openBefore, openAfter] = t("workspace.tokenStepOpen").split("{url}");
-
   return (
-    <form className="flex w-full flex-col gap-4" noValidate onSubmit={submit}>
-      <Steps
-        items={[
-          {
-            id: "open",
-            title: (
-              <>
-                {openBefore}
-                <Link
-                  href={SLACK_APPS_URL}
-                  target="_blank"
-                  newTabLabel={t("slack.newTab")}
-                >
-                  {SLACK_APPS_LABEL}
-                </Link>
-                {openAfter}
-              </>
-            ),
-          },
-          { id: "generate", title: t("workspace.tokenStepGenerate") },
-          { id: "paste", title: t("workspace.tokenStepPaste") },
-        ]}
-      />
+    <form className="flex w-full flex-col gap-3" noValidate onSubmit={submit}>
       <Field>
         <FieldLabel>{t("workspace.tokenNew")}</FieldLabel>
         <SettingInput
@@ -835,13 +856,12 @@ function TokenForm({
           aria-describedby={error !== null ? refusedId : undefined}
           onChange={(event) => setMissing(event.target.value.trim() === "")}
         />
-        <FieldDescription>{t("workspace.tokenNewHint")}</FieldDescription>
+        <FieldDescription className="whitespace-pre-line">
+          {t("workspace.tokenNewHint")}
+        </FieldDescription>
       </Field>
       <RefusalNote id={refusedId}>{error}</RefusalNote>
-      <FormActions>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          {t("common.cancel")}
-        </Button>
+      <StepActions>
         <DisabledReason
           mode="control"
           reason={missing && !pending ? t("workspace.tokenMissing") : undefined}
@@ -850,9 +870,53 @@ function TokenForm({
             {t("workspace.tokenSubmit")}
           </Button>
         </DisabledReason>
-      </FormActions>
+        {onCancel ? (
+          <Button type="button" variant="outline" onClick={onCancel}>
+            {t("common.cancel")}
+          </Button>
+        ) : null}
+      </StepActions>
     </form>
   );
+}
+
+/** Slack's page for the token, then the field that takes it. */
+function tokenSteps(
+  t: ReturnType<typeof useI18n>["t"],
+  paste: Partial<StepsItem>,
+): StepsItem[] {
+  return [
+    {
+      id: "make",
+      title: t("slack.steps.make"),
+      state: paste.state === "done" ? "done" : "open",
+      description:
+        paste.state === "done" ? undefined : t("slack.steps.makeBody"),
+      body:
+        paste.state === "done" ? undefined : (
+          <StepActions>
+            <Button asChild variant="outline">
+              <Link
+                href={SLACK_APPS_URL}
+                target="_blank"
+                newTabLabel=""
+                aria-label={`${t("slack.steps.open")} ${t("slack.newTab")}`}
+                className="text-foreground hover:no-underline"
+              >
+                {t("steps.open")}
+                <ExternalLink aria-hidden="true" className="size-3.5" />
+              </Link>
+            </Button>
+          </StepActions>
+        ),
+    },
+    {
+      id: "paste",
+      title: t("slack.steps.paste"),
+      description: t("slack.steps.pasteBody"),
+      ...paste,
+    },
+  ];
 }
 
 function TokenState({

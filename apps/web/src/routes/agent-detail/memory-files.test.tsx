@@ -147,9 +147,9 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     const { user, own, unfold } = await place();
     const line = own.getByRole("button", { name: new RegExp(`^${PLACE}`) });
     expect(line.getAttribute("aria-expanded")).toBe("false");
-    expect(line.textContent).toContain("정하기 전에는 답에 쓰지 않음");
+    expect(line.textContent).toContain("답에 쓰지 않음");
     expect(line.textContent).toContain("2");
-    expect(own.queryByRole("button", { name: "공지에 쓰는 말투" })).toBeNull();
+    expect(own.queryByRole("button", { name: /^공지에 쓰는 말투/ })).toBeNull();
     await unfold();
     expect(
       own.getByText(/어느 폴더에 둘지 자동으로 정하지 못한 파일입니다\./),
@@ -159,7 +159,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     expect(
       api.calls.filter((call) => call.path.startsWith(`${BASE}/`)),
     ).toEqual([]);
-    await user.click(own.getByRole("button", { name: "공지에 쓰는 말투" }));
+    await user.click(own.getByRole("button", { name: /^공지에 쓰는 말투/ }));
     const article = await own.findByRole("article", {
       name: "공지에 쓰는 말투",
     });
@@ -354,7 +354,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     );
     const { user, own, unfold } = await place();
     await unfold();
-    await user.click(own.getByRole("button", { name: "공지에 쓰는 말투" }));
+    await user.click(own.getByRole("button", { name: /^공지에 쓰는 말투/ }));
     await user.click(await own.findByRole("button", { name: "폴더 옮기기" }));
     const dialog = within(await screen.findByRole("dialog"));
     const everyone = await dialog.findByRole("radio", { name: "모두" });
@@ -386,7 +386,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     );
     const { user, own, unfold } = await place();
     await unfold();
-    await user.click(own.getByRole("button", { name: "공지에 쓰는 말투" }));
+    await user.click(own.getByRole("button", { name: /^공지에 쓰는 말투/ }));
     await user.click(await own.findByRole("button", { name: "폴더 옮기기" }));
     const dialog = within(await screen.findByRole("dialog"));
     await user.click(
@@ -407,7 +407,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     );
     const { user, own, unfold } = await place();
     await unfold();
-    await user.click(own.getByRole("button", { name: "공지에 쓰는 말투" }));
+    await user.click(own.getByRole("button", { name: /^공지에 쓰는 말투/ }));
     const ask = async () => {
       await user.click(await own.findByRole("button", { name: "파일 삭제" }));
       const dialog = await screen.findByRole("alertdialog", {
@@ -462,7 +462,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     );
     const { user, own, unfold } = await place();
     await unfold();
-    await user.click(own.getByRole("button", { name: "공지에 쓰는 말투" }));
+    await user.click(own.getByRole("button", { name: /^공지에 쓰는 말투/ }));
     await user.click(await own.findByRole("button", { name: "파일 삭제" }));
     const dialog = await screen.findByRole("alertdialog");
     const go = within(dialog).getByRole("button", { name: "삭제" });

@@ -22,6 +22,7 @@ import {
   RequestAnswer,
   RequestAnswers,
   RequestNotice,
+  STACK,
   Text,
 } from "@werft-ai/ui";
 import { Ban, Check, Hourglass, Lock } from "lucide-react";
@@ -127,7 +128,7 @@ export function useSessionOwnAccount(
     return new Map(
       [...turns].map((turnId) => [
         turnId,
-        <div key={turnId} className="flex min-w-0 flex-col gap-3">
+        <div key={turnId} className={STACK.titled}>
           {posts
             .filter(({ turn_id }) => turn_id === turnId)
             .map((post) => (
@@ -621,10 +622,7 @@ function Posted({
   const { name } = requester;
   const server = servers.join(", ");
   return (
-    <section
-      data-slot="session-own-account-post"
-      className="flex min-w-0 flex-col gap-1"
-    >
+    <section data-slot="session-own-account-post" className={STACK.name}>
       <Words text={text} />
       <Text variant="meta" className="wrap-anywhere">
         {servers.length === 0

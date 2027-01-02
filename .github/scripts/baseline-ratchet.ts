@@ -1,7 +1,7 @@
 /**
  * The baselines in tests/architecture.baseline.ts, the UI allowlists
- * (tests/raw-ui-values-allowlist.ts, tests/web-ui-allowlist.ts) and the API's
- * old routes (apps/control-host/src/api/old-routes.ts) only shrink.
+ * (tests/raw-ui-values-allowlist.ts, tests/screen-gaps-allowlist.ts,
+ * tests/web-ui-allowlist.ts) and the API's old routes (apps/control-host/src/api/old-routes.ts) only shrink.
  * The tests compare the code with the file, so a PR that adds a violation
  * together with its entry passes them; this compares every list's size with
  * the PR's base (an allowlist per file) and fails when one grows.
@@ -46,6 +46,7 @@ export const baselines = [
     file: "tests/raw-ui-values-allowlist.ts",
     exports: ["rawUiValuesAllowlist"],
   },
+  { file: "tests/screen-gaps-allowlist.ts", exports: ["screenGapsAllowlist"] },
   { file: "tests/web-ui-allowlist.ts", exports: ["webUiAllowlist"] },
   { file: "tests/fake-servers.baseline.ts", exports: ["fakeServerFiles"] },
   { file: "tests/table-writes.baseline.ts", exports: ["tableWritesBaseline"] },

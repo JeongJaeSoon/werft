@@ -217,6 +217,8 @@
     --werft-leading-caption: 1rem;
     /* 14px text on a 20px line; a conversation reads on 24px. */
     --werft-leading-body: 1.25rem;
+    /* Under 14px words on every width: what explains, and a button's name. */
+    --werft-leading-note: 1.25rem;
     --werft-leading-bubble: 1.5rem;
     --werft-leading-part: 1.5rem;
     --werft-leading-title: 2rem;
@@ -236,8 +238,9 @@
      * Spacing: 4, 8, 12, 16, 24 and 32. 2 is between sidebar and contents
      * rows and inside small parts; 6 and 10 are for space inside a part (a
      * button's icon gap, a field's sides); 20 and 64 are for the named page
-     * gaps below. Each name is Tailwind's step for the same value (`gap-1.5`
-     * is 0.375rem too); theme.css does not link the two.
+     * gaps below, and 48 only for the top of a page. Each name is Tailwind's
+     * step for the same value (`gap-1.5` is 0.375rem too); theme.css does not
+     * link the two.
      */
     --werft-space-0: 0;
     --werft-space-0-5: 0.125rem;
@@ -256,7 +259,7 @@
     /* Vertical rhythm of a page: above and below the content, under the page
      header, between sections, between blocks inside one, and from a part's
      title to what it names. */
-    --werft-space-page-top: var(--werft-space-6);
+    --werft-space-page-top: 3rem;
     --werft-space-page-bottom: var(--werft-space-16);
     --werft-space-page-head: var(--werft-space-4);
     --werft-space-section: var(--werft-space-8);
@@ -333,7 +336,7 @@
      * Layout: every page's frame grows to --werft-w-page and centres; what a
      * settings page draws in it is --werft-w-settings wide.
      */
-    --werft-w-page: 90rem;
+    --werft-w-page: 85rem;
     --werft-w-settings: 56rem;
     --werft-w-wide: 75rem;
     --werft-w-narrow: 52.5rem;
@@ -350,29 +353,30 @@
     --werft-layout-sidebar-width: 14.75rem;
     /* The sidebar folded to its icons: 8 + 8 + a 16 icon + 8 + 8. */
     --werft-layout-sidebar-rail-width: 3rem;
-    /* A page's own contents list beside its sections. */
-    --werft-layout-toc-width: 12.5rem;
+    /* What narrows a list, beside it: two columns. */
+    --werft-layout-facets-width: 12.5rem;
+    /* A document between the list it is from and what is known of it: six. */
+    --werft-layout-document-width: 41.5rem;
     /*
      * The columns every page shares: 84px each and 32px between, counted from
      * the frame's left edge, so a line stands every 116px. Twelve fit in the
      * widest frame, ten in a 1440px window; what is left over goes to the last
-     * part. A contents list is two columns (200px), a settings page's body
-     * eight (896px). What stands to the right of something starts at 928px
-     * where twelve fit, at 812px where ten do, then at 696px and 580px. The
-     * percentages resolve where a token is used.
+     * part. A settings page's body is eight (896px). What stands to the right
+     * of something starts at 928px where twelve fit, at 812px where ten do,
+     * then at 696px and 580px. The percentages resolve where a token is used.
      */
     --werft-column-gap: 2rem;
     --werft-line-side: calc(
       36.25rem +
-      clamp(0px, (100% - 61.5rem) * 1000, 7.25rem) +
-      clamp(0px, (100% - 70.5rem) * 1000, 7.25rem) +
-      clamp(0px, (100% - 85rem) * 1000, 7.25rem)
+      clamp(0px, (100% - 61rem) * 1000, 7.25rem) +
+      clamp(0px, (100% - 70rem) * 1000, 7.25rem) +
+      clamp(0px, (100% - 84rem) * 1000, 7.25rem)
     );
     /* A list whose picked row is read beside it: two lines to the left of that. */
     --werft-line-read: calc(
       29rem +
-      clamp(0px, (100% - 70.5rem) * 1000, 7.25rem) +
-      clamp(0px, (100% - 85rem) * 1000, 7.25rem)
+      clamp(0px, (100% - 70rem) * 1000, 7.25rem) +
+      clamp(0px, (100% - 84rem) * 1000, 7.25rem)
     );
     /* A chat bubble's and an approval card's widest line, and the search dialog. */
     --werft-layout-message-width: 42.5rem;
@@ -392,7 +396,7 @@
      * row button it stays at the 48px floor, so the one-line rows of a table
      * share one height.
      */
-    --werft-row-padding-x: var(--werft-space-4);
+    --werft-row-padding-x: 0px;
     --werft-row-padding-y: var(--werft-space-4);
     /* On the page a <table>'s words start on the title's edge, and the ground
      of a row under the pointer or picked hangs this far outside it. */

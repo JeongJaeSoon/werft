@@ -1,5 +1,11 @@
-import { MCP_TOOL_PREFIX, WERFT_MCP_SERVER } from "@werft-ai/contracts";
 import {
+  isGoogleDriveMcp,
+  MCP_TOOL_PREFIX,
+  WERFT_MCP_SERVER,
+} from "@werft-ai/contracts";
+import {
+  type AbsentDrive,
+  type AbsentDriveReader,
   type AccountNeedCall,
   type AccountNeedStore,
   type AgentAccountSaid,
@@ -13,6 +19,7 @@ import {
   type AccountNeedOf,
   insertAccountNeed,
   serversWithoutAccount,
+  serverUrlsOn,
 } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions } from "../schema.ts";
@@ -227,6 +234,17 @@ async function ownServersFor(
   turn: NeedTurn,
   servers: Servers = () => serversFor(db, turn),
 ) {
+  return (await allOwnServersFor(db, turn, servers)).filter(
+    ({ prepared }) => prepared,
+  );
+}
+
+/** `ownServersFor`, with those nobody can connect yet. */
+async function allOwnServersFor(
+  db: Database,
+  turn: NeedTurn,
+  servers: Servers,
+) {
   if ((await askedOf(db, turn)) === null && !(await slackUnlinked(db, turn)))
     return [];
   return (await servers()).filter(({ takesOwn }) => takesOwn);
@@ -235,7 +253,7 @@ async function ownServersFor(
 /**
  * The servers nobody connected that the turn may wait for: in a channel's
  * thread none that takes the asker's own, which is asked about there
- * (`ownServersFor`).
+ * (`ownServersFor`). Those nobody can connect yet (`prepared`) are among them.
  */
 async function unconnectedFor(
   db: Database,
@@ -266,7 +284,9 @@ async function unconnectedFor(
  * may read the answer, or who reads it is not known.
  */
 async function namedUnconnected(db: Database, turn: NeedTurn) {
-  const servers = await unconnectedFor(db, turn);
+  const servers = (await unconnectedFor(db, turn)).filter(
+    ({ prepared }) => prepared,
+  );
   return servers.length > 0 && (await readInsideOnly(db, turn.sessionId))
     ? servers
     : [];
@@ -324,11 +344,17 @@ export async function absentConnectionsLine(
   if (without.length === 0) return null;
   const servers = async () => without;
   const unconnected = await unconnectedFor(db, turn, servers);
-  const asked = await ownServersFor(db, turn, servers);
+  const asked = await allOwnServersFor(db, turn, servers);
   const toConnect = new Set([...unconnected, ...asked].map(({ id }) => id));
+  const ready = <Of extends { prepared: boolean }>(of: readonly Of[]) =>
+    of.filter(({ prepared }) => prepared);
   const lines = [
     toConnect.size > 0 && (await readInsideOnly(db, sessionId))
-      ? toConnectLine(unconnected, asked)
+      ? toConnectLine(
+          without.filter(({ id, prepared }) => !prepared && toConnect.has(id)),
+          ready(unconnected),
+          ready(asked),
+        )
       : null,
     notUsedLine(
       without.filter(
@@ -343,15 +369,21 @@ export async function absentConnectionsLine(
  * The names of the servers, whose account each needs, and the tool to say so
  * with: only where all who read the answer are known to be members. Of those
  * used in a channel with the asker's own account (`asked`) it says the same
- * whether or not they have one.
+ * whether or not they have one. Nobody can connect the `unprepared` yet.
  */
 function toConnectLine(
+  unprepared: readonly { name: string }[],
   unconnected: readonly { name: string; own: boolean }[],
   asked: readonly { name: string }[],
 ): string {
   const theirs = unconnected.filter(({ own }) => own);
   const shared = unconnected.filter(({ own }) => !own);
   const lines = [
+    ...(unprepared.length === 0
+      ? []
+      : [
+          `- ${listed(unprepared)}: not ready in this workspace yet. A workspace owner has to finish setting it up first, in the workspace's MCP servers in Werft. Until then nobody can connect an account of it, so ask no one to: when the work needs it, say who has to do what, and do the rest without it.`,
+        ]),
     ...(theirs.length === 0
       ? []
       : [
@@ -379,8 +411,52 @@ function toConnectLine(
   ].join("\n");
 }
 
-export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
+export function createPostgresAccountNeedStore(
+  db: Database,
+): AccountNeedStore & AbsentDriveReader {
   return {
+    async driveOn(sessionId) {
+      const session = await mcpCallerSession(db, sessionId);
+      if (session === null) return false;
+      return (await serverUrlsOn(db, session.releaseId)).some(isGoogleDriveMcp);
+    },
+
+    async absentDrive(call) {
+      const turn = await runningTurn(db, call);
+      if (turn === null) return null;
+      const servers = await serversFor(db, turn);
+      const drive = servers.find(({ url }) => isGoogleDriveMcp(url));
+      if (drive === undefined) return null;
+      const told = (account: AbsentDrive["account"]): AbsentDrive => ({
+        server: drive.name,
+        ofAssistant: drive.ofAssistant,
+        account,
+      });
+      if (!(await readInsideOnly(db, turn.sessionId))) {
+        return told({ state: "none" });
+      }
+      if (!drive.prepared) return told({ state: "not_prepared" });
+      if (drive.signInAgain) {
+        return told({ state: "sign_in_again", owner: "person" });
+      }
+      const asked = await ownServersFor(db, turn, async () => servers);
+      if (asked.includes(drive)) return told({ state: "asked_apart" });
+      if (drive.agentAccount !== null) return told({ state: "none" });
+      const used = await accountsOfWork(db, {
+        sessionId: turn.sessionId,
+        asked: turn.turn,
+      });
+      const [first] = used.get(drive.id) ?? [];
+      return told(
+        first === undefined
+          ? { state: "none" }
+          : {
+              state: "not_connected",
+              owner: first === "own" ? "person" : first,
+            },
+      );
+    },
+
     async inSlack(sessionId) {
       const rows = rowsOf(
         await db.execute(sql`

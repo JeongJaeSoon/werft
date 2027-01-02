@@ -1,7 +1,5 @@
 export const agentMemoryFilesKo = {
   // The line over the columns
-  "agent.memory.files.total": "파일 {count}개",
-  "agent.memory.files.fresh": "지난 7일에 새로 {count}개",
   "agent.memory.files.readOnly": "읽기만 하고 새로 적지 않습니다",
   "agent.memory.files.off":
     "읽지도 적지도 않습니다. 적어 둔 파일은 그대로 있습니다",
@@ -37,7 +35,7 @@ export const agentMemoryFilesKo = {
   "agent.memory.files.find": "이름이나 내용으로 찾기",
   "agent.memory.files.finding": "찾는 중",
   "agent.memory.files.shown": "보이는 것",
-  "agent.memory.files.shownAll": "전체",
+  "agent.memory.files.shownAll": "전체 {count}",
   "agent.memory.files.shownNew": "새 파일 {count}",
   "agent.memory.files.noMatch": "맞는 파일이 없습니다.",
   "agent.memory.files.seeAll": "모두 보기",
@@ -86,7 +84,7 @@ export const agentMemoryFilesKo = {
 
   // Files with no folder yet
   "agent.memory.files.unplaced": "미분류 기억",
-  "agent.memory.files.unplacedSub": "정하기 전에는 답에 쓰지 않음",
+  "agent.memory.files.unplacedSub": "답에 쓰지 않음",
   "agent.memory.files.unplacedWhy":
     "어느 폴더에 둘지 자동으로 정하지 못한 파일입니다.",
   "agent.memory.files.unplacedLine":
@@ -127,7 +125,7 @@ export const agentMemoryFilesKo = {
   "agent.memory.files.view": "보는 방법",
   "agent.memory.files.read": "읽기",
   "agent.memory.files.source": "원문",
-  "agent.memory.files.whoHears": "누가 듣나",
+  "agent.memory.files.whoHears": "공개 범위와 변경 기록",
   "agent.memory.files.notReadHere":
     "{place}에서 답할 때는 이 파일을 읽지 않습니다.",
   "agent.memory.files.edit": "고치기",
@@ -322,8 +320,6 @@ export const agentMemoryFilesEn: Record<
   keyof typeof agentMemoryFilesKo,
   string
 > = {
-  "agent.memory.files.total": "Files: {count}",
-  "agent.memory.files.fresh": "New in the last 7 days: {count}",
   "agent.memory.files.readOnly": "Reads only, writes nothing new",
   "agent.memory.files.off":
     "It neither reads nor writes memory. The files it wrote are kept",
@@ -359,7 +355,7 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.find": "Find by name or text",
   "agent.memory.files.finding": "Searching",
   "agent.memory.files.shown": "What is shown",
-  "agent.memory.files.shownAll": "All",
+  "agent.memory.files.shownAll": "All {count}",
   "agent.memory.files.shownNew": "New {count}",
   "agent.memory.files.noMatch": "No file matches.",
   "agent.memory.files.seeAll": "See all",
@@ -408,7 +404,7 @@ export const agentMemoryFilesEn: Record<
     "Used only while people outside the company are in {channel}",
 
   "agent.memory.files.unplaced": "Unsorted memory",
-  "agent.memory.files.unplacedSub": "Not used in answers until then",
+  "agent.memory.files.unplacedSub": "Not used in answers",
   "agent.memory.files.unplacedWhy":
     "A folder could not be chosen for these files automatically.",
   "agent.memory.files.unplacedLine":
@@ -448,7 +444,7 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.view": "How it is shown",
   "agent.memory.files.read": "Read",
   "agent.memory.files.source": "Source",
-  "agent.memory.files.whoHears": "Who hears it",
+  "agent.memory.files.whoHears": "Who can see it and changes",
   "agent.memory.files.notReadHere":
     "It does not read this file when it answers in {place}.",
   "agent.memory.files.edit": "Edit",
@@ -642,8 +638,6 @@ export const agentMemoryFilesJa: Record<
   keyof typeof agentMemoryFilesKo,
   string
 > = {
-  "agent.memory.files.total": "ファイル {count}件",
-  "agent.memory.files.fresh": "この7日間に新しく{count}件",
   "agent.memory.files.readOnly": "読むだけで、新しく書きません",
   "agent.memory.files.off":
     "読みも書きもしません。書いたファイルはそのまま残ります",
@@ -677,7 +671,7 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.find": "名前や内容で探す",
   "agent.memory.files.finding": "検索中",
   "agent.memory.files.shown": "表示するもの",
-  "agent.memory.files.shownAll": "すべて",
+  "agent.memory.files.shownAll": "すべて {count}",
   "agent.memory.files.shownNew": "新規 {count}",
   "agent.memory.files.noMatch": "一致するファイルがありません。",
   "agent.memory.files.seeAll": "すべて見る",
@@ -725,7 +719,7 @@ export const agentMemoryFilesJa: Record<
     "{channel}に社外の人がいる間だけ使います",
 
   "agent.memory.files.unplaced": "未分類のメモリ",
-  "agent.memory.files.unplacedSub": "決めるまで回答に使いません",
+  "agent.memory.files.unplacedSub": "回答に使いません",
   "agent.memory.files.unplacedWhy":
     "どのフォルダに置くか、自動で決められなかったファイルです。",
   "agent.memory.files.unplacedLine":
@@ -765,7 +759,7 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.view": "表示方法",
   "agent.memory.files.read": "読む",
   "agent.memory.files.source": "原文",
-  "agent.memory.files.whoHears": "誰が聞けるか",
+  "agent.memory.files.whoHears": "公開範囲と変更履歴",
   "agent.memory.files.notReadHere":
     "{place}で答えるときは、このファイルを読みません。",
   "agent.memory.files.edit": "編集",

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { agentListItem } from "../test-support/fake-agents.ts";
-import { apiError, json, memberMe } from "../test-support/fake-api.ts";
+import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { cleanup, fireEvent, renderAt, screen, waitFor, within } =
@@ -93,7 +93,10 @@ function world(over: Routes = {}, places: readonly object[] = []): Routes {
 
 async function openPanel() {
   const user = await setupUser();
-  await user.click(await screen.findByRole("button", { name: "세션과 기억" }));
+  await user.click(await screen.findByRole("button", { name: "대화 메뉴" }));
+  await user.click(
+    await screen.findByRole("menuitem", { name: "세션과 기억" }),
+  );
   const first = await screen.findByRole("tab", { name: /^세션/ });
   expect(first.getAttribute("aria-selected")).toBe("true");
   return user;
@@ -147,6 +150,71 @@ describe("one's own memory beside the conversation", () => {
       expect(saved).toEqual({ revision: 3, body: "- 결제\n" }),
     );
   });
+
+  test.each([1440, 390])(
+    "what became of the file stands under it, and a change opens with its way back (%i)",
+    async (width) => {
+      setViewport({ width, height: 900 });
+      const AT_FILE = `${MEMORY}/files/${OWNED.document_id}`;
+      let body = "- 정산\n";
+      let reverted: unknown;
+      renderAt(
+        `${AT}?panel=1&file=${OWNED.document_id}`,
+        world({
+          [`GET ${AT_FILE}`]: () =>
+            json(200, {
+              ...OWNED,
+              first_written_at: WHEN,
+              written_at: WHEN,
+              folder_id: crypto.randomUUID(),
+              body,
+              changes: [
+                ["edited", 3, true] as const,
+                ["written", 1, false] as const,
+              ].map(([change, revision, readable]) => ({
+                change,
+                revision,
+                readable,
+                at: WHEN,
+                by: null,
+                session: null,
+                parts: null,
+                folder: null,
+              })),
+            }),
+          [`GET ${AT_FILE}/changes/3`]: () =>
+            json(200, {
+              document_id: OWNED.document_id,
+              revision: 3,
+              before: "- 결제\n",
+              after: "- 정산\n",
+              current: null,
+              before_has_secret: false,
+            }),
+          [`POST ${AT_FILE}/changes/3/revert`]: async (request) => {
+            reverted = await request.json();
+            body = "- 결제\n";
+            return json(200, { document_id: OWNED.document_id, revision: 4 });
+          },
+        }),
+      );
+      const user = await setupUser();
+      const heading = await screen.findByRole("heading", { name: "변경 기록" });
+      const changes = within(heading.parentElement as HTMLElement);
+      expect(changes.getAllByRole("listitem")).toHaveLength(2);
+      const [change, ...more] = changes.getAllByRole("button");
+      expect(more).toHaveLength(0);
+      await user.click(change as HTMLElement);
+      const window = within(
+        await screen.findByRole("dialog", { name: "바뀐 내용" }),
+      );
+      await window.findAllByRole("listitem");
+      await user.click(
+        window.getByRole("button", { name: "바뀌기 전으로 되돌리기" }),
+      );
+      await waitFor(() => expect(reverted).toEqual({ revision: 3 }));
+    },
+  );
 
   test("an address opens the panel at a file of one's own, its lines that look like a secret marked, and at the list once it is gone", async () => {
     const found = { ...OWNED, secret_lines: [2] };
@@ -245,6 +313,21 @@ describe("one's own memory beside the conversation", () => {
       "예전에 적은 것",
     );
   });
+
+  test.each(["owner", "member"] as const)(
+    "the ⋯ menu leads the %s to the files about them, and to no one else's",
+    async (role) => {
+      renderAt(
+        AT,
+        world({ "GET /v1/auth/me": () => json(200, me(undefined, role)) }),
+      );
+      const { panel } = await memoryTab();
+      expect(
+        await panel.findByRole("button", { name: /맡은 서비스/ }),
+      ).toBeTruthy();
+      expect(panel.queryAllByText("배포할 수 있는 시간")).toHaveLength(0);
+    },
+  );
 
   test("who manages the agent finds files without a folder on its page, not here", async () => {
     const { api } = renderAt(

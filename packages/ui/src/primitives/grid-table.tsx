@@ -227,10 +227,7 @@ export type GridTableProps = Omit<
      * starts. Header and cells both follow it.
      */
     readonly align?: readonly GridTableColumnAlign[] | undefined;
-    /**
-     * Draws the card frame on the table itself. A min-width on the table then
-     * includes the 1px border on each side.
-     */
+    /** Draws a line over the table. */
     readonly framed?: boolean | undefined;
   };
 
@@ -266,7 +263,7 @@ export function GridTable({
         // the gap matches the rows' own, used when a row leaves the subgrid.
         "grid min-w-0 grid-cols-[var(--grid-table-columns)] gap-x-4 *:col-span-full",
         narrow,
-        framed && "rounded-card bg-card shadow-card",
+        framed && "border-t",
         className,
       )}
       style={
@@ -288,19 +285,17 @@ export function GridTable({
       }
     >
       <AlignContext.Provider value={align}>
-        {/* The table cannot query its own width to change its template or
-            drop its frame, and its rows and cells query the same wrapper so
-            they all switch at one width. */}
+        {/* The table cannot query its own width to change its template, and its
+            rows and cells query the same wrapper so they all switch at one
+            width. */}
         <div className="@container min-w-0">{table}</div>
       </AlignContext.Provider>
     </NarrowContext.Provider>
   );
 }
 
-// The last row rounds like the header, so a filled last row (hover, inactive)
-// keeps the frame's bottom corners; the frame cannot clip (see the opener).
 const ROW =
-  "relative grid grid-cols-subgrid items-center gap-4 border-b px-[var(--werft-row-padding-x)] last:rounded-b-card last:border-b-0";
+  "relative grid grid-cols-subgrid items-center gap-4 border-b px-[var(--werft-row-padding-x)] last:border-b-0";
 
 function useNarrow(): Narrow | undefined {
   const narrow = useContext(NarrowContext);

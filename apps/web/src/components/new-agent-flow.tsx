@@ -3,12 +3,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import {
-  Link,
-  lazyRouteComponent,
-  useBlocker,
-  useRouter,
-} from "@tanstack/react-router";
+import { Link, lazyRouteComponent, useRouter } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   AgentCharacter,
@@ -33,7 +28,6 @@ import {
   Button,
   Checkbox,
   ConfirmDialog,
-  DisabledReason,
   Field,
   FieldContent,
   FieldDescription,
@@ -111,8 +105,10 @@ import { BudgetZeroBanner } from "./budget-zero.tsx";
 import { CharacterPicker } from "./character-picker.tsx";
 import { characterIn, sameCharacter } from "./character-value.ts";
 import { LoadFailure } from "./load-failure.tsx";
+import { focusFirstInvalid, MakingFoot } from "./making-foot.tsx";
 import { useTeamChoices } from "./managing-team.tsx";
 import { StepHeading, useStepMoved } from "./step-heading.tsx";
+import { useAskFirst } from "./window-steps.tsx";
 
 const SlackConnect = lazyRouteComponent(
   () => import("../routes/agent-detail/slack.tsx"),
@@ -462,12 +458,10 @@ export function NewAgentFlow({
     budgetUsdOf(budget) !== kept.budgetUsd ||
     instructions !== kept.instructions ||
     canonical(cardInput) !== canonical(kept.card);
-  const leaving = useBlocker({
-    shouldBlockFn: ({ current, next }) =>
-      unsaved.current && current.pathname !== next.pathname,
-    enableBeforeUnload: () => unsaved.current,
-    withResolver: true,
-  });
+  const { asking } = useAskFirst(
+    (from, to) => unsaved.current && from.pathname !== to.pathname,
+    () => unsaved.current,
+  );
   const catalog = useQuery(connectionsQuery(client));
   const published = funnel.step === "channels";
   const moved = useStepMoved(funnel.step);
@@ -794,16 +788,12 @@ export function NewAgentFlow({
         />
       </div>
       <ConfirmDialog
-        open={leaving.status === "blocked"}
-        onOpenChange={(open) => {
-          if (!open) leaving.reset?.();
-        }}
+        {...asking}
         title={t("agents.flow.leaveTitle")}
         consequence={t("agents.flow.leaveConsequence")}
         confirmLabel={t("agents.flow.leave")}
         cancelLabel={t("agents.flow.stay")}
         tone="danger"
-        onConfirm={() => leaving.proceed?.()}
       />
     </>
   );
@@ -930,6 +920,7 @@ function NameStep({
   const { everywhere, choices, error, refetch } = useTeamChoices();
   const typedName = useWatch({ control: form.control, name: "name" });
   const teamSelect = useId();
+  const [tried, setTried] = useState(false);
   const only = choices?.length === 1 ? choices[0]?.id : undefined;
   const stale =
     !locked &&
@@ -963,12 +954,7 @@ function NameStep({
       </section>
     );
   const savedTeam = choices?.find((choice) => choice.id === team)?.name;
-  const lacks =
-    !locked && team === ""
-      ? t("agents.flow.teamRequired")
-      : typedName?.trim()
-        ? undefined
-        : t("common.fillFirst");
+  const teamless = !locked && team === "";
   const derived = slugFromName(typedName ?? "");
   const name = form.register("name", {
     onChange: (event: { target: { value: string } }) => {
@@ -985,9 +971,14 @@ function NameStep({
     <form
       className={AGENT_FORM}
       noValidate
-      onSubmit={form.handleSubmit((values) => {
-        if (lacks === undefined) onNext(values);
-      })}
+      onSubmit={async (event) => {
+        const page = event.currentTarget;
+        setTried(true);
+        await form.handleSubmit((values) => {
+          if (!teamless) onNext(values);
+        })(event);
+        focusFirstInvalid(page);
+      }}
     >
       {/* The name field's label says the same word; the step keeps its
           heading for readers and for focus. */}
@@ -1018,6 +1009,9 @@ function NameStep({
         <FieldDescription>
           {t(locked ? "agents.flow.teamLocked" : "agents.flow.teamHint")}
         </FieldDescription>
+        <FieldError>
+          {tried && teamless ? t("agents.flow.teamRequired") : null}
+        </FieldError>
       </Field>
       <Field>
         <FieldLabel>{t("agents.name")}</FieldLabel>
@@ -1080,9 +1074,7 @@ function NameStep({
           </Button>
         }
       >
-        <DisabledReason mode="control" reason={lacks}>
-          <Button type="submit">{t("agents.flow.next")}</Button>
-        </DisabledReason>
+        <Button type="submit">{t("agents.flow.next")}</Button>
       </StepFooter>
     </form>
   );
@@ -1150,18 +1142,20 @@ function JobStep({
     <form
       className={AGENT_FORM}
       noValidate
-      onSubmit={submitStep(
-        form,
-        async (values) => {
-          const budgetUsd = budgetUsdOf(budget);
-          if (budgetUsd === null) {
-            setBudgetInvalid(true);
-            return;
-          }
-          if (runs) await onSave(values, chosen, budgetUsd);
-        },
-        refuse,
-      )}
+      onSubmit={async (event) => {
+        const page = event.currentTarget;
+        const budgetUsd = budgetUsdOf(budget);
+        setBudgetInvalid(budgetUsd === null);
+        await submitStep(
+          form,
+          async (values) => {
+            if (runs && budgetUsd !== null)
+              await onSave(values, chosen, budgetUsd);
+          },
+          refuse,
+        )(event);
+        focusFirstInvalid(page);
+      }}
     >
       <StepHeading focus={focus}>{t("agents.flow.job")}</StepHeading>
       <Text variant="sub">{t("agents.flow.jobIntro")}</Text>
@@ -1364,10 +1358,10 @@ function StepFooter({
   return (
     <div className="mt-2 flex flex-col gap-4">
       <Text variant="sub">{t(STEP_NEXT[next])}</Text>
-      <div className="flex flex-wrap items-center gap-2">
+      <MakingFoot>
         {back}
         {children}
-      </div>
+      </MakingFoot>
     </div>
   );
 }

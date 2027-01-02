@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { MAIN_CONTENT_ID } from "../../components/main.tsx";
 import { agentAdminReads } from "../../test-support/agent-admins.ts";
 import { agentMenu } from "../../test-support/agent-menu.ts";
@@ -166,8 +166,10 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() => expect(tabIn(history)).toBeNull());
   });
 
-  test("머리의 버튼은 새 세션과 긴급 정지이고, 목록으로 돌아가는 길은 제목 위 위치 줄의 링크 하나다", async () => {
-    renderAt(DETAIL, { ...meOk, ...agentServer().routes });
+  test("머리에는 대화 열기와 긴급 정지가 있고, 목록으로 돌아가는 길은 제목 위 위치 줄의 링크 하나다", async () => {
+    const server = agentServer();
+    await published(server);
+    renderAt(DETAIL, { ...meOk, ...server.routes });
     const heading = await screen.findByRole("heading", { level: 1 });
     const header = heading.closest("header") as HTMLElement;
     const trail = await within(header).findByRole("navigation", {
@@ -178,24 +180,69 @@ describe("에이전트 상세 탭", () => {
         .getAllByRole("link")
         .map((link) => [link.textContent, link.getAttribute("href")]),
     ).toEqual([["에이전트", "/agents"]]);
-    // The trail's link is the head's only one: no button back to the list.
-    expect(within(header).getAllByRole("link")).toEqual(
-      within(trail).getAllByRole("link"),
-    );
-    const create = within(header).getByRole("button", {
-      name: /이 에이전트로 새 세션/,
-    });
+    // No button back to the list beside the trail's link.
+    const talk = await within(header).findByRole("link", { name: "대화 열기" });
+    expect(talk.getAttribute("href")).toBe(`/dm/${AGENT_ID}?tab=team`);
+    expect(within(header).getAllByRole("link")).toHaveLength(2);
     expect(
       within(header)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["이 에이전트로 새 세션", "긴급 정지"]);
-    // The keyboard reaches the title, then the command.
+    ).toEqual(["긴급 정지"]);
+    // The keyboard reaches the title, then the way to the talk.
     expect(
-      heading.compareDocumentPosition(create) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      heading.compareDocumentPosition(talk) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
+
+  test.each([
+    ["ko", "대화 열기"],
+    ["en", "Open conversation"],
+    ["ja", "会話を開く"],
+  ] as const)(
+    "휴대폰의 개요는 맨 위 줄에서 대화를 연다 (%s)",
+    async (locale, name) => {
+      const server = agentServer();
+      await published(server);
+      setViewport({ width: 390, height: 844 });
+      try {
+        renderAt(DETAIL, { ...meOk, ...server.routes }, locale);
+        const talk = await screen.findByRole("link", { name });
+        expect(talk.closest("[data-slot=phone-header]") === null).toBe(false);
+        expect(talk.getAttribute("href")).toBe(`/dm/${AGENT_ID}?tab=team`);
+      } finally {
+        setViewport({ width: 1440, height: 900 });
+      }
+    },
+  );
+
+  const EMERGENCY = { stopped_at: AT, stopped_by: null, reason: "점검" };
+  test.each([
+    ["paused", null, false],
+    ["archived", null, false],
+    // Its talk says it is stopped, as the lists' rows lead there too.
+    ["paused", EMERGENCY, true],
+  ] as const)(
+    "%s 에이전트(긴급 정지 %p)의 개요에 대화 열기가 있는가: %p",
+    async (status, emergency_stop, shown) => {
+      const server = agentServer();
+      await published(server);
+      const detail = server.detail();
+      renderAt(DETAIL, {
+        ...meOk,
+        ...server.routes,
+        [`GET ${PATH}`]: () =>
+          json(200, {
+            ...detail,
+            agent: { ...detail.agent, status, emergency_stop },
+          }),
+      });
+      await screen.findByRole("list", { name: "에이전트 현황" });
+      expect(screen.queryAllByRole("link", { name: "대화 열기" })).toHaveLength(
+        shown ? 1 : 0,
+      );
+    },
+  );
 
   test("상태와 모델은 제목 줄의 이름 옆에 있되 제목 이름에 섞이지 않고, 설명 줄에는 설명과 담당 팀을 둔다", async () => {
     renderAt(DETAIL, {
@@ -212,7 +259,7 @@ describe("에이전트 상세 탭", () => {
     const description = document.getElementById(
       heading.getAttribute("aria-describedby") ?? "",
     );
-    expect(description?.textContent).toBe("결제 문의 담당 · 재무");
+    expect(description?.textContent?.trim()).toBe("결제 문의 담당 · 재무");
   });
 
   test("주소의 tab으로 다시 열면 그 쪽이다", async () => {
@@ -1240,24 +1287,12 @@ describe("에이전트 상세 탭", () => {
     expect(within(basics).queryByRole("combobox")).toBeNull();
   });
 
-  test("릴리스가 없으면 머리의 새 세션 버튼이 꺼지고 이유를 읽어 주며 페이지에도 보인다", async () => {
-    const { history } = renderAt(DETAIL, { ...meOk, ...agentServer().routes });
-    const user = await setupUser();
-    const button = await screen.findByRole("button", {
-      name: "이 에이전트로 새 세션",
-    });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(
-      document.getElementById(button.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toContain("게시하기 전에는 세션을 시작할 수 없습니다");
-    expect(
-      screen
-        .getAllByText(/게시하기 전에는 세션을 시작할 수 없습니다/)
-        .filter((node) => node.closest("[hidden]") === null),
-    ).toHaveLength(1);
-    await user.click(button);
-    expect(history.location.pathname).toBe(DETAIL);
+  test("게시하기 전의 개요에는 대화 열기가 없고, 켜기 전 단계가 할 일을 말한다", async () => {
+    renderAt(DETAIL, { ...meOk, ...agentServer().routes });
+    await screen.findByRole("heading", { name: "켜기 전 단계" });
+    expect(screen.queryAllByRole("link", { name: "대화 열기" })).toHaveLength(
+      0,
+    );
   });
 
   test("답변 대기는 이 에이전트의 세션에서 가장 오래 기다린 시간만 적고, 다른 에이전트의 것은 넣지 않는다", async () => {
@@ -1613,7 +1648,7 @@ const overviewSection = async (name: string) =>
   // The phone's menu has a group of the same name.
   (await screen.findAllByRole("heading", { name }))
     .map((heading) => heading.closest("section"))
-    .find((section) => section !== null) as HTMLElement;
+    .find((section) => section && !section.closest("nav")) as HTMLElement;
 
 /** Each label of the section's list with its value. */
 const termsOf = (section: HTMLElement) =>

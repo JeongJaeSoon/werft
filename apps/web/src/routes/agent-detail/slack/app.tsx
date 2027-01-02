@@ -172,12 +172,15 @@ export function SlackAppSection({
   slack,
   name,
   active,
+  stepped = false,
   words,
 }: {
   readonly slack: SlackApp;
   /** The agent's name, which the app is listed under. */
   readonly name: string;
   readonly active: boolean;
+  /** Under the steps to an agent in Slack, whose first install is theirs. */
+  readonly stepped?: boolean;
   /** On a page where the app is a section of its own: what it is for, and that there is none. */
   readonly words?: { readonly about: string; readonly none: string };
 }) {
@@ -269,6 +272,7 @@ export function SlackAppSection({
       ),
       foot: <SaveError error={connect.error} />,
     });
+  const installs = Boolean(identity) || !stepped;
   const appName = t("slack.appName", { name });
   const state = slackState(slack.readError, identity, record);
   const unsynced =
@@ -322,19 +326,21 @@ export function SlackAppSection({
         }
         actions={
           <>
-            <RowAction
-              disabled={busy || pending || Boolean(slack.readError)}
-              aria-describedby={`${SECTION.app}-install-hint`}
-              // Slack's consent screen cannot grant a scope its manifest lacks.
-              onClick={() =>
-                slack.missingFeatures.length > 0
-                  ? slack.approve()
-                  : connect.mutate()
-              }
-              busy={connect.isPending && t("slack.working")}
-            >
-              {t(identity ? "slack.reinstall" : "slack.install")}
-            </RowAction>
+            {installs ? (
+              <RowAction
+                disabled={busy || pending || Boolean(slack.readError)}
+                aria-describedby={`${SECTION.app}-install-hint`}
+                // Slack's consent screen cannot grant a scope its manifest lacks.
+                onClick={() =>
+                  slack.missingFeatures.length > 0
+                    ? slack.approve()
+                    : connect.mutate()
+                }
+                busy={connect.isPending && t("slack.working")}
+              >
+                {t(identity ? "slack.reinstall" : "slack.install")}
+              </RowAction>
+            ) : null}
             <RowMenu label={t("slack.appMenu")}>
               {(close) => (
                 <>
@@ -398,10 +404,14 @@ export function SlackAppSection({
           </div>
         ) : null}
         <RecheckResult slack={slack} site="app" />
-        <Text id={`${SECTION.app}-install-hint`} variant="meta">
-          {t(identity ? "slack.reinstallHint" : "slack.installHint")}
-        </Text>
-        <SaveError error={connect.error ?? slack.approveError} />
+        {installs ? (
+          <>
+            <Text id={`${SECTION.app}-install-hint`} variant="meta">
+              {t(identity ? "slack.reinstallHint" : "slack.installHint")}
+            </Text>
+            <SaveError error={connect.error ?? slack.approveError} />
+          </>
+        ) : null}
         <Outcome slack={slack} at="app" />
       </div>
     ),

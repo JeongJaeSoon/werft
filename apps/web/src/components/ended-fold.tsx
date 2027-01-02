@@ -1,6 +1,5 @@
-import { Button } from "@werft-ai/ui";
-import { ChevronRight } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { FoldingRowGroup } from "@werft-ai/ui";
+import type { ReactNode } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
 
 /**
@@ -15,27 +14,16 @@ export function EndedFold({
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
-  const id = useId();
-  const [open, setOpen] = useState(false);
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <Button
-        type="button"
-        variant="link"
-        className="h-auto w-fit gap-1 px-0 py-0 text-foreground"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => setOpen((was) => !was)}
-      >
-        <ChevronRight
-          aria-hidden="true"
-          data-open={open}
-          className="size-4 text-muted-foreground transition-transform data-[open=true]:rotate-90 motion-reduce:transition-none"
-        />
-        {t("waits.ended")}
-        <span className="text-subtle-foreground tabular-nums">{count}</span>
-      </Button>
-      {open ? <div id={id}>{children}</div> : null}
-    </div>
+    // The stack it stands in leaves 16 over it.
+    <FoldingRowGroup
+      as="h3"
+      label={t("waits.ended")}
+      count={count}
+      folded
+      className="not-first:mt-0"
+    >
+      {children}
+    </FoldingRowGroup>
   );
 }

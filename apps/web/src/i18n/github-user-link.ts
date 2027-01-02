@@ -88,7 +88,7 @@ export const githubUserLinkJa: Record<keyof typeof githubUserLinkKo, string> = {
   "githubUserLink.callbackHint":
     "GitHub App 設定の Callback URL にこのアドレスがあると、メンバーがアカウントを連携できます。",
   "githubUserLink.copy": "コピー",
-  "githubUserLink.copied": "コピーしました",
+  "githubUserLink.copied": "コピー済み",
   "githubUserLink.secret": "Client secret",
   "githubUserLink.secretHint":
     "GitHub App 設定 > Client secrets で新しく作成した値を入力します。保存後は二度と表示しません。",

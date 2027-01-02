@@ -196,20 +196,16 @@ describe("the page", () => {
 
   test("the sections and their rows are the placement's, each row with its own control", async () => {
     openTo("turn_stall_after_sec");
-    const nav = await screen.findByRole("navigation", { name: "목차" });
-    expect(
-      within(nav)
-        .getAllByRole("link")
-        .map((link) => link.textContent),
-    ).toEqual(["시간과 비용", "보관과 삭제", "설치된 프로그램", "고급"]);
+    await changeButton("turn_stall_after_sec");
     for (const { id, rows } of LIMITS) {
       const section = document.getElementById(id) as HTMLElement;
       const limits = rows.filter(
         (row) => isLimit(row) || row === "output_retention_days",
       );
+      const hidden = true;
       const controls = [
-        ...within(section).queryAllByRole("button", { name: / 변경$/ }),
-        ...within(section).queryAllByRole("switch"),
+        ...within(section).queryAllByRole("button", { name: / 변경$/, hidden }),
+        ...within(section).queryAllByRole("switch", { hidden }),
       ].map((control) => control.closest("li")?.id);
       expect([id, controls.sort()]).toEqual([id, [...limits].sort()]);
       expect(
@@ -220,21 +216,35 @@ describe("the page", () => {
     expect(screen.queryByRole("button", { name: "저장" }) === null).toBe(true);
   });
 
-  test("[고급] starts closed and says what it holds; its row opens it", async () => {
-    open();
-    const fold = await screen.findByRole("button", { name: /^고급/ });
-    expect(fold.getAttribute("aria-expanded")).toBe("false");
-    expect(fold.textContent).toContain(
-      "대기와 재시도 · 실행 자리 · 작업 공간 · 기록 · 서버 운영",
-    );
-    const inside = `${title("warm_seats")} 변경`;
-    expect(screen.queryByRole("button", { name: inside }) === null).toBe(true);
-    await (await setupUser()).click(fold);
-    await screen.findByRole("button", { name: inside });
+  test("the menu turns from one part to another, which shows its own rows alone", async () => {
+    const { history } = open();
+    await changeButton("pending_request_ttl_sec");
+    const nav = within(screen.getByRole("navigation", { name: "주요 메뉴" }));
+    const user = await setupUser();
+    for (const [part, hash, id] of [
+      ["보관과 삭제", "keep", "session_cleanup_after_days"],
+      ["고급", "advanced", "warm_seats"],
+      ["시간과 비용", "cost", "pending_request_ttl_sec"],
+    ] as const) {
+      await user.click(nav.getByRole("link", { name: part }));
+      await screen.findByRole("heading", { level: 1, name: part });
+      await changeButton(id);
+      expect(history.location.hash).toBe(`#${hash}`);
+      expect(
+        nav.getByRole("link", { name: part }).getAttribute("aria-current"),
+      ).toBe("page");
+    }
+    expect(
+      screen.queryByRole("button", { name: `${title("warm_seats")} 변경` }) ===
+        null,
+    ).toBe(true);
   });
 
-  test("a value inside [고급] that cannot be used opens it", async () => {
+  test("a value that cannot be used is named with a way to its row, in another part too", async () => {
     open(config({ warm_seats: { blocked: true } }));
+    await (await setupUser()).click(
+      await screen.findByRole("link", { name: title("warm_seats") }),
+    );
     await changeButton("warm_seats");
   });
 
@@ -253,9 +263,11 @@ describe("the page", () => {
   });
 
   test("the installation's lowest isolation level is read out with nothing to change it", async () => {
-    open({ ...DEFAULTS, lowest_isolation_level: "standard" });
-    const nav = await screen.findByRole("navigation", { name: "목차" });
-    within(nav).getByRole("link", { name: "격리 수준" });
+    openAt(`${PAGE}#isolation`, {
+      ...DEFAULTS,
+      lowest_isolation_level: "standard",
+    });
+    await screen.findByRole("heading", { level: 2, name: "격리 수준" });
     const section = document.getElementById("isolation") as HTMLElement;
     within(section).getByText("최소 격리 수준");
     within(section).getByText("표준");
@@ -335,7 +347,9 @@ describe("the page", () => {
       ["숨긴 대화", "/sessions/hidden"],
       ["목록 보기", "/settings/workspace/runtime/packages"],
     ] as const)
-      expect(main.getByRole("link", { name }).getAttribute("href")).toBe(href);
+      expect(
+        main.getByRole("link", { name, hidden: true }).getAttribute("href"),
+      ).toBe(href);
   });
 
   test("without those rights the two links are not there, and the use is never asked for", async () => {
@@ -354,7 +368,9 @@ describe("the page", () => {
     await changeButton("warm_seats");
     const main = within(screen.getByRole("main"));
     for (const name of ["실행 현황", "숨긴 대화"])
-      expect(main.queryByRole("link", { name }) === null).toBe(true);
+      expect(main.queryByRole("link", { name, hidden: true }) === null).toBe(
+        true,
+      );
     expect(api.calls.some((call) => call.path === "/v1/limits")).toBe(false);
   });
 
@@ -778,9 +794,18 @@ describe("a setting with no usable value", () => {
     const id = "pending_request_ttl_sec";
     const { patches } = open(config({ [id]: { blocked: true } }));
     const user = await setupUser();
-    await screen.findByText(
+    const notice = await screen.findByText(
+      /^저장된 값을 쓸 수 없는 항목이 있습니다/,
+    );
+    expect(notice.textContent).toBe(
       "저장된 값을 쓸 수 없는 항목이 있습니다: 답변 대기 시간. 그 줄에서 값을 새로 저장하세요.",
     );
+    // The row may be in another part of the page.
+    expect(
+      within(notice)
+        .getByRole("link", { name: "답변 대기 시간" })
+        .getAttribute("href"),
+    ).toBe(`/settings/workspace/limits#${id}`);
     within(await rowOf(id)).getByText("쓸 수 없는 값");
     const details = await detailsOf(user, id);
     const status = within(details).getByRole("status");
@@ -802,7 +827,7 @@ describe("a setting with no usable value", () => {
 
   test("names no variable for a key none carried, and a switch is chosen in a dialog", async () => {
     const id = "turn_yield_enabled";
-    const { patches } = open(config({ [id]: { blocked: true } }));
+    const { patches } = openTo(id, config({ [id]: { blocked: true } }));
     const user = await setupUser();
     expect(within(await rowOf(id)).queryByRole("switch") === null).toBe(true);
     const details = await detailsOf(user, id);
@@ -822,6 +847,7 @@ describe("a setting with no usable value", () => {
 
 describe("deleting unused sessions", () => {
   const ID = "session_cleanup_after_days";
+  const open = (...opening: Opening) => openTo(ID, ...opening);
   const UNUSED = "/v1/workspace/unused-sessions";
   const primary = (lists: boolean) => ({
     "GET /v1/auth/me": () => {
@@ -850,10 +876,11 @@ describe("deleting unused sessions", () => {
     const button = (await changeButton(ID)) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(described(button)).toContain("프라이머리 오너만 바꿀 수 있습니다");
-    expect(
-      ((await changeButton("pending_request_ttl_sec")) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
+    const other = within(await rowOf("pending_request_ttl_sec")).getByRole(
+      "button",
+      { name: /변경$/, hidden: true },
+    );
+    expect((other as HTMLButtonElement).disabled).toBe(false);
   });
 
   test.each([
@@ -1398,7 +1425,7 @@ describe("how long output files are kept", () => {
   function kept(start: number | null | undefined) {
     let days = start;
     const sent: unknown[] = [];
-    open(DEFAULTS, {
+    openTo("session_cleanup_after_days", DEFAULTS, {
       "GET /v1/auth/me": () => {
         const self = me();
         if (!self.workspace) throw new Error("no workspace");
@@ -1514,7 +1541,9 @@ describe("how long output files are kept", () => {
   });
 
   test("[보안] another owner finds it locked, with who may change it", async () => {
-    open(DEFAULTS, { "GET /v1/auth/me": () => json(200, coAdminMe()) });
+    openTo("session_cleanup_after_days", DEFAULTS, {
+      "GET /v1/auth/me": () => json(200, coAdminMe()),
+    });
     const change = await button();
     expect(change.disabled).toBe(true);
     expect(described(change)).toContain("프라이머리 오너만 바꿀 수 있습니다");

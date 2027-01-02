@@ -40,7 +40,7 @@ export const accountView = ({
 export const signInReady = ({
   acceptedAuthKinds,
   oauth,
-}: WorkspaceMcpServerRecord): boolean =>
+}: Pick<WorkspaceMcpServerRecord, "acceptedAuthKinds" | "oauth">): boolean =>
   acceptedAuthKinds.includes("bearer") ||
   (oauth !== null &&
     (oauth.client !== null || oauth.registrationEndpoint !== null));

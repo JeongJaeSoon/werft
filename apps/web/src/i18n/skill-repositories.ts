@@ -70,6 +70,8 @@ export const skillRepositoriesKo = {
     "원본 저장소에서 이 디렉터리가 사라져서 켤 수 없습니다.",
   "skills.repos.refused.repository_removed":
     "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.",
+  "skills.repos.refused.repository_was_removed":
+    "요청을 보낸 때 저장소가 제거되어 있어 적용하지 않았습니다.",
   "skills.repos.refused.skill_name_conflict":
     "워크스페이스의 다른 스킬이 이 이름을 이미 쓰고 있어 켤 수 없습니다. 이름은 먼저 가진 스킬의 것입니다.",
   "skills.repos.refused.repository_changed":
@@ -153,6 +155,8 @@ export const skillRepositoriesEn = {
     "The directory is gone from the repository, so it cannot be switched on.",
   "skills.repos.refused.repository_removed":
     "The repository is removed. Adding the same GitHub repository again brings it back.",
+  "skills.repos.refused.repository_was_removed":
+    "The repository was removed when you sent this, so it was not applied.",
   "skills.repos.refused.skill_name_conflict":
     "Another skill of the workspace already holds this name, so it cannot be switched on. A name belongs to the skill that held it first.",
   "skills.repos.refused.repository_changed":
@@ -234,6 +238,8 @@ export const skillRepositoriesJa = {
     "元のリポジトリからこのディレクトリがなくなったため、オンにできません。",
   "skills.repos.refused.repository_removed":
     "登録を解除したリポジトリです。同じ GitHub リポジトリをもう一度追加すると元に戻ります。",
+  "skills.repos.refused.repository_was_removed":
+    "リクエストを送った時点でリポジトリの登録が解除されていたため、適用していません。",
   "skills.repos.refused.skill_name_conflict":
     "ワークスペースの別のスキルがすでにこの名前を使っているため、オンにできません。名前は先に持っていたスキルのものです。",
   "skills.repos.refused.repository_changed":

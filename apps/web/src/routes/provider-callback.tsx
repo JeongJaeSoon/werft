@@ -64,7 +64,9 @@ function refusalKey(error: ApiError, joining: boolean): MessageKey {
       ? "loginMethods.callback.issuer"
       : "loginMethods.callback.taken";
   if (error.code === "UNAUTHORIZED" && reasonCode(error) === "flow_elsewhere")
-    return joining ? "invite.provider.elsewhere" : "login.provider.elsewhere";
+    // The browser brought nothing back, so neither side knows whether it was a
+    // login or a join, nor whether it started elsewhere or ran out.
+    return "login.provider.elsewhere";
   if (error.code === "UNAUTHORIZED" && reasonCode(error) === "ask_owner")
     return "login.provider.askOwner";
   if (error.code === "UNAUTHORIZED")
@@ -122,7 +124,6 @@ function TestResult({ test }: { readonly test: LoginProviderTestResult }) {
         </Alert>
         <KeyValueList
           variant="grid"
-          stack="sm"
           items={[
             {
               label: t("loginProviders.result.reason"),
@@ -153,7 +154,6 @@ function TestResult({ test }: { readonly test: LoginProviderTestResult }) {
       </Alert>
       <KeyValueList
         variant="grid"
-        stack="sm"
         items={[
           {
             label: t("loginProviders.result.subject"),

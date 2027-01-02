@@ -454,6 +454,17 @@
     padding: var(--werft-space-6) var(--werft-space-4);
   }
 
+  .werft-state[data-framed] {
+    align-items: flex-start;
+    padding: var(--werft-space-4) 0;
+    border-top: 1px solid var(--werft-color-border);
+    text-align: start;
+
+    > .werft-state__actions {
+      justify-content: flex-start;
+    }
+  }
+
   .werft-state__icon {
     display: grid;
     flex: none;
@@ -599,27 +610,6 @@
     color: var(--werft-color-muted-foreground);
   }
 
-  .werft-dialog__match {
-    display: flex;
-    flex-direction: column;
-    gap: var(--werft-space-2);
-  }
-
-  .werft-dialog__match-label {
-    font-size: var(--werft-text-sm);
-  }
-
-  .werft-dialog__match-target {
-    padding: var(--werft-space-1) var(--werft-space-2);
-    border: 1px solid var(--werft-color-border);
-    border-radius: var(--werft-radius-control);
-    background: var(--werft-color-surface-sunken);
-    font-family: var(--werft-font-mono);
-    font-size: var(--werft-text-sm);
-    overflow-wrap: anywhere;
-    user-select: all;
-  }
-
   @keyframes werft-fade-in {
     from {
       opacity: 0;
@@ -681,24 +671,32 @@
     [data-slot="phone-header-actions"] {
       display: contents;
 
-      > :is([data-slot="button"], [data-werft-button]):has(> svg) {
-        width: 2.25rem;
-        height: 2.25rem;
-        min-width: 0;
-        padding: 0;
-        gap: 0;
-        border: 0;
-        background: transparent;
-        color: var(--werft-color-muted-foreground);
-        box-shadow: none;
-        font-size: 0;
+      /* A `PageHeadPart` comes in a holder of its own. */
+      &,
+      > [data-head-part] {
+        > :is([data-slot="button"], [data-werft-button]):has(> svg) {
+          width: 2.25rem;
+          height: 2.25rem;
+          min-width: 0;
+          padding: 0;
+          gap: 0;
+          border: 0;
+          background: transparent;
+          color: var(--werft-color-muted-foreground);
+          box-shadow: none;
+          font-size: 0;
 
-        > svg {
-          width: 1.25rem;
-          height: 1.25rem;
-          margin: 0;
-          stroke-width: 1.5;
+          > svg {
+            width: 1.25rem;
+            height: 1.25rem;
+            margin: 0;
+            stroke-width: 1.5;
+          }
         }
+      }
+      /* The line's end is an icon's: a switch or words end with the page. */
+      > [data-head-part]:last-child > :last-child:not(:has(svg)) {
+        margin-right: 0.5rem;
       }
     }
   }
@@ -755,8 +753,7 @@
   [data-slot="table-container"]:has(> [data-narrow]) {
     overflow: clip;
   }
-  /* A card's rounded corners cut its rows, which have room of their own. */
-  [data-slot="table-container"]:not([data-framed]):has(> [data-narrow]) {
+  [data-slot="table-container"]:has(> [data-narrow]) {
     overflow-clip-margin: var(--werft-space-2);
   }
   /* Words end in "…" sideways; a small link's 44px reaches out up and down. */
@@ -875,10 +872,10 @@
       z-index: 3;
       display: flex;
       align-items: center;
-      gap: var(--werft-space-1);
+      gap: 0;
       min-height: 3.5rem;
       margin-inline: calc(-1 * var(--werft-space-4));
-      padding-inline: var(--werft-space-1) var(--werft-space-4);
+      padding-inline: 0 var(--werft-space-4);
       background: var(--werft-color-surface);
     }
 
@@ -1067,10 +1064,126 @@
       bottom / 100% var(--werft-space-10) no-repeat local,
       linear-gradient(
         to top,
-        color-mix(in srgb, var(--werft-color-foreground) 16%, transparent),
+        color-mix(in srgb, var(--werft-color-foreground) 5%, transparent),
         transparent
       )
-      bottom / 100% var(--werft-space-5) no-repeat;
+      bottom / 100% var(--werft-space-4) no-repeat;
+  }
+
+  /* What stands on the right of a page (detail-panel.tsx, a talk's threads) --- */
+
+  /* One line, at the same place on every page. */
+  .werft-side {
+    position: relative;
+    min-width: 0;
+  }
+  /* A group's name in it. What is open there, and a section, is larger. */
+  .werft-side :is(h2, h3):not(.text-caption) {
+    font-weight: var(--werft-weight-strong);
+  }
+  @media (width >= 75rem) {
+    .werft-side::before {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      left: calc(var(--werft-column-gap) / -2);
+      border-left: 1px solid var(--werft-color-border);
+    }
+    /* From the tabs' own line, 21px over what follows it. */
+    :is(
+        [data-slot="detail-layout"]:not(:first-child),
+        [data-slot="tabs-content"] > [data-slot="detail-layout"]
+      )
+      .werft-side::before {
+      top: -21px;
+    }
+    /* A talk's column begins right at that line: its words stand where a
+       list's do. */
+    [data-slot="talk-layout"] .werft-side {
+      padding-top: 7px;
+    }
+    /* The line runs to the screen's foot, however short the page is. */
+    [data-slot="page-frame"]:has(.werft-side) {
+      padding-bottom: 0;
+    }
+    [data-slot="tabs-content"]:not([hidden]):has(
+        > [data-slot="detail-layout"] .werft-side
+      ) {
+      display: flex;
+      flex-direction: column;
+    }
+    [data-slot="page-frame-body"]:has(.werft-side)
+      :is(div, fieldset):has(.werft-side):not([data-slot="talk-layout"] *):not(
+        :has(~ :not(style, [hidden], .sr-only))
+      ) {
+      flex: 1 1 auto;
+    }
+  }
+
+  /* What a settings list opened takes the page's place: only what leads to it
+     stays. */
+  [data-slot="page-frame-body"]:has([data-slot="detail-panel-page"])
+    :not(
+      :has([data-slot="detail-panel-page"]),
+      [data-slot="detail-panel-page"],
+      [data-slot="detail-panel-page"] *,
+      [data-keep],
+      [data-keep] *,
+      [role="alert"],
+      [role="alert"] *
+    ) {
+    display: none;
+  }
+
+  /* A phone's way back, and the arrows at the ends of its rows ------------- */
+
+  @media (width < 48rem) {
+    /* 44px to press from the screen's edge, its arrow on the body's edge. */
+    :is(
+        [data-slot="phone-back"] > *,
+        [data-slot="window-back"] > button:first-child
+      ) {
+      display: flex;
+      flex: none;
+      align-items: center;
+      justify-content: flex-start;
+      width: 2.75rem;
+      height: 2.75rem;
+      min-width: 0;
+      padding: 0 0 0 9px;
+      border: 0;
+
+      &::after {
+        display: none;
+      }
+    }
+
+    /* What is seen of an arrow, not its box, ends where the body does. */
+    :is([data-slot="phone-menu-row"], [data-slot="open-row"])
+      > svg.lucide-chevron-right:last-child {
+      margin-inline-end: -5.5px;
+    }
+    :is([data-slot="setting-row"], [data-slot="danger-zone-row"])
+      > svg.lucide-chevron-right,
+    [data-slot="row-link"] > svg.lucide-chevron-right:last-child {
+      margin-inline-end: -5.3px;
+    }
+    [data-slot="more-link"] svg.lucide-chevron-right,
+    [data-slot="link"] > svg.lucide-chevron-right:last-child {
+      margin-inline-end: -4.7px;
+    }
+  }
+
+  /* The buttons of steps are one width, that of the longest short word. */
+  :root {
+    --werft-step-action: 5.5rem;
+
+    &:lang(en) {
+      --werft-step-action: 6.25rem;
+    }
+    &:lang(ja) {
+      --werft-step-action: 8.25rem;
+    }
   }
 
   /* Setting rows ----------------------------------------------------------- */

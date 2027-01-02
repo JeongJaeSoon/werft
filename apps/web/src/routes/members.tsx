@@ -716,8 +716,8 @@ function MemberTable({
                     />
                   }
                   summary={
-                    // What is cut is in the menu's details.
                     <TableFacts
+                      oneLine={false}
                       facts={[
                         disabled || blocked ? state : null,
                         ...notes,
@@ -756,7 +756,7 @@ function MemberTable({
                     state
                   ) : (
                     // Cut short, a reason says nothing.
-                    <RowLines className="[&>*]:whitespace-normal">
+                    <RowLines className="group-data-[measuring]/table:min-w-32 [&>*]:whitespace-normal">
                       {state}
                       {notes.map((note, at) => (
                         // biome-ignore lint/suspicious/noArrayIndexKey: a row's notes keep their order
@@ -785,7 +785,7 @@ function MemberTable({
                 </TableCell>
                 <TableCell variant="actions" keepOnPhone={true}>
                   {/* Disabling revoked the keys and froze the sessions. */}
-                  {disabled ? (
+                  {disabled && !phone ? (
                     <Button
                       asChild
                       size="sm"
@@ -817,6 +817,19 @@ function MemberTable({
                             }}
                           >
                             {t("common.more")}
+                          </RowMenuItem>
+                        ) : null}
+                        {disabled && phone ? (
+                          <RowMenuItem
+                            onSelect={() => {
+                              close();
+                              void navigate({
+                                to: "/members/$userId/frozen",
+                                params: { userId: member.user_id },
+                              });
+                            }}
+                          >
+                            {t("members.frozen.title")}
                           </RowMenuItem>
                         ) : null}
                         {disabled ? null : (

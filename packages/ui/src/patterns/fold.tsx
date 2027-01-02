@@ -19,7 +19,7 @@ export function Fold({ label, className, children }: FoldProps): JSX.Element {
     <details
       data-slot="fold"
       className={cn(
-        "group/fold min-w-0 text-description text-muted-foreground leading-5",
+        "group/fold min-w-0 text-description text-muted-foreground",
         className,
       )}
     >

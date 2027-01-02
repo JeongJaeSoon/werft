@@ -47,7 +47,7 @@ import { WEBHOOK_REASON } from "./workspace-github-webhook.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 
-const GITHUB_WEB = "https://github.com/";
+export const GITHUB_WEB = "https://github.com/";
 // GitHub's rule for organization logins.
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 
@@ -171,7 +171,7 @@ export function NewAppForm({
   };
 
   return (
-    <form className="flex w-full flex-col gap-5" noValidate onSubmit={submit}>
+    <form className="flex w-full flex-col gap-4" noValidate onSubmit={submit}>
       <FieldSet>
         <FieldLegend id={ids.owner} variant="label">
           {t("github.newApp.owner")}

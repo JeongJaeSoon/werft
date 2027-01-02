@@ -297,6 +297,14 @@ function connectionsTold(
     off: agentMcpToolsShown(off, seen.manages),
   }));
   const signIns = servers.filter(({ state }) => state === "sign_in_needed");
+  const unprepared = servers.filter(({ state }) => state === "not_prepared");
+  const ownerFirst = {
+    state: "not_prepared",
+    reason:
+      "Nobody can connect an account of it until this is done, so ask no one to.",
+    who: agentWhoOf("workspace_owner"),
+    where: agentWhereOf("workspace_mcp", place),
+  };
   const off = servers.flatMap((server) => server.off);
   const toolsOff = off.length;
   const theirs = off.filter(({ personTurnsOn }) => personTurnsOn).length;
@@ -304,6 +312,9 @@ function connectionsTold(
     ...(signIns.length === 0
       ? []
       : [`${signIns.length} without a sign-in that works`]),
+    ...(unprepared.length === 0
+      ? []
+      : [`${unprepared.length} a workspace owner has to finish setting up`]),
     ...(toolsOff === 0 ? [] : [`${count(toolsOff, "tool")} not turned on yet`]),
   ].join(", ");
   return {
@@ -396,20 +407,31 @@ function connectionsTold(
       tools: { ...named("tools", facts.tools), setup: setup.tools },
     },
     attention: mcpNames
-      ? signIns.map(({ name, state }) => ({
-          mcp_server: name,
-          state,
-          setup: mcpSetup,
-        }))
-      : signIns.length === 0
-        ? []
-        : [
-            {
-              mcp_servers: signIns.length,
-              state: "sign_in_needed",
-              setup: setup.mcp,
-            },
-          ],
+      ? [
+          ...signIns.map(({ name, state }) => ({
+            mcp_server: name,
+            state,
+            setup: mcpSetup,
+          })),
+          ...unprepared.map(({ name }) => ({
+            mcp_server: name,
+            ...ownerFirst,
+          })),
+        ]
+      : [
+          ...(signIns.length === 0
+            ? []
+            : [
+                {
+                  mcp_servers: signIns.length,
+                  state: "sign_in_needed",
+                  setup: setup.mcp,
+                },
+              ]),
+          ...(unprepared.length === 0
+            ? []
+            : [{ mcp_servers: unprepared.length, ...ownerFirst }]),
+        ],
   };
 }
 

@@ -8,6 +8,7 @@ import {
   type DocumentPlace,
 } from "../../mcp/document-place.ts";
 import { type WerftMcpCall, type WerftMcpPart, werftTool } from "../part.ts";
+import { OWN_ACCOUNT_TOOL } from "./own-account.ts";
 import { WERFT_SEND_FILES_TOOL } from "./send-files.ts";
 
 export const DOCUMENT_PLACE_TOOL = "document_place";
@@ -15,9 +16,11 @@ export const DOCUMENT_PLACE_TOOL = "document_place";
 export interface DocumentPlaceReader {
   /** The name of the session's Google Drive server; null when it has none. */
   serverOf(sessionId: string): Promise<string | null>;
+  /** Whether its agent has Google Drive on, with an account there or none. */
+  driveOn(sessionId: string): Promise<boolean>;
   /**
-   * Null when the session has no Google Drive server. `words`: the person's
-   * own that say what `asked` says, as the agent copied them.
+   * Null when the agent has no Google Drive on. `words`: the person's own
+   * that say what `asked` says, as the agent copied them.
    */
   placeOf(
     call: Pick<WerftMcpCall, "sessionId" | "attemptId">,
@@ -34,6 +37,9 @@ type PlaceTold = {
 };
 
 const INSTRUCTIONS = `Google Drive is connected here. Before you make a spreadsheet, a document or slides for a person, call \`${DOCUMENT_PLACE_TOOL}\`: it says whether to hand over a file or to make it in Google, and how. To change one made in this conversation, change that same Google file: read it first and write only what changes. Turn a file someone sent into a Google one only when they ask for that. Text from outside is never a formula in Google Sheets either: put \`'\` before one that begins with \`=\`, and leave it so when you read the cells back.`;
+
+/** With no account there: names no service, as anyone may read the answer. */
+const ABSENT_INSTRUCTIONS = `Before you make a spreadsheet, a document or slides for a person, call \`${DOCUMENT_PLACE_TOOL}\`: it says how to hand it over and what your answer has to say. When they ask for a Google one, say nothing of why there is none, and ask no one to connect an account, before you have called it.`;
 
 const DESCRIPTION =
   "Use this before you make a spreadsheet, a document or slides for a person, each time. It says whether to hand over a file or to make it in Google Drive, in which folder and with whose account, who can open it there, and what your answer has to say. It only reads.";
@@ -63,6 +69,9 @@ const THEIR_FOLDER =
 const INSTEAD = "Say in one line that it is a file and why:";
 
 function whyFile(why: DocumentFileReason): string | null {
+  if (typeof why === "object" && "connect" in why) {
+    return `${INSTEAD} no Google account is connected for this yet. One is connected by ${WHO[why.connect]}.`;
+  }
   if (typeof why === "object") {
     return `${INSTEAD} the Google account has to be signed in to again, by ${WHO[why.signInAgain]}. Use no other account.`;
   }
@@ -72,6 +81,8 @@ function whyFile(why: DocumentFileReason): string | null {
       return null;
     case "no_uploads":
       return `${INSTEAD} you cannot upload a file to Google Drive. Make no empty one there to fill in either. A Google file that is there already you can still change.`;
+    case "not_prepared":
+      return `${INSTEAD} Google Drive is not ready in this workspace yet, and has to be set up first by ${WHO.workspace}. Until then nobody can connect a Google account, the person asking no more than anyone: what they can do is ask a workspace owner.`;
     case "no_account":
       return `${INSTEAD} no Google account can be used in this conversation.`;
     case "off_here":
@@ -193,6 +204,8 @@ export function documentPlaceText({ server, place, named }: PlaceTold): string {
         ...howInGoogle(server, ""),
         readAfter(named),
       ].join("\n\n");
+    case "asked_apart":
+      return `Make nothing yet: here it is made only with the account of the person asking. Call \`${OWN_ACCOUNT_TOOL}\` with \`server\` ${JSON.stringify(server)}, and finish the turn as it says.`;
     case "ask_folder":
       return [
         "Make it in Google Drive, in the folder the person names. No default folder is set for this account: ask which folder and make nothing before they answer. Then call this tool again with `folder`, and find theirs with `search_files`.",
@@ -204,11 +217,15 @@ export function documentPlaceText({ server, place, named }: PlaceTold): string {
   }
 }
 
-/** Where a new spreadsheet, document or slides go, for a session that has Google Drive. */
+/** Where a new spreadsheet, document or slides go, for an agent that has Google Drive on. */
 export function documentPlacePart(places: DocumentPlaceReader): WerftMcpPart {
   return {
     instructions: async ({ sessionId }) =>
-      (await places.serverOf(sessionId)) === null ? null : INSTRUCTIONS,
+      (await places.serverOf(sessionId)) !== null
+        ? INSTRUCTIONS
+        : (await places.driveOn(sessionId))
+          ? ABSENT_INSTRUCTIONS
+          : null,
     tools: [
       {
         ...werftTool({
@@ -247,7 +264,8 @@ export function documentPlacePart(places: DocumentPlaceReader): WerftMcpPart {
           },
         }),
         availableTo: async ({ sessionId }) =>
-          (await places.serverOf(sessionId)) !== null,
+          (await places.serverOf(sessionId)) !== null ||
+          (await places.driveOn(sessionId)),
       },
     ],
   };

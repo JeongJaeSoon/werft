@@ -33,10 +33,13 @@ import {
   DialogTrigger,
   EmptyState,
   Link,
+  PageHeadPart,
+  PHONE_QUERY,
   RefusalNote,
   RowLines,
   SettingsSection,
   Skeleton,
+  STACK,
   Table,
   TableBody,
   TableCell,
@@ -46,6 +49,7 @@ import {
   TableRow,
   TableTime,
   Text,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
@@ -60,6 +64,7 @@ import {
 import { dialogOf, useOpened } from "../../components/window-steps.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { MemoryCount, MemoryFiles } from "./memory-files.tsx";
+import { useAskedFile } from "./memory-files-data.ts";
 import { MemorySettings } from "./memory-settings.tsx";
 import { shownBody, shownPath } from "./memory-text.ts";
 
@@ -187,14 +192,24 @@ export function MemoryTab({
   readonly manages: boolean;
 }) {
   const { t } = useI18n();
+  const file = useAskedFile();
+  const phone = useMediaQuery(PHONE_QUERY, false);
   if (!manages) {
     return <EmptyState framed size="sm" title={t("agent.onlyManagers")} />;
   }
+  const settings = (
+    <MemorySettings agentId={agentId} enabled>
+      <MemoryCount agentId={agentId} enabled />
+    </MemorySettings>
+  );
   return (
-    <div className="flex min-w-0 flex-col gap-5">
-      <MemorySettings agentId={agentId} enabled>
-        <MemoryCount agentId={agentId} enabled />
-      </MemorySettings>
+    <div className={STACK.blocks}>
+      {!phone ? (
+        <PageHeadPart at="actions">{settings}</PageHeadPart>
+      ) : // An open file has the screen to itself.
+      file === null ? (
+        settings
+      ) : null}
       <IndexNotice agentId={agentId} enabled />
       <MemoryFiles
         agentId={agentId}

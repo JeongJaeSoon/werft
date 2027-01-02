@@ -26,7 +26,7 @@ export { takeMentionCarried } from "../conversations/slack-turn-inputs.ts";
 export { createPostgresTeamTalkReadStore } from "../conversations/team-talk-reads.ts";
 export { createPostgresTopicSessionLedger } from "../conversations/topic-session-ledger.ts";
 export { createPostgresTalkFoldStore } from "../conversations/topic-summaries.ts";
-export { slackAskerOf } from "../conversations/turn-asker.ts";
+export { slackAskerOf, teamTalkTurn } from "../conversations/turn-asker.ts";
 export { createPostgresChannelReadStore } from "../conversations/turn-channel-reads.ts";
 export { recordTurnRepositoryRead } from "../conversations/turn-repository-reads.ts";
 export * from "../conversations/turn-telemetry.ts";

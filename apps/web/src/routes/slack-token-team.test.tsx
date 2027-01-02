@@ -169,7 +169,7 @@ describe("the workspace's Slack page after the token moved", () => {
     deleted,
   });
   const open = (extra: Routes = {}) =>
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${WORKSPACE}/slack/config-token`]: () => json(200, token),
       [`GET ${WORKSPACE}/slack/system-app`]: () =>

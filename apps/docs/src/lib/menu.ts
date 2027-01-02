@@ -40,7 +40,11 @@ export const sections: MenuSection[] = [
       },
       {
         title: { ko: "대화하기", en: "Chat", ja: "会話する" },
-        pages: ["integrations/slack-use", "agents/dm", "agents/assistant"],
+        pages: [
+          "agents/conversations",
+          "integrations/slack-use",
+          "agents/assistant",
+        ],
       },
       {
         title: { ko: "일 맡기기", en: "Hand over work", ja: "仕事を任せる" },

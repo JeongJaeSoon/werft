@@ -84,7 +84,7 @@ async function states() {
   return () =>
     checklistSteps().map((step) => {
       const state = step.getAttribute("data-state");
-      return state === "todo" ? "pending" : state;
+      return state === "todo" || state === "now" ? "pending" : state;
     });
 }
 
@@ -136,18 +136,24 @@ describe("bootstrap checklist", () => {
     );
     expect(order[0]).toBe("시작하기");
     // The owner step has nothing to open; the next step to do gets the
-    // primary button, the rest the outline one.
+    // button, and the rest open by their names.
     const links = stepLinks();
     expect(links.map((link) => link?.slice(0, 2) ?? null)).toEqual([
       null,
-      ["AI 모델", "/settings/workspace/model-connections"],
-      ["AI 모델", "/settings/workspace/model-connections"],
-      ["GitHub 연동", "/settings/workspace/integrations/github"],
-      ["멤버 목록", "/members"],
-      ["에이전트 목록", "/agents"],
-      ["에이전트 목록", "/agents"],
-      ["세션 목록", "/sessions"],
+      ["모델 연결 추가하기", "/settings/workspace/model-connections"],
+      [
+        "모델 연결에 사용할 모델 정하기",
+        "/settings/workspace/model-connections",
+      ],
+      ["GitHub 연결", "/settings/workspace/integrations/github"],
+      ["멤버 초대하기", "/members"],
+      ["에이전트 준비하기", "/agents"],
+      ["Slack 앱 연결하기", "/agents"],
+      ["첫 세션 확인하기", "/sessions"],
     ]);
+    expect(
+      checklistSteps().map((step) => step.getAttribute("data-state")),
+    ).toEqual(["done", "done", "done", "now", "todo", "todo", "todo", "todo"]);
     expect(
       links.map((link) => (link?.[2] ?? "").includes("bg-primary")),
     ).toEqual([false, false, false, true, false, false, false, false]);
@@ -244,11 +250,11 @@ describe("bootstrap checklist", () => {
       expect(
         within(step).getByText(/저장소를 쓰지 않으면 건너뛰세요/),
       ).toBeTruthy();
-      // Skip sits before the GitHub button on the same row.
-      const connect = within(step).getByRole("link", { name: /GitHub 연동/ });
+      // Skip sits after the GitHub button on the same row.
+      const connect = within(step).getByRole("link", { name: "GitHub 연결" });
       expect(
         skip.compareDocumentPosition(connect) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
+          Node.DOCUMENT_POSITION_PRECEDING,
       ).toBeTruthy();
       await user.click(skip);
       await waitFor(() =>

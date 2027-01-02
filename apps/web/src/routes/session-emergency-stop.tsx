@@ -358,7 +358,12 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
  * session they can see opens on its own page, and any other is stopped or
  * lifted here without a word of what it is.
  */
-export function StopSessionById() {
+export function StopSessionById({
+  children,
+}: {
+  /** What opens it, given how. */
+  readonly children: (start: () => void) => ReactNode;
+}) {
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
@@ -395,20 +400,13 @@ export function StopSessionById() {
     look.error && look.error.code !== "NOT_FOUND" ? look.error : null;
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          setTyped("");
-          setAct("stop");
-          setWrong(null);
-          look.reset();
-          setStep("id");
-        }}
-      >
-        {t("session.estop.find")}
-      </Button>
+      {children(() => {
+        setTyped("");
+        setAct("stop");
+        setWrong(null);
+        look.reset();
+        setStep("id");
+      })}
       {step === "id" ? (
         <ConfirmDialog
           open

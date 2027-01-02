@@ -150,6 +150,7 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
       tag: workspace.some((other) => sameNames(other, secret))
         ? t("secrets.tag.overrides")
         : undefined,
+      opens: true,
       state:
         blocked.length > 0
           ? { label: t("secrets.tag.blocked"), variant: "amber" }

@@ -40,6 +40,7 @@ const EXAMPLE_SESSION_SUMMARY = {
     settings_is_active: true,
     settings_unapplied_reason: null,
     archived: false,
+    character: { kind: "whale", color: "blue" },
   },
   preview: false,
   agent_hidden: false,

@@ -45,19 +45,15 @@ export function MemoryAside({
   readonly file: MemoryFile;
   readonly folders: readonly Folder[];
   readonly teamId: string | null;
-  /** Null until they are read, and for a file with no folder. */
-  readonly changes: MemoryText["changes"];
-  /** Shows what a change made of the text. */
-  readonly onOpen: (change: OpenedChange) => void;
   readonly ref?: Ref<HTMLElement>;
-}) {
+} & Parameters<typeof MemoryChanges>[0]) {
   const { t } = useI18n();
   const { folder } = file;
   return (
     <aside
       ref={ref}
       aria-label={t("agent.memory.files.about")}
-      className="grid min-w-0 scroll-mt-20 content-start gap-6 border-t pt-6 md:col-start-2 lg:max-xl:grid-cols-2 xl:col-start-3 xl:border-t-0 xl:pt-0"
+      className="grid min-w-0 scroll-mt-20 content-start gap-6 border-t pt-6 md:col-start-2 lg:grid-cols-2 talk-beside:col-start-3 talk-beside:grid-cols-1 talk-beside:border-t-0 talk-beside:pt-0"
     >
       <Part title={t("agent.memory.files.hearers")}>
         {folder === null ? (
@@ -83,12 +79,15 @@ export function MemoryAside({
                   <Line
                     Icon={read ? CircleCheck : CircleMinus}
                     on={read}
-                    end={t(
-                      !read
-                        ? "agent.memory.files.where.no"
-                        : isChannelFolder(folder)
-                          ? "agent.memory.files.where.onlyChannel"
-                          : "agent.memory.files.where.yes",
+                    end={
+                      read && isChannelFolder(folder)
+                        ? t("agent.memory.files.where.onlyChannel")
+                        : undefined
+                    }
+                    said={t(
+                      read
+                        ? "agent.memory.files.where.yes"
+                        : "agent.memory.files.where.no",
                     )}
                   >
                     {t(`agent.memory.files.where.${kind}`)}
@@ -99,12 +98,28 @@ export function MemoryAside({
           </ul>
         </Part>
       )}
-      {changes === null || changes.length === 0 ? null : (
-        <Part title={t("agent.memory.files.changes")}>
-          <Changes changes={changes} folders={folders} onOpen={onOpen} />
-        </Part>
-      )}
+      <MemoryChanges changes={changes} folders={folders} onOpen={onOpen} />
     </aside>
+  );
+}
+
+/** What became of the file, the latest first; nothing while there is none. */
+export function MemoryChanges({
+  changes,
+  folders,
+  onOpen,
+}: {
+  /** Null until they are read, and for a file with no folder. */
+  readonly changes: MemoryText["changes"];
+  readonly folders: readonly Folder[];
+  /** Shows what a change made of the text. */
+  readonly onOpen: (change: OpenedChange) => void;
+}) {
+  const { t } = useI18n();
+  return changes === null || changes.length === 0 ? null : (
+    <Part title={t("agent.memory.files.changes")}>
+      <Changes changes={changes} folders={folders} onOpen={onOpen} />
+    </Part>
   );
 }
 
@@ -116,7 +131,7 @@ function Part({
   readonly children: ReactNode;
 }) {
   return (
-    <section className="flex min-w-0 flex-col gap-3 xl:not-first:border-t xl:not-first:pt-6">
+    <section className="flex min-w-0 flex-col gap-3 talk-beside:not-first:border-t talk-beside:not-first:pt-6">
       <h3 className="m-0 font-medium text-control leading-5">{title}</h3>
       {children}
     </section>
@@ -127,11 +142,14 @@ function Line({
   Icon,
   on = false,
   end,
+  said,
   children,
 }: {
   readonly Icon: LucideIcon;
   readonly on?: boolean;
-  readonly end?: string;
+  readonly end?: string | undefined;
+  /** What the mark says, for a reader that does not see it. */
+  readonly said?: string;
   readonly children: ReactNode;
 }) {
   return (
@@ -146,6 +164,9 @@ function Line({
       />
       <span className={cn("min-w-0 flex-1", !on && "text-muted-foreground")}>
         {children}
+        {said && end === undefined ? (
+          <span className="sr-only">, {said}</span>
+        ) : null}
       </span>
       {end === undefined ? null : (
         <Text
@@ -186,7 +207,7 @@ function Hearers({
   const faces = people.slice(0, FACES);
   return (
     <>
-      {people.length === 0 ? null : (
+      {people.length === 0 || folder.kind === "everyone" ? null : (
         <div className="flex min-w-0 flex-col gap-2">
           <div aria-hidden="true" className="flex flex-wrap gap-1">
             {faces.map(({ id, name, photo }) => (

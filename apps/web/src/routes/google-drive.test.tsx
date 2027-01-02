@@ -189,8 +189,13 @@ describe("Google 로그인 준비", () => {
     const setup = await page("Google 로그인 준비");
     expect(setup.textContent).toContain(server.redirect_uri as string);
     expect(setup.textContent).toContain(GOOGLE_DRIVE_MCP.scope);
-    for (const copies of ["권한 범위 복사", "리디렉션 주소 복사"])
-      expect(within(setup).getByRole("button", { name: copies })).toBeTruthy();
+    for (const description of [
+      "추가할 범위",
+      "승인된 리디렉션 URI에 넣을 주소",
+    ])
+      expect(
+        within(setup).getByRole("button", { name: "복사", description }),
+      ).toBeTruthy();
     const password = randomUUID();
     const id = within(setup).getByLabelText("클라이언트 ID");
     await user.type(id, "client-1");

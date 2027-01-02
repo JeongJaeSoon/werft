@@ -6,7 +6,10 @@ import remarkGfm from "remark-gfm";
 import remarkMdx from "remark-mdx";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { AnchorRedirect } from "../apps/docs/src/components/moved-redirect";
+import {
+  AnchorRedirect,
+  MovedRedirect,
+} from "../apps/docs/src/components/moved-redirect";
 import { checkMoves, type Move, moves } from "../apps/docs/src/lib/redirects";
 import { readDocsPage, selfHostingPages } from "./docs-page.ts";
 import baseline from "./fixtures/self-hosting-public-urls.json";
@@ -213,6 +216,46 @@ describe("self-hosting public URL contract", () => {
     expect(targetExists("#missing", `${prefix}/index`, "ko")).toBe(false);
   });
 });
+
+test.each([
+  ["ko", ["정한-시각에-부탁하기", "slack-dm과-함께-쓰기", "다음에-읽을-곳"]],
+  [
+    "en",
+    ["ask-for-work-at-a-set-time", "use-alongside-slack-dms", "read-next"],
+  ],
+  ["ja", ["決まった時刻に頼む", "slack-dm-と一緒に使う", "次に読む"]],
+] as const)(
+  "the old address of the web conversation page opens the same section of conversations and threads (%s)",
+  (lang, named) => {
+    const move = moves.get("/agents/dm");
+    if (move?.to === undefined) throw new Error("no redirect");
+    const page = MovedRedirect({ move: { ...move, to: move.to }, lang });
+    const element = page.props.children[0];
+    const script = element.type(element.props).props as {
+      dangerouslySetInnerHTML: { __html: string };
+    };
+    const opened = (hash: string) => {
+      const sent: string[] = [];
+      new Function("location", script.dangerouslySetInnerHTML.__html)({
+        hash,
+        replace: (to: string) => sent.push(to),
+      });
+      return sent.map((to) => to.replace(/^.*?(?=\/(ko|en|ja)\/)/, ""));
+    };
+    const at = `/${lang}/agents/conversations/`;
+    expect(opened("")).toEqual([at]);
+    const { ids } = inspect(readPage("agents/conversations", lang));
+    const lost = [
+      ...["threads", "visibility", "move", "files", "no-answer"],
+      ...named,
+    ].filter((id) => {
+      const [to = ""] = opened(`#${encodeURIComponent(id)}`);
+      const [path, section = ""] = to.split("#");
+      return path !== at || !ids.includes(decodeURIComponent(section));
+    });
+    expect(lost).toEqual([]);
+  },
+);
 
 describe("a kept page that gave sections away", () => {
   const pages: Record<string, string[]> = {

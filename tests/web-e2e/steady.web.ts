@@ -358,6 +358,16 @@ describe("a write held, then refused, moves nothing and says why beside its butt
           expect(
             said.y + said.height <= from.y || said.y >= from.y + from.height,
           ).toBe(true);
+          // A phone's window is read whole while the note stands over it.
+          const window = await pressed.evaluate((it) =>
+            it
+              .closest('[data-slot="dialog-footer"], [data-window-foot]')
+              ?.closest('[role$="dialog"]')
+              ?.getBoundingClientRect()
+              .toJSON(),
+          );
+          if (width === 390 && window?.top >= 96)
+            expect(said.y + said.height).toBeLessThanOrEqual(window.top);
         } finally {
           await page.context().close();
         }
@@ -394,6 +404,9 @@ describe("a choice pressed stays where it was, while it is read and after", () =
           await page.reload();
           if (path === PERMISSIONS)
             await page.getByRole("button", { name: "권한 전체 보기" }).click();
+          // A phone's rows have their boxes once several are to be picked.
+          if (path === TEAM && width === 390)
+            await page.getByRole("button", { name: "선택" }).click();
           // Itself, not what else has its name once it is pressed.
           const choice = await page
             .locator("main")
@@ -460,6 +473,7 @@ for (const width of [1440, 390])
         await note(page).waitFor();
         expect(asked).toBe(turn);
       }
+      await page.waitForTimeout(AT_WORK);
       const said = await note(page).boundingBox();
       const from = await press.boundingBox();
       if (!said || !from) throw new Error("nothing to see");
@@ -511,7 +525,7 @@ describe("what is wrong with one field is said over that field, and moves nothin
       }
     }, 30_000);
 
-  test("beside the button while the field is scrolled out of sight", async () => {
+  test("over the phone's window while the field is scrolled out of sight", async () => {
     const page = await open(linked, "/teams", 390);
     try {
       await page.getByRole("button", { name: "팀 만들기" }).click();
@@ -530,11 +544,11 @@ describe("what is wrong with one field is said over that field, and moves nothin
       await apiError(route, 409, "ALREADY_EXISTS");
       await note(page).waitFor();
       const said = await note(page).boundingBox();
-      const from = await press.boundingBox();
+      const from = await window.boundingBox();
       if (!said || !from) throw new Error("nothing to see");
-      expect(Math.abs(from.y - (said.y + said.height))).toBeLessThan(
-        from.height,
-      );
+      const between = from.y - (said.y + said.height);
+      expect(between).toBeGreaterThanOrEqual(0);
+      expect(between).toBeLessThanOrEqual(16);
     } finally {
       await page.context().close();
     }
@@ -570,6 +584,70 @@ for (const [name, path] of [
       }
     }, 30_000);
 
+/** The first line read, as many times over. */
+const repeated = (route: Route) =>
+  route.fetch().then(async (response) => {
+    const body = await response.json();
+    const items = Array.from({ length: 6 }, (_, at) => ({
+      ...body.items[0],
+      id: `00000000-0000-4000-8000-0000000000${10 + at}`,
+    }));
+    return route.fulfill({ response, json: { ...body, items } });
+  });
+
+for (const width of [1440, 390])
+  for (const [name, path, press, read] of [
+    [
+      "a service's whole record",
+      `/agents/${AGENT}?tab=github`,
+      /^모두 보기/,
+      "**/github/activity",
+    ],
+    [
+      "a branch's earlier pushes",
+      "/sessions/3bb67940-0000-4000-8000-000000000000",
+      /^같은 이름의 이전 push/,
+      "**/pushes",
+    ],
+    [
+      "the log beside the values",
+      `/agents/${AGENT}?tab=secrets`,
+      /^요청 기록$/,
+      null,
+    ],
+  ] as const)
+    test(`what opens ${name} stays as wide and where it was, at ${width}`, async () => {
+      const page = await open(linked, path, width);
+      try {
+        if (read) {
+          await page.route(read, repeated);
+          await page.reload();
+        }
+        if (width === 390 && read === "**/pushes")
+          await page.getByRole("tab", { name: /^결과물/ }).click();
+        await page.evaluate(() => document.fonts.ready);
+        const button = await page
+          .locator("a, button")
+          .filter({ hasText: press, visible: true })
+          .first()
+          .elementHandle({ timeout: 10_000 });
+        if (!button) throw new Error("nothing to press");
+        await button.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(AT_WORK);
+        const before = await button.boundingBox();
+        await button.click();
+        await page.waitForTimeout(AT_WORK);
+        const after = await button.boundingBox();
+        if (!before || !after) throw new Error("nothing to see");
+        // The log is a tab: the chosen one's name is heavier, which moves the
+        // next by a pixel where letters take whole ones.
+        for (const side of ["x", "y", "width", "height"] as const)
+          expect(Math.abs(after[side] - before[side])).toBeLessThanOrEqual(1);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
 test("a window opened leaves the page behind where it was, with scrollbars that take room", async () => {
   const site = await startConsole({
     fixtures: withProposals(true),
@@ -595,8 +673,6 @@ test("a window opened leaves the page behind where it was, with scrollbars that 
       await page.goto(`${site.url}/teams`);
       const open = page.getByRole("button", { name: "팀 만들기" });
       await open.waitFor();
-      // The panel beside the list is read after it.
-      await page.getByRole("link", { name: "리뷰 도우미" }).waitFor();
       await page.evaluate(() => document.fonts.ready);
       expect(
         await page.evaluate(

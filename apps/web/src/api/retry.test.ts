@@ -506,7 +506,20 @@ describe("asking again after a gateway failure", () => {
       server(dropped).client.GET("/v1/auth/me"),
     ).catch((e) => e);
     expect(retriedByClient(gatewayError)).toBe(true);
-    expect(retriedByClient(dropError)).toBe(false);
+    expect(retriedByClient(dropError)).toBe(true);
+    // The answer came; only its body was cut off.
+    const cut = () =>
+      new Response(
+        new ReadableStream({
+          pull: (controller) => controller.error(new TypeError("cut")),
+        }),
+        { headers: { "content-type": "application/json" } },
+      );
+    const cutError = await unwrap(server(cut).client.GET("/v1/auth/me")).catch(
+      (e) => e,
+    );
+    expect(cutError.code).toBe("NETWORK_ERROR");
+    expect(retriedByClient(cutError)).toBe(false);
     const of = async (answer: () => Response) =>
       retriedByClient(
         await unwrap(server(answer).client.GET("/v1/auth/me")).catch((e) => e),

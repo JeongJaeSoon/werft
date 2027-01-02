@@ -2562,9 +2562,9 @@ describe("페이지 머리의 버튼", () => {
       1,
     );
     expect(screen.queryByRole("button", { name: "초대" }) === null).toBe(true);
-    // An empty list keeps its box with only the empty state in it.
+    // An empty list has only the empty state in its place.
     const empty = await screen.findByText("아직 팀이 없습니다.");
-    expect(empty.closest("[class*='rounded-card']") === null).toBe(false);
+    expect(empty.closest(".werft-state--empty") === null).toBe(false);
     expect(screen.queryAllByRole("heading", { level: 2 })).toHaveLength(0);
   });
 });

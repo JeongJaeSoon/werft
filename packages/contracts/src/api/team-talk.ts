@@ -20,20 +20,23 @@ import {
 // the agent reads and writes in it. Each piece of work asked for there is a
 // thread, a session of its own.
 
+const talkPersonSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string().nullable(),
+    photo_url: photoUrlSchema,
+  })
+  .strict();
+
 const teamTalkItemSchema = z.discriminatedUnion("kind", [
   dmMessageSchema
     .omit({ source: true, slack: true, mirror: true })
     .extend({
       kind: z.literal("message"),
       id: conversationInputIdSchema,
-      author: z
-        .object({
-          id: z.uuid(),
-          name: z.string().nullable(),
-          photo_url: photoUrlSchema,
-        })
-        .strict()
-        .meta({ description: "Who wrote it, by the name they go by now." }),
+      author: talkPersonSchema.meta({
+        description: "Who wrote it, by the name they go by now.",
+      }),
       threads: z
         .array(
           z
@@ -95,6 +98,10 @@ const teamThreadSchema = z
     group: z.enum(DM_THREAD_GROUP_VALUES),
     started_at: timestampSchema,
     last_activity_at: timestampSchema,
+    asked_by: talkPersonSchema.nullable().optional().meta({
+      description:
+        "Who started the work, by the name they go by now. Null when no person did, or it is not known; absent from a server older than the field.",
+    }),
     place: z
       .discriminatedUnion("kind", [
         z
@@ -122,7 +129,7 @@ export const listTeamThreadsResponseSchema = z
   .object({
     items: z.array(teamThreadSchema).meta({
       description:
-        "Those waiting for the caller's answer first, then those worked on or waiting for someone else, then the rest, each the latest first. Only threads the caller sees.",
+        "Those waiting for the caller's answer first, then those worked on or waiting for someone else, then those at rest, then those that ended, each the latest first. Only threads the caller sees.",
     }),
     next_cursor: z.string().min(1).nullable(),
     counts: z
@@ -130,11 +137,14 @@ export const listTeamThreadsResponseSchema = z
         waiting: z.number().int().nonnegative(),
         working: z.number().int().nonnegative(),
         resting: z.number().int().nonnegative(),
+        ended: z.number().int().nonnegative().optional().meta({
+          description: "Absent from a server older than the group.",
+        }),
       })
       .strict()
       .meta({
         description:
-          "How many the caller sees in each group, on every page and whatever `group` is. `resting` is counted up to 1,001, which says there are more than 1,000.",
+          "How many the caller sees in each group, on every page and whatever `group` is. `resting`, then `ended`, are counted up to 1,001 in all: at that sum there are more than 1,000, and the last of the two that is not 0 may be more than it says.",
       }),
   })
   .strict();

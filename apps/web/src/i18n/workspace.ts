@@ -29,7 +29,6 @@ export const workspaceKo = {
     "이제부터 시작하거나 이어지는 세션은 WebFetch 전에 Anthropic에 도메인을 확인합니다.",
   "workspace.webFetchSavedOff":
     "이제부터 시작하거나 이어지는 세션은 Anthropic 도메인 확인 없이 WebFetch를 씁니다. 가져올 수 있는 주소는 egress 허용 목록이 정합니다.",
-  "integrations.sectionNav": "목차",
   "connection.channels": "채널",
   "connection.repositories": "저장소",
   "connection.features": "기능",
@@ -47,9 +46,6 @@ export const workspaceKo = {
   "workspace.slackOverdue.team": "Slack 워크스페이스 {team}",
   "workspace.slackOverdue.note":
     "{install} · 기한 {date}. Werft가 자동으로 다시 시도합니다. 계속 남아 있으면 서버 운영자에게 알려 주세요.",
-  "workspace.slackEmpty": "아직 등록된 토큰이 없습니다",
-  "workspace.slackEmptyHint":
-    "Slack에서 App Configuration Token을 만들어 등록하세요. 등록하면 에이전트의 Slack 화면에서 그 에이전트의 앱을 만들고 설치할 수 있습니다.",
   "workspace.slackApps": "에이전트 앱",
   "workspace.slackAppsList": "앱 목록",
   "workspace.slackAppsEmpty": "이 콘솔이 만든 Slack 앱이 아직 없습니다.",
@@ -70,11 +66,6 @@ export const workspaceKo = {
   "workspace.slackAppsDeleteWarning":
     "Slack에서 앱을 삭제하고 Werft에 남은 앱의 인증 정보도 삭제합니다. 되돌릴 수 없습니다.",
   "workspace.tokenSubmit": "등록",
-  "workspace.tokenStepPaste":
-    "만들어진 두 값 중 Refresh Token(xoxe-1-로 시작)을 복사해 아래에 붙여 넣습니다. Access Token이 아닙니다.",
-  "workspace.tokenStepGenerate":
-    "Your App Configuration Tokens에서 이 Slack 워크스페이스의 Generate Token을 누릅니다.",
-  "workspace.tokenStepOpen": "{url} 주소를 엽니다.",
   "workspace.tokenReenter": "토큰 재등록",
   "workspace.tokenUnsetHint":
     "이미 만든 앱은 계속 동작합니다. 새 앱을 만들려면 토큰을 등록하세요.",
@@ -89,7 +80,7 @@ export const workspaceKo = {
   "workspace.tokenReplace": "토큰 교체",
   "workspace.tokenNew": "Refresh Token",
   "workspace.tokenNewHint":
-    "등록하면 Slack에서 바로 새 토큰으로 바꾸므로 붙여 넣은 값은 다시 쓸 수 없습니다. 값은 암호화해 저장하고 다시 보여 주지 않습니다. 이 토큰을 만든 Slack 사용자가 이 콘솔이 만드는 앱의 협업자가 됩니다.",
+    "등록하면 Slack에서 바로 새 토큰으로 바꾸므로 붙여 넣은 값은 다시 쓸 수 없습니다. 값은 암호화해 저장하고 다시 보여 주지 않습니다.\n이 토큰을 만든 Slack 사용자가 이 콘솔이 만드는 앱의 협업자가 됩니다.",
   "workspace.tokenMissing": "등록하려면 Refresh Token을 붙여 넣어 주세요.",
   "workspace.tokenStored": "App Configuration Token을 등록했습니다.",
   "workspace.tokenRejected":
@@ -228,7 +219,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Sessions that start or resume from now on check the domain with Anthropic before WebFetch.",
   "workspace.webFetchSavedOff":
     "Sessions that start or resume from now on use WebFetch without the Anthropic domain check. The egress allowlist still decides which hosts it can reach.",
-  "integrations.sectionNav": "On this page",
   "connection.channels": "Channels",
   "connection.repositories": "Repositories",
   "connection.features": "Features",
@@ -247,9 +237,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackOverdue.team": "Slack workspace {team}",
   "workspace.slackOverdue.note":
     "{install} · due {date}. Werft retries on its own. If this stays, tell the server's operator.",
-  "workspace.slackEmpty": "No token registered yet",
-  "workspace.slackEmptyHint":
-    "Make an App Configuration Token in Slack and register it here. Then each agent's Slack page can make and install that agent's app.",
   "workspace.slackApps": "Agent apps",
   "workspace.slackAppsList": "Apps",
   "workspace.slackAppsEmpty": "This console has not made a Slack app yet.",
@@ -270,11 +257,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsDeleteWarning":
     "Deletes the app in Slack along with its credentials left in Werft. This can't be undone.",
   "workspace.tokenSubmit": "Register",
-  "workspace.tokenStepPaste":
-    "Of the two values, copy the Refresh Token (starts with xoxe-1-) and paste it below. Not the Access Token.",
-  "workspace.tokenStepGenerate":
-    "Under Your App Configuration Tokens, click Generate Token for this Slack workspace.",
-  "workspace.tokenStepOpen": "Open {url}.",
   "workspace.tokenReenter": "Re-register token",
   "workspace.tokenUnsetHint":
     "Apps already made keep working. Register a token to make new ones.",
@@ -289,7 +271,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenReplace": "Replace token",
   "workspace.tokenNew": "Refresh Token",
   "workspace.tokenNewHint":
-    "Registering exchanges it with Slack at once, so the pasted value cannot be used again. It is stored encrypted and never shown again. The Slack user who made this token becomes a collaborator on the apps this console makes.",
+    "Registering exchanges it with Slack at once, so the pasted value cannot be used again. It is stored encrypted and never shown again.\nThe Slack user who made this token becomes a collaborator on the apps this console makes.",
   "workspace.tokenMissing": "Paste the Refresh Token to register.",
   "workspace.tokenStored": "Registered the App Configuration Token.",
   "workspace.tokenRejected":
@@ -430,7 +412,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "これから開始または再開するセッションは、WebFetch の前に Anthropic でドメインを確認します。",
   "workspace.webFetchSavedOff":
     "これから開始または再開するセッションは、Anthropic のドメイン確認なしで WebFetch を使います。取得できるホストは引き続き egress 許可リストで決まります。",
-  "integrations.sectionNav": "目次",
   "connection.channels": "チャンネル",
   "connection.repositories": "リポジトリ",
   "connection.features": "機能",
@@ -449,9 +430,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackOverdue.team": "Slack ワークスペース {team}",
   "workspace.slackOverdue.note":
     "{install} · 期限 {date}。Werft が自動で再試行します。表示が残り続ける場合は、サーバーの運用者に知らせてください。",
-  "workspace.slackEmpty": "登録されたトークンはまだありません",
-  "workspace.slackEmptyHint":
-    "Slack で App Configuration Token を作成して登録してください。登録すると、各エージェントの Slack 画面でそのエージェントのアプリを作成してインストールできます。",
   "workspace.slackApps": "エージェントのアプリ",
   "workspace.slackAppsList": "アプリ一覧",
   "workspace.slackAppsEmpty":
@@ -473,11 +451,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsDeleteWarning":
     "Slack からアプリを削除し、Werft に残っているアプリの認証情報も削除します。元に戻せません。",
   "workspace.tokenSubmit": "登録",
-  "workspace.tokenStepPaste":
-    "表示された 2 つの値のうち Refresh Token(xoxe-1- で始まる)をコピーして下に貼り付けます。Access Token ではありません。",
-  "workspace.tokenStepGenerate":
-    "Your App Configuration Tokens で、この Slack ワークスペースの Generate Token を押します。",
-  "workspace.tokenStepOpen": "{url} を開きます。",
   "workspace.tokenReenter": "トークンを再登録",
   "workspace.tokenUnsetHint":
     "作成済みのアプリはそのまま動作します。新しいアプリを作成するにはトークンを登録してください。",
@@ -492,7 +465,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenReplace": "トークンを置き換え",
   "workspace.tokenNew": "Refresh Token",
   "workspace.tokenNewHint":
-    "登録するとすぐに Slack で新しいトークンに交換されるため、貼り付けた値は再利用できません。暗号化して保存し、再表示しません。このトークンを作成した Slack ユーザーが、このコンソールが作成するアプリのコラボレーターになります。",
+    "登録するとすぐに Slack で新しいトークンに交換されるため、貼り付けた値は再利用できません。暗号化して保存し、再表示しません。\nこのトークンを作成した Slack ユーザーが、このコンソールが作成するアプリのコラボレーターになります。",
   "workspace.tokenMissing": "登録するには Refresh Token を貼り付けてください。",
   "workspace.tokenStored": "App Configuration Token を登録しました。",
   "workspace.tokenRejected":

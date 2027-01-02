@@ -226,8 +226,9 @@ const rowsOf = (name: string) =>
     );
 
 const tilesOf = () =>
-  [...document.querySelectorAll("[data-slot=stat-card]")].map(
-    (card) => card.textContent,
+  [...document.querySelectorAll("[data-slot=stat-card]")].map((card) =>
+    // A note breaks between its parts alone.
+    card.textContent?.replaceAll("\u00a0", " "),
   );
 
 describe("성과", () => {
@@ -912,14 +913,6 @@ describe("성과", () => {
     );
   });
 
-  test("the figure cards sit 8px apart on a phone and 12px from a tablet up", async () => {
-    await renderRecent(FIGURES.recent);
-    const grid = document.querySelector("[data-slot=stat-card]")?.parentElement;
-    const classes = grid?.className.split(/\s+/) ?? [];
-    expect(classes).toContain("gap-2");
-    expect(classes).toContain("md:gap-3");
-  });
-
   test("최근 성과의 시각은 오늘·어제 HH:MM, 그 앞은 M월 D일이고 <time>에 ISO가 있다", async () => {
     const [first] = FIGURES.recent;
     await renderRecent([
@@ -1020,17 +1013,6 @@ describe("성과", () => {
         ).toBe(spacer);
       }
     }
-  });
-
-  test("최근 성과 제목은 설명 줄이 있어도 규칙별·에이전트별처럼 섹션 위에서 4px 내려 앉는다", async () => {
-    await renderRecent(FIGURES.recent);
-    const classes = (name: string) =>
-      (screen.getAllByRole("region", { name })[0] as HTMLElement).className
-        .split(/\s+/)
-        .filter(Boolean);
-    expect(classes("최근 성과")).toEqual(["pt-1"]);
-    expect(classes("규칙별")).toEqual(["[&>div:first-child]:min-h-7"]);
-    expect(classes("에이전트별")).toEqual(["[&>div:first-child]:min-h-7"]);
   });
 
   test("거르개 줄과 숫자 칸 묶음은 구역 간격(32)이 아니라 16으로 떨어지고 그 아래 구역 사이는 32다", async () => {

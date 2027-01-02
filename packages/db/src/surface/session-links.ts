@@ -152,7 +152,8 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
             isNotNull(t.closedAt),
             isNotNull(t.sessionId),
           ),
-        );
+        )
+        .orderBy(desc(t.createdAt), desc(t.id));
       return rows.flatMap(({ sessionId }) =>
         sessionId === null ? [] : [sessionId],
       );

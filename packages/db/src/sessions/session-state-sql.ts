@@ -28,6 +28,7 @@ import {
 } from "./pending-status.ts";
 import { waitsAtSave } from "./saved-point.ts";
 import { sessionAlias } from "./session-fragments.ts";
+import { sessionAgentDeleted } from "./turn-projections.ts";
 
 // The session's last turn was cut off: by its worker's lost lease, by an
 // emergency stop of its channel, or by a server shutdown after which nothing
@@ -63,6 +64,7 @@ export function sessionStateIs(db: Database, state: SessionState): SQL {
   const held = or(
     isNotNull(sessions.adminStop),
     isNotNull(sessions.executionRevokedAt),
+    sessionAgentDeleted(sessionAlias("sessions")),
     and(eq(admission, "paused"), not(parked)),
   ) as SQL;
   // What its work is at says it: no admission of its own, no person's stop.

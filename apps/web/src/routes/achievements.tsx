@@ -58,13 +58,6 @@ import {
 
 type Recent = UsageAchievementsResponse["recent"][number];
 
-// The design's section head is 28px, 36px from its title's top to the table;
-// Section's is 32px.
-const SECTION_HEAD_HEIGHT = "[&>div:first-child]:min-h-7";
-// With a description line the head is taller than 28px, so the title would sit
-// at the section's top; the design puts it 4px down, like the other two.
-const SECTION_TITLE_INSET = "pt-1";
-
 const STATE_LABEL = {
   auto: "achievements.state.counted",
   confirmed: "achievements.state.counted",
@@ -244,7 +237,7 @@ export function AchievementsScreen() {
             aria-busy={figures.isFetching || undefined}
             className="flex min-w-0 flex-col gap-[var(--werft-space-section)]"
           >
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-x-(--werft-column-gap)">
               <StatCard
                 label={t("achievements.counted")}
                 value={value((d) => format.count(d.achievement_count))}
@@ -312,10 +305,7 @@ export function AchievementsScreen() {
             {data ? (
               <>
                 <div className="grid grid-cols-1 gap-[var(--werft-space-section)] lg:grid-cols-2">
-                  <Section
-                    title={t("achievements.byRule")}
-                    className={SECTION_HEAD_HEIGHT}
-                  >
+                  <Section title={t("achievements.byRule")}>
                     {data.by_rule.length === 0 ? (
                       <EmptyState title={t("achievements.empty")} />
                     ) : (
@@ -379,10 +369,7 @@ export function AchievementsScreen() {
                       </TableContainer>
                     )}
                   </Section>
-                  <Section
-                    title={t("achievements.byAgent")}
-                    className={SECTION_HEAD_HEIGHT}
-                  >
+                  <Section title={t("achievements.byAgent")}>
                     {data.by_agent.length === 0 ? (
                       <EmptyState title={t("achievements.empty")} />
                     ) : (
@@ -471,7 +458,6 @@ export function AchievementsScreen() {
                 </div>
                 <Section
                   title={t("achievements.recent")}
-                  className={SECTION_TITLE_INSET}
                   description={
                     <span className="mt-1 block leading-5">
                       {t("achievements.recentNote")}

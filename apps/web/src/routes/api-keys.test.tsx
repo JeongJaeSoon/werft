@@ -309,8 +309,8 @@ describe("API key", () => {
     expect(rows(agentKeys).map((row) => cells(row)[0])).toEqual([
       "Billing · 이름 없음",
       "Billing · ci-deploy",
-      // An agent this person cannot list still shows by its id.
-      `${GONE_ID} · 이름 없음`,
+      // No id stands in for the name of an agent this person cannot list.
+      "이름 없음",
     ]);
     // Names come from the keys' own agents, asked for once by id.
     expect(
@@ -542,7 +542,7 @@ describe("API key", () => {
     expect(history.location.pathname).toBe(NEW_PERSONAL);
     await user.click(screen.getByRole("link", { name: "취소" }));
     expect(
-      await screen.findByRole("heading", { level: 1, name: "내 계정" }),
+      await screen.findByRole("heading", { level: 1, name: "API 키" }),
     ).toBeDefined();
     expect(history.location.href).toBe(PERSONAL);
   });
@@ -553,7 +553,7 @@ describe("API key", () => {
       ...keysServer(),
     });
     await screen.findByRole("heading", { level: 1, name: "새 에이전트 키" });
-    const foot = document.querySelector("[data-slot=card-footer]");
+    const foot = document.querySelector("[data-slot=making-foot]");
     expect(foot?.closest("form")).not.toBeNull();
     expect(
       [...(foot?.querySelectorAll("a, button") ?? [])].map(
@@ -568,7 +568,7 @@ describe("API key", () => {
     const user = await setupUser();
     await user.click(back);
     expect(
-      await screen.findByRole("heading", { level: 1, name: "내 계정" }),
+      await screen.findByRole("heading", { level: 1, name: "API 키" }),
     ).toBeDefined();
     expect(history.location.href).toBe(AGENTS);
   });
@@ -595,12 +595,23 @@ describe("API key", () => {
         ]),
       { timeout: 3000 },
     );
+  });
+
+  test("에이전트와 권한을 비우고 누르면 만들지 않고 두 곳을 표시하며, 앞의 것으로 간다", async () => {
+    const { api } = renderAt(NEW_AGENT, { ...memberOk, ...keysServer() });
+    const user = await setupUser();
+    const read = await screen.findByRole("checkbox", { name: /sessions:read/ });
+    await user.click(read);
     const button = screen.getByRole("button", { name: "키 만들기" });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(
-      document.getElementById(button.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe("에이전트를 고르세요");
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    await user.click(button);
+    const picker = screen.getByRole("combobox", { name: "에이전트" });
+    await waitFor(() => expect(document.activeElement === picker).toBe(true));
+    expect(describedBy(picker)).toContain("에이전트를 고르세요");
+    expect(describedBy(read)).toContain("권한을 하나 이상 고르세요.");
+    for (const field of [picker, read])
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(api.calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
   test("에이전트 관리자인 멤버는 자기가 관리하는 에이전트만 고른다", async () => {
@@ -691,9 +702,8 @@ describe("API key", () => {
     expect(describedBy(read)[0]).toContain("영수증·사용량·공유 설정");
   });
 
-  test("에이전트 key 폼은 요청에 답하는 것은 사람이라고 알리고, 권한을 다 빼면 버튼이 이유와 함께 닫힌다", async () => {
+  test("에이전트 key 폼은 요청에 답하는 것은 사람이라고 알린다", async () => {
     renderAt(NEW_AGENT, { ...memberOk, ...keysServer() });
-    const user = await setupUser();
     await screen.findByRole("combobox", { name: "에이전트" });
     expect(
       screen.getByRole("checkbox", { name: "PR 열기 sessions:approve" }),
@@ -701,14 +711,6 @@ describe("API key", () => {
     expect(
       screen.getByText(apiKeysKo["apiKeys.answersByPeople"]),
     ).toBeDefined();
-    await chooseAgent(user, "Billing");
-    await user.click(screen.getByRole("checkbox", { name: /sessions:read/ }));
-    const button = screen.getByRole("button", { name: "키 만들기" });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(
-      document.getElementById(button.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe("권한을 하나 이상 고르세요.");
   });
 
   test("에이전트 key도 PR 열기를 골라 받는다", async () => {
@@ -762,7 +764,10 @@ describe("API key", () => {
     expect(
       screen.queryByRole("region", { name: "에이전트 API 키" }) === null,
     ).toBe(true);
-    expect(screen.queryByRole("link", { name: "API 키" }) === null).toBe(true);
+    expect(
+      document.querySelector("a[href^='/settings/workspace/api-keys']") ===
+        null,
+    ).toBe(true);
     expect(document.body.textContent).not.toContain("api_key.manage");
   });
 
@@ -933,7 +938,7 @@ describe("API key", () => {
     }
   });
 
-  test("폐기는 확인 뒤에 하고 행이 폐기됨으로 바뀐다", async () => {
+  test("폐기는 확인 뒤에 하고, 행은 접힌 폐기된 키로 옮겨 간다", async () => {
     renderAt(AGENTS, { ...ownerOk, ...keysServer([key()]) });
     const user = await setupUser();
     await user.click(
@@ -951,8 +956,11 @@ describe("API key", () => {
         screen.getAllByRole("status").map((status) => status.textContent),
       ).toContain("키를 폐기했습니다."),
     );
-    await waitFor(() => expect(cells(rows()[0])[4]).toStartWith("폐기됨"));
-    expect(screen.queryByRole("button", { name: /폐기$/ })).toBeNull();
+    const fold = await screen.findByRole("button", { name: "폐기된 키 1" });
+    expect(screen.queryAllByRole("row")).toHaveLength(0);
+    await user.click(fold);
+    expect(cells(rows()[0])[4]).toStartWith("폐기됨");
+    expect(screen.queryAllByRole("button", { name: /폐기$/ })).toHaveLength(0);
   });
 
   test("관리자가 폐기한 키는 그 사실과 까닭, 시각을 보인다", async () => {
@@ -967,6 +975,10 @@ describe("API key", () => {
         }),
       ]),
     });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "폐기된 키 1" }),
+    );
     expect(
       await screen.findByText("오너가 폐기함 · 노트북을 잃어버림"),
     ).toBeDefined();

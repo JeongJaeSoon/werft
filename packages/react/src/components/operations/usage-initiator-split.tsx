@@ -229,14 +229,14 @@ export function UsageInitiatorSplit({
         ])}
       </GridTable>
       {!threeParts && !loading && unknownLine ? (
-        <Text as="p" variant="meta" className="px-4">
+        <Text as="p" variant="meta">
           {unknownLine}
         </Text>
       ) : null}
       {/* A conversation call may cost nothing: three empty bars say nothing. */}
       {talkTotal > 0 || (unknownTalk?.call_count ?? 0) > 0 ? (
         <>
-          <Text as="p" variant="meta" id={kindsId} className="px-4">
+          <Text as="p" variant="meta" id={kindsId}>
             {messages.kinds}
           </Text>
           <GridTable aria-labelledby={kindsId} {...table}>

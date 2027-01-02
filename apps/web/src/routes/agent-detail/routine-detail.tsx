@@ -73,6 +73,7 @@ import { LoadFailure } from "../../components/load-failure.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
 import { ProposalAnswers } from "../../components/proposal-answers.tsx";
+import { OPENS_ROW, TABLE_ROW_LINK } from "../../components/row-link.ts";
 import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { OutsideLink } from "../package-security-windows.tsx";
@@ -664,7 +665,7 @@ function RoutineView({
         {/* The label column is as wide as its longest label, each on one line. */}
         <KeyValueList
           variant="grid"
-          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6 max-md:gap-x-4"
+          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
           items={[
             {
               label: t("agent.routines.detail.instructions"),
@@ -1284,7 +1285,7 @@ function RunTable({
               <TableRow
                 key={run.id}
                 data-state={run.state}
-                className={PHONE_ROW}
+                className={cn(PHONE_ROW, run.session_id && OPENS_ROW)}
               >
                 <TableCell className={PHONE_LINE}>
                   <TableTime value={run.scheduled_at} locale={locale} />
@@ -1310,9 +1311,11 @@ function RunTable({
                       </Text>
                     ) : null}
                     {underWay?.pull_request ? (
-                      <OutsideLink href={underWay.pull_request.url}>
-                        PR #{underWay.pull_request.number}
-                      </OutsideLink>
+                      <span className="relative z-1 self-start">
+                        <OutsideLink href={underWay.pull_request.url}>
+                          PR #{underWay.pull_request.number}
+                        </OutsideLink>
+                      </span>
                     ) : null}
                     {run.state === "failed" && made && made.count > 0 ? (
                       <Text variant="meta" className="whitespace-normal">
@@ -1394,7 +1397,7 @@ function RunTable({
                   className={`${RUN_FACT} as-rows:order-last as-rows:overflow-visible`}
                 >
                   {run.session_id ? (
-                    <Link asChild variant="table">
+                    <Link asChild variant="table" className={TABLE_ROW_LINK}>
                       <RouterLink
                         to="/sessions/$id"
                         params={{ id: run.session_id }}

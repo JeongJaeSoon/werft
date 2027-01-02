@@ -533,6 +533,7 @@ function Inbox() {
     );
 
   const pick = (id: string) => {
+    setFollowed(undefined);
     setPickedId(id);
     opened.show(id);
   };
@@ -814,7 +815,6 @@ function Inbox() {
             <DetailPanel
               label={t("inbox.panel")}
               closeLabel={t("inbox.panelClose")}
-              className="p-5"
               // The list's own place says that it loads or could not be read.
               hidden={
                 picked === undefined && (tab === "notice" || !notices.known)
@@ -910,7 +910,7 @@ function Inbox() {
                     <NoticeDetail
                       key={picked.id}
                       notice={picked.notice}
-                      opened={opened.open && picked.id === opened.id}
+                      chosen={picked.id === pickedId && picked.id !== followed}
                     />
                   ) : picked.request ? (
                     <>

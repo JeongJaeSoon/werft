@@ -1132,6 +1132,10 @@ describe("a session pinned to an agent release", () => {
     expect(await attentionOf(false, { spec: null })).toMatchObject({
       code: "CATALOG_MISMATCH",
     });
+    // Closed, it has no next step to be stopped.
+    expect(
+      await attentionOf(false, { spec: null, admission_state: "closed" }),
+    ).toBeNull();
   });
 
   test("a budget account's refusal is attention below the session's own limit", async () => {

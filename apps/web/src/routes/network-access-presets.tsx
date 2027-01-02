@@ -298,10 +298,7 @@ export function PendingRows({
         <Heading id={heading}>{t("networkAccess.pending.title")}</Heading>
         <Text variant="sub">{t("networkAccess.pending.body")}</Text>
       </div>
-      <RowList
-        className="[--werft-row-padding-x:var(--werft-space-4)]"
-        aria-labelledby={heading}
-      >
+      <RowList aria-labelledby={heading}>
         {rows.map((row) => {
           const twin = savedTwin(row, saved) !== undefined;
           const body = rulesBody(row.rules);

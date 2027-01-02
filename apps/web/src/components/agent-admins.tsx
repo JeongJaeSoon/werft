@@ -402,7 +402,9 @@ function AdminList({
                   <TableRow key={key}>
                     <TableCell
                       lead={<MemberPhoto name={name} photo={photo} />}
-                      summary={<TableFacts facts={[how, email]} />}
+                      summary={
+                        <TableFacts oneLine={false} facts={[how, email]} />
+                      }
                     >
                       <span className="flex min-w-0 flex-wrap items-center gap-2">
                         <Text as="span" weight="medium">

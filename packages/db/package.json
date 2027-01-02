@@ -56,6 +56,7 @@
     "./testing/session-thread": "./src/testing/session-thread.ts",
     "./testing/slack-acceptance": "./src/testing/slack-acceptance.ts",
     "./testing/spec-pins": "./src/testing/spec-pins.ts",
+    "./testing/team-talk": "./src/testing/team-talk.ts",
     "./testing/topic-turn-rows": "./src/testing/topic-turn-rows.ts",
     "./testing/turn-events": "./src/testing/turn-events.ts",
     "./testing/turn-permit": "./src/testing/turn-permit.ts",

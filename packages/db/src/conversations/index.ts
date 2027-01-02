@@ -97,6 +97,10 @@ export {
   titleDeletedAt,
   turnSourcesStand,
 } from "./deleted-sources.ts";
+export {
+  type EndedSlackThread,
+  slackThreadOfSession,
+} from "./ended-slack-thread.ts";
 export { threadEngagedBefore } from "./engaged-thread.ts";
 export {
   deleteChannelEngagements,

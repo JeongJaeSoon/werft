@@ -11,7 +11,7 @@ import {
   SheetTrigger,
   useMediaQuery,
 } from "@werft-ai/ui";
-import { Check, ChevronDown, MessageSquare, Plus, X } from "lucide-react";
+import { Check, ChevronDown, MessageSquarePlus, Plus, X } from "lucide-react";
 import { type JSX, type KeyboardEvent, useId, useRef, useState } from "react";
 
 import { useBlockText } from "./text.ts";
@@ -32,7 +32,10 @@ export interface MoveMenuProps {
   readonly onMove: (to: MoveTo) => void;
   /** Takes the focus after a move: the button goes with the place it was in. */
   readonly focusMoved?: () => void;
-  /** Kept in sight, as on the last message of the reader's; else under the pointer. */
+  /**
+   * Kept in sight; else it comes under the pointer, and where there is none
+   * the screen presses it (`data-slot="move-button"`) as the message is.
+   */
   readonly inSight?: boolean;
   readonly disabled?: boolean;
 }
@@ -67,6 +70,7 @@ export function MoveMenu({
       type="button"
       variant="ghost"
       size="icon-sm"
+      data-slot="move-button"
       aria-label={label}
       title={label}
       aria-disabled={disabled || undefined}
@@ -76,11 +80,11 @@ export function MoveMenu({
       className={cn(
         "flex-none text-muted-foreground",
         !inSight &&
-          "opacity-0 focus-visible:opacity-100 group-hover/message:opacity-100 group-data-told/message:opacity-100 data-[state=open]:opacity-100",
+          "opacity-0 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:pointer-events-none pointer-coarse:absolute pointer-coarse:right-0 pointer-coarse:bottom-0 pointer-fine:group-hover/message:opacity-100",
       )}
     >
       {current === null ? (
-        <MessageSquare aria-hidden="true" />
+        <MessageSquarePlus aria-hidden="true" />
       ) : (
         <ChevronDown aria-hidden="true" />
       )}

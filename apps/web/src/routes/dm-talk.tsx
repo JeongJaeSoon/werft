@@ -5,7 +5,9 @@ import type {
   DmHiddenTopic,
   DmTalkItem,
   DmThread,
+  TeamTalkItem,
 } from "@werft-ai/contracts";
+import { ENDED_ADMISSION_STATES } from "@werft-ai/core";
 import {
   MoveMenu,
   ThreadLine,
@@ -17,6 +19,7 @@ import {
   AgentFace,
   HandedFileCards,
   Markdown,
+  sessionStateName,
   statusDot,
 } from "@werft-ai/react/components";
 import {
@@ -33,10 +36,13 @@ import {
   StatusDot,
   Text,
 } from "@werft-ai/ui";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type MouseEvent, type ReactNode } from "react";
 import { useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { HiddenTopicText } from "../components/own-conversation-hiding.tsx";
+import {
+  HiddenTopicText,
+  topicLink,
+} from "../components/own-conversation-hiding.tsx";
 import { reasonKey } from "../components/refusal.ts";
 import { SessionStateText } from "../components/session-state.tsx";
 import { useNotify } from "../components/toast.tsx";
@@ -76,6 +82,50 @@ const MOVE_REFUSED: Readonly<Record<string, MessageKey>> = {
   agent_budget_zero: "dm.talk.move.budgetZero",
   no_active_settings: "dm.talk.move.noSettings",
 };
+
+/**
+ * How a thread stands, as its line in the talk says it: nothing of one at rest
+ * or over, which the threads' list tells.
+ */
+export const threadStanding = (
+  session: Parameters<typeof sessionStateName>[0] &
+    Pick<NonNullable<DmThread["session"]>, "admission_state">,
+): ReactNode =>
+  sessionStateName(session) === "idle" ||
+  ENDED_ADMISSION_STATES.includes(session.admission_state) ? null : (
+    <SessionStateText session={session} />
+  );
+
+/** What of a talk's lines one thread says, `of` naming the threads of each. */
+export function threadRuns<Item extends { readonly sent_at: string }>(
+  items: readonly Item[],
+  of: (item: Item) => readonly string[],
+  dayOf: (at: string) => string,
+): {
+  /** It is the last of its thread's lines in a row: the thread's own stands under it. */
+  readonly tied: ReadonlySet<Item>;
+  /** It goes on with the thread of the line before. */
+  readonly joined: ReadonlySet<Item>;
+} {
+  const only = (item: Item) => {
+    const ids = of(item);
+    return ids.length === 1 ? ids[0] : undefined;
+  };
+  const tied = new Set<Item>();
+  const joined = new Set<Item>();
+  items.forEach((item, at) => {
+    const next = items[at + 1];
+    if (
+      next !== undefined &&
+      only(item) !== undefined &&
+      only(item) === only(next) &&
+      dayOf(item.sent_at) === dayOf(next.sent_at)
+    )
+      joined.add(next);
+    else tied.add(item);
+  });
+  return { tied, joined };
+}
 
 /** The threads of the reader's own talk with the agent, as its column lists them. */
 export function DmThreadList({
@@ -126,7 +176,6 @@ export function DmThreadList({
               type="button"
               variant="outline"
               size="sm"
-              className="self-center"
               disabled={read.isFetchingNextPage}
               onClick={() => void read.fetchNextPage()}
             >
@@ -143,12 +192,14 @@ export function DmThreadList({
 function TalkThreadLine({
   agentId,
   topicId,
+  side,
   listed,
   open,
   newest,
 }: {
   readonly agentId: string;
   readonly topicId: string;
+  readonly side: "self" | "other";
   readonly listed: DmThread | undefined;
   readonly open: boolean;
   readonly newest: boolean;
@@ -160,12 +211,9 @@ function TalkThreadLine({
   return (
     <ThreadLine
       title={threadTitle(t, thread)}
+      side={side}
       open={open}
-      state={
-        newest && thread.session ? (
-          <SessionStateText session={thread.session} />
-        ) : null
-      }
+      state={newest && thread.session ? threadStanding(thread.session) : null}
       renderLink={(link) => (
         <RouterLink
           to="/dm/$agentId"
@@ -176,6 +224,22 @@ function TalkThreadLine({
       )}
     />
   );
+}
+
+/** No pointer rests on a message where a finger reads: the words are pressed. */
+function pressMove({ target, currentTarget }: MouseEvent<HTMLElement>) {
+  const on = target as Element;
+  if (
+    window.matchMedia("(pointer: coarse)").matches &&
+    on.closest("[data-slot=chat-bubble]") &&
+    !on.closest("a, button") &&
+    (document.getSelection()?.isCollapsed ?? true)
+  )
+    currentTarget
+      .querySelector<HTMLElement>(
+        "[data-slot=chat-when] [data-slot=move-button]",
+      )
+      ?.click();
 }
 
 /** These stand in the thread the message went to: its line says so. */
@@ -192,12 +256,13 @@ const threadsIn = (item: DmTalkItem) =>
       : [item.topic_id];
 
 /** The work a line answers for did not come to its end: how it was left. */
-function UnfinishedLine({
-  status,
+export function UnfinishedLine({
+  answer: { status, denied },
 }: {
-  readonly status: Exclude<TalkAnswer["status"], "completed">;
+  readonly answer: Pick<TalkAnswer, "status" | "denied">;
 }) {
   const { t } = useI18n();
+  if (status === "completed") return null;
   return (
     <Text
       as="p"
@@ -206,13 +271,13 @@ function UnfinishedLine({
       className="flex items-baseline gap-2"
     >
       <StatusDot status={statusDot("turn", status)} className="shrink-0" />
-      <span>{t(`dm.talk.ended.${status}`)}</span>
+      <span>{t(`dm.talk.ended.${denied ? "denied" : status}`)}</span>
     </Text>
   );
 }
 
 /** Said nothing, and nothing went wrong: the thread's own line has it all. */
-const silent = (item: DmTalkItem) =>
+export const silent = (item: DmTalkItem | TeamTalkItem) =>
   item.kind === "request" ||
   (item.kind === "answer" &&
     item.text === null &&
@@ -254,9 +319,12 @@ export function TalkFeed({
   const newest = new Map<string, DmTalkItem>();
   for (const item of items)
     for (const id of threadsIn(item)) newest.set(id, item);
-  const lastSent = messages.filter(({ threads }) => threads.length > 0).at(-1);
+  const { tied, joined } = threadRuns(items, threadsIn, (at) =>
+    formatDay(at, locale, now),
+  );
 
   const keyOf = (item: DmTalkItem) => item.id ?? item.sent_at;
+  const follows = new Set([...joined].map(keyOf));
   const looks = chatLooks(
     items.flatMap((item): SpokenLine[] => {
       const key = keyOf(item);
@@ -266,8 +334,6 @@ export function TalkFeed({
         return [
           {
             id: key,
-            // Words from a thread are always named: the line of the thread
-            // stands beside the name.
             speaker: `thread-${item.topic_id}`,
             words: true,
             at: item.sent_at,
@@ -303,7 +369,7 @@ export function TalkFeed({
           id={talkLineId(id)}
           // Takes the focus when a thread leads back to it.
           tabIndex={-1}
-          data-gap={look?.gap}
+          data-gap={look?.gap ?? (follows.has(id) ? "thread" : undefined)}
           className={beside ? CHAT_INDENT : undefined}
         >
           {children}
@@ -311,11 +377,16 @@ export function TalkFeed({
       </Fragment>
     );
   };
-  const threadLine = (topicId: string, item: DmTalkItem) => (
+  const threadLine = (
+    topicId: string,
+    item: DmTalkItem,
+    side: "self" | "other" = "other",
+  ) => (
     <TalkThreadLine
       key={topicId}
       agentId={agent.id}
       topicId={topicId}
+      side={side}
       listed={byId.get(topicId)}
       open={topicId === openThread}
       newest={newest.get(topicId) === item}
@@ -359,7 +430,9 @@ export function TalkFeed({
         threads={destinations}
         current={from}
         opener={began}
-        inSight={message === lastSent}
+        // With more threads than one, or no words, there is no one place to
+        // press for it.
+        inSight={message.threads.length > 1 || !message.body}
         disabled={move.isPending}
         focusMoved={() =>
           document
@@ -392,19 +465,26 @@ export function TalkFeed({
           side="self"
           author={me}
           time={<Time at={message.sent_at} />}
-          source={message.threads.length === 0 ? moveMenu(message, null) : null}
+          source={
+            message.threads.length > 1
+              ? null
+              : moveMenu(message, message.threads[0]?.topic_id ?? null)
+          }
+          onClick={pressMove}
           footer={
             <>
               <MirrorLine agentId={agent.id} message={message} />
-              {message.threads.length === 0 ? null : (
+              {message.threads.length === 0 || !tied.has(message) ? null : (
                 <ThreadLines side="self">
                   {message.threads.map(({ topic_id }) => (
                     <span
                       key={topic_id}
                       className="flex min-w-0 max-w-full items-center gap-x-3"
                     >
-                      {threadLine(topic_id, message)}
-                      {moveMenu(message, topic_id)}
+                      {message.threads.length > 1
+                        ? moveMenu(message, topic_id)
+                        : null}
+                      {threadLine(topic_id, message, "self")}
                     </span>
                   ))}
                 </ThreadLines>
@@ -469,9 +549,7 @@ export function TalkFeed({
   const drawAnswer = (answer: TalkAnswer) => {
     const notes = (
       <>
-        {answer.status === "completed" ? null : (
-          <UnfinishedLine status={answer.status} />
-        )}
+        <UnfinishedLine answer={answer} />
         {answer.files_withheld ? (
           <WithheldFiles why={answer.files_withheld} />
         ) : null}
@@ -483,18 +561,17 @@ export function TalkFeed({
       answer.id,
       wordless ? (
         <div className="flex flex-col items-start gap-1">
-          {threadLine(answer.topic_id, answer)}
           {notes}
+          {tied.has(answer) ? threadLine(answer.topic_id, answer) : null}
         </div>
       ) : (
         <ChatMessage
           side="other"
           author={agent.name}
-          named
+          named={looks.get(answer.id)?.named === true}
           face={<AgentFace agent={agent} size="lg" />}
           time={<Time at={answer.sent_at} />}
-          place={threadLine(answer.topic_id, answer)}
-          files={
+          made={
             answer.sent_files ? (
               <HandedFileCards
                 files={answer.sent_files}
@@ -502,7 +579,16 @@ export function TalkFeed({
               />
             ) : null
           }
-          footer={notes}
+          footer={
+            <>
+              {notes}
+              {tied.has(answer) ? (
+                <ThreadLines side="other">
+                  {threadLine(answer.topic_id, answer)}
+                </ThreadLines>
+              ) : null}
+            </>
+          }
         >
           {answer.text === null ? null : words(answer.text)}
         </ChatMessage>
@@ -523,7 +609,7 @@ export function TalkFeed({
           <Time at={run.sent_at} />
         </Text>
         {/* Until it has answered, only its thread says how it goes. */}
-        {newest.get(run.topic_id) === run
+        {newest.get(run.topic_id) === run && tied.has(run)
           ? threadLine(run.topic_id, run)
           : null}
       </div>,
@@ -541,8 +627,7 @@ export function TalkFeed({
       .map((topic) => (
         <li key={`h-${topic.topic_id}`} className="text-center">
           <HiddenTopicText
-            agentId={agent.id}
-            topicId={topic.topic_id}
+            link={topicLink(agent.id, topic.topic_id)}
             deletion={topic.deletion}
             in_slack={topic.in_slack}
           />

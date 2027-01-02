@@ -1,4 +1,4 @@
-# 웹 로그인 선택·팀·내 계정 연결·API key·워크스페이스 설정
+# 웹 로그인 선택·팀·내 계정 연결·API 키·워크스페이스 설정
 
 로그인 화면은 비밀번호와 켜진 로그인 공급자 중 고르게 한다(켜진 공급자가 있을 때만 그 버튼). 로그인한 사람은 사용자 줄의 "모든 팀 보기"(`/teams`)에서 팀을, 같은 메뉴에서 내 계정(언어·테마, 연동 계정, 로그인 방법, 로그인한 기기, 개인 API 키)으로, 사이드바에서 워크스페이스 설정(owner)로 간다. 화면 전체를 못 쓰는 메뉴는 `GET /v1/auth/me`의 `permissions`로 숨기고, 주소로 열면 권한 없음 안내가 보인다(owner처럼 일부만 바꿀 수 있으면 그 칸만 비활성+이유). 서버가 판정한다.
 
@@ -62,4 +62,4 @@ Preconditions: `up.sh infra/compose.mock-slack.yml`로 띄웠다. 4(Slack)를 �
 - 비밀값(key `werft_…`, invite token, 설정 링크 token)이 snapshot·state 출력에 섞인다. 화면에 key가 떠 있는 동안 snapshot을 출력하지 말고, 그 상태로 스크린샷을 남기지 않는다. 노출했으면 확인이 끝난 뒤 그 key를 폐기한다.
 - host에서 mock IdP(`packages/testkit/src/fakes/oidc-main.ts`)를 띄웠으면 `down.sh`가 모르므로 적어 둔 PID로 끈다.
 
-API key 마지막 사용 시각·발급자 이름은 아직 main에 없다. workspace는 이름·ID·사용할 모델 Card로 나뉜다. ID는 SecretField 복사, 모델은 mono Badge, 저장은 CardFooter다. 소스: `apps/web/src/routes/account.tsx`, `api-keys.tsx`, `workspace-settings.tsx`, `i18n/api-keys.ts`. 절차: [procedures.md](procedures.md) P-WEB-SETTINGS.
+소스: `apps/web/src/routes/account.tsx`, `api-keys.tsx`, `workspace-settings.tsx`, `i18n/api-keys.ts`. 절차: [procedures.md](procedures.md) P-WEB-SETTINGS.

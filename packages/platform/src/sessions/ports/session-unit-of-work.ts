@@ -253,7 +253,18 @@ export type AcceptSessionInput = {
      * in, which this one may come after. Where they already see a thread that
      * goes on from it, none is made (`continued`).
      */
-    thread?: { askedOf: string; viewer: SessionViewer };
+    thread?: {
+      askedOf: string;
+      viewer: SessionViewer;
+      /**
+       * It goes on in the chat thread that one worked in, whose channel's
+       * limits its requester is held to; `channelId` is null in a DM. Left
+       * out where a message in the thread opens it, which has the thread.
+       */
+      inChat?: { channelId: string | null };
+      /** Where nothing may go on from it, one that has nothing of it. */
+      orAnew?: true;
+    };
   };
   // The session does work another agent handed on: the handoff's id. Who
   // handed it and from where is read from that record, held here.
@@ -281,6 +292,12 @@ export type AcceptSessionResult =
   | { outcome: "carry_refused"; reason: CarryRefusal }
   /** Of `carry.thread`: `sessionId` goes on from it already. */
   | { outcome: "continued"; sessionId: SessionId }
+  /**
+   * Of `inChat`: the chat thread takes none from here, or none until what is
+   * under way there is done.
+   */
+  | { outcome: "chat_thread_gone" }
+  | { outcome: "chat_thread_busy" }
   /** Of `talkId`: the requester may not speak there (any more). */
   | { outcome: "talk_closed" }
   /** The handoff no longer waits for a session: its giver was stopped. */

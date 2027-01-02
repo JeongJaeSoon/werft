@@ -146,11 +146,11 @@ export function CheckpointTimeline({
       {held}
       <h2
         id={titleId}
-        className="m-0 mt-4 mb-2 font-medium text-control leading-5"
+        className="m-0 mt-6 mb-1 font-medium text-control leading-5"
       >
         {t("session.checkpoints.title")}
       </h2>
-      <Text variant="meta" className="m-0 mb-2 text-muted-foreground leading-4">
+      <Text variant="meta" className="m-0 mb-3 text-muted-foreground leading-5">
         {t("session.checkpoints.hint")}
       </Text>
       {noRepository ? (

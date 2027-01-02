@@ -338,7 +338,7 @@ function ServerRow({
       />
       <ChevronRight
         aria-hidden="true"
-        className="size-4 flex-none text-subtle-foreground"
+        className="size-4 flex-none text-subtle-foreground max-md:-mr-1"
       />
     </RowListItem>
   );

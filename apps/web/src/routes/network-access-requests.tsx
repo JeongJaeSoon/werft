@@ -185,10 +185,7 @@ export function AddressRequests({
           )}
         />
       ) : (
-        <RowList
-          className="[--werft-row-padding-x:var(--werft-space-4)]"
-          aria-label={t("networkAccess.tab.requests")}
-        >
+        <RowList aria-label={t("networkAccess.tab.requests")}>
           {items.map((request) => (
             <RequestRow
               key={request.id}

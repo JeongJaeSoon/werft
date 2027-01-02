@@ -50,7 +50,7 @@ import {
   toolRulesOf,
   workspacePermissionOf,
 } from "./tool-rules.ts";
-import { checkedServer } from "./workspace-mcp-records.ts";
+import { checkedServer, takesSignIns } from "./workspace-mcp-records.ts";
 
 /** Whether an agent manager turned the workspace server off for the agent. */
 export async function workspaceMcpTurnedOff(
@@ -302,6 +302,7 @@ async function serversOnFor(tx: Database, releaseId: string, lock: boolean) {
       acceptedAuthKinds: workspaceMcpServers.acceptedAuthKinds,
       authKind: workspaceMcpServers.authKind,
       connectionLayers: workspaceMcpServers.connectionLayers,
+      oauth: workspaceMcpServers.oauth,
     })
     .from(agentReleases)
     .innerJoin(agents, eq(agents.id, agentReleases.agentId))
@@ -327,6 +328,13 @@ async function serversOnFor(tx: Database, releaseId: string, lock: boolean) {
     .orderBy(asc(workspaceMcpServers.name));
   return lock ? read.for("share", { of: workspaceMcpServers }) : read;
 }
+
+/** The addresses of the servers on for the release's agent, account or none. */
+export const serverUrlsOn = async (
+  db: Database,
+  releaseId: string,
+): Promise<string[]> =>
+  (await serversOnFor(db, releaseId, false)).map(({ url }) => url);
 
 /**
  * Whose accounts of a server `turn` would use, were they connected now, in
@@ -373,7 +381,9 @@ export async function accountsUsedIn(
  * The servers on for the release's agent that `nextTurn` has no account for.
  * `takesOwn`: it takes one of a person's own; `signInAgain`: the holder's own
  * would be used in that turn, were it signed in to again; `agentAccount`: the
- * agent's is there, and this is said of its not being used.
+ * agent's is there, and this is said of its not being used; `prepared`: an
+ * account of it can be connected, which is so for nobody until an owner has
+ * finished setting the server up.
  */
 export async function serversWithoutAccount(
   db: Database,
@@ -383,6 +393,9 @@ export async function serversWithoutAccount(
   {
     id: string;
     name: string;
+    url: string;
+    ofAssistant: boolean;
+    prepared: boolean;
     takesOwn: boolean;
     signInAgain: boolean;
     agentAccount: AgentAccountSaid;
@@ -404,6 +417,9 @@ export async function serversWithoutAccount(
     .map((row) => ({
       id: row.id,
       name: row.name,
+      url: row.url,
+      ofAssistant: row.agentKind === "assistant",
+      prepared: takesSignIns(row),
       takesOwn: takesOwnAccount(row),
       signInAgain: signInAgain.some(({ id }) => id === row.id),
       agentAccount: agentAccountOff.some(({ id }) => id === row.id)
@@ -593,6 +609,9 @@ async function listOf(
     .select({
       ...rideColumns,
       network: workspaceMcpServers.network,
+      authKind: workspaceMcpServers.authKind,
+      acceptedAuthKinds: workspaceMcpServers.acceptedAuthKinds,
+      oauth: workspaceMcpServers.oauth,
       state: workspaceMcpConnections.state,
       connectedByUserId: workspaceMcpConnections.connectedByUserId,
       connectorName: users.displayName,
@@ -654,6 +673,7 @@ async function listOf(
     name: row.name,
     on: row.agentState !== "off",
     unchecked: row.network === "unchecked",
+    unprepared: !takesSignIns(row),
     state: row.state ?? "none",
     ...(agentTools.get(row.id)?.inUse ? { agentAccount: true as const } : {}),
     connectedBy:

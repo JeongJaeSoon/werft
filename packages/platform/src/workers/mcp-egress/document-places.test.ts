@@ -7,6 +7,7 @@ import {
   documentPlacePart,
 } from "../../extensions/builtin/index.ts";
 import { documentPlaceOf } from "../../extensions/index.ts";
+import type { AbsentDrive } from "../../extensions/ports/account-need-store.ts";
 import type { WorkspaceMcpSessionState } from "../ports/workspace-mcp-egress.ts";
 import { createDocumentGate, createDocumentPlaces } from "./document-places.ts";
 
@@ -44,6 +45,8 @@ type Scene = {
   folder?: McpFolder | null;
   outside?: boolean | null;
   tools?: SessionTools;
+  /** The session carries no Google Drive, and why. */
+  absent?: Omit<AbsentDrive, "server"> | null;
   /** What people wrote in the session. */
   wrote?: string[];
 };
@@ -58,6 +61,7 @@ function placesIn({
   folder = FOLDER,
   outside = false,
   tools,
+  absent,
   wrote = [`A table of sales, ${THEIRS}.`],
 }: Scene) {
   const read: unknown[] = [];
@@ -70,7 +74,9 @@ function placesIn({
       documentAsks: async () => asks,
       sessionServers: async () => [
         { name: "tracker", url: "https://tracker.example.com/mcp" },
-        { name: "google-drive", url: GOOGLE_DRIVE_MCP.url },
+        ...(absent === undefined
+          ? [{ name: "google-drive", url: GOOGLE_DRIVE_MCP.url }]
+          : []),
       ],
       sessionState: async () =>
         ({
@@ -98,6 +104,11 @@ function placesIn({
       agentAccount: { guestsIn: async () => "absent", pause: async () => null },
     }),
     tools: async () => tools ?? { refused: null, shared: false },
+    absent: {
+      driveOn: async () => absent !== null,
+      absentDrive: async () =>
+        absent ? { server: "google-drive", ...absent } : null,
+    },
     folderOf: async (_workspace, _server, subject) => {
       read.push(subject.kind);
       return folder && { folder, outside };
@@ -476,17 +487,103 @@ describe("the tool that says so", () => {
     expect(text).not.toContain("create_file");
   });
 
-  test("only a session that has Google Drive sees it and is told of it", async () => {
-    const none = partOf({
-      serverOf: async () => null,
-      placeOf: async () => null,
-    });
+  test("only an agent that has Google Drive on sees it and is told of it", async () => {
+    const none = partOf(placesIn({ answersIn: DM, absent: null }).places);
     expect(await none.instructions?.(REQUEST)).toBeNull();
     expect(await none.tools?.[0]?.availableTo?.(REQUEST)).toBe(false);
+    const noAccount = partOf(
+      placesIn({
+        answersIn: DM,
+        absent: { ofAssistant: false, account: { state: "none" } },
+      }).places,
+    );
+    expect(await noAccount.tools?.[0]?.availableTo?.(REQUEST)).toBe(true);
+    const ahead = await noAccount.instructions?.(REQUEST);
+    expect(ahead).toContain("ask no one to connect an account");
+    expect(ahead).not.toContain("Google Drive is connected here");
     const some = partOf(placesIn({ answersIn: PUBLIC }).places);
     expect(await some.instructions?.(REQUEST)).toContain("document_place");
     expect(await some.instructions?.(REQUEST)).toContain("put `'` before");
     expect(await some.tools?.[0]?.availableTo?.(REQUEST)).toBe(true);
+  });
+
+  describe("with no account there", () => {
+    const without = (
+      account: AbsentDrive["account"],
+      more: Partial<Scene> & { ofAssistant?: boolean } = {},
+    ): Scene => {
+      const { ofAssistant = false, ...scene } = more;
+      return { answersIn: DM, absent: { ofAssistant, account }, ...scene };
+    };
+
+    test("before Drive is set up, an owner has to do it first and nobody is asked to connect", async () => {
+      const text = await said(without({ state: "not_prepared" }), "google");
+      expect(text).toStartWith("Make it a file (.xlsx, .docx or .pptx)");
+      expect(text).toContain("set up first by a workspace owner");
+      expect(text).toContain("nobody can connect a Google account");
+      expect(text).toContain("what they can do is ask a workspace owner");
+      expect(text).not.toContain("is connected by");
+    });
+
+    test("once it is set up, who connects the account is told", async () => {
+      for (const [owner, who] of [
+        ["person", "the person you are answering"],
+        ["agent", "a manager of this agent"],
+        ["workspace", "a workspace owner"],
+      ] as const) {
+        const text = await said(
+          without({ state: "not_connected", owner }),
+          "google",
+        );
+        expect(text).toStartWith("Make it a file (.xlsx, .docx or .pptx)");
+        expect(text).toContain(`One is connected by ${who}`);
+        expect(text).not.toContain("set up first");
+      }
+    });
+
+    test("in a channel that takes the asker's own alone, it is asked for apart", async () => {
+      const text = await said(without({ state: "asked_apart" }), "google");
+      expect(text).toContain("Make nothing yet");
+      expect(text).toContain(
+        '`needs_own_account` with `server` "google-drive"',
+      );
+      // Nobody is asked for it on words no person wrote.
+      expect(
+        await said(without({ state: "asked_apart" }), "google", "in Archive"),
+      ).not.toContain("needs_own_account");
+    });
+
+    test("a file nobody wanted in Google is handed over with no word of it", async () => {
+      for (const account of [
+        { state: "not_prepared" },
+        { state: "not_connected", owner: "person" },
+        { state: "asked_apart" },
+      ] as const) {
+        for (const asked of ["file", "not_said"]) {
+          const text = await said(without(account), asked);
+          expect(text).toStartWith("Make it a file");
+          expect(text).not.toContain("Google");
+        }
+      }
+    });
+
+    test("the assistant, which uploads none, and a channel with tools off say that instead", async () => {
+      expect(
+        await said(
+          without({ state: "not_prepared" }, { ofAssistant: true }),
+          "google",
+        ),
+      ).toContain("you cannot upload a file to Google Drive");
+      const off: SessionTools = {
+        refused: "shared_tools_channel_off",
+      } as SessionTools;
+      expect(
+        await said(
+          without({ state: "not_prepared" }, { tools: off }),
+          "google",
+        ),
+      ).toContain("connected tools are off in this channel");
+    });
   });
 
   test("the folder, the call that makes it and who can open it are named", async () => {

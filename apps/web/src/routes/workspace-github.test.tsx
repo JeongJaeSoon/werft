@@ -21,6 +21,8 @@ import { expectPaneGap, expectStackGap } from "../test-support/stack-gap.ts";
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const PATH = "/settings/workspace/integrations/github";
+/** The part that holds the Apps and how to disconnect them. */
+const APPS_PART = `${PATH}#github-app`;
 const APPS = `/v1/workspaces/${WORKSPACE_ID}/github-apps`;
 const REPOSITORIES = `/v1/workspaces/${WORKSPACE_ID}/github-repositories`;
 const PERMISSIONS_URL =
@@ -238,7 +240,7 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
       );
       await screen.findByRole("heading", { level: 2, name: "기능" });
       const head = screen
-        .getByRole("heading", { level: 1, name: "GitHub" })
+        .getByRole("heading", { level: 1, name: "저장소와 기능" })
         .closest("[data-slot=page-header]");
       const states = Array.from(
         head?.querySelectorAll("[data-slot=status-text]") ?? [],
@@ -251,8 +253,8 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
   test("없애야 할 것이 화면에 없다", async () => {
     renderAt(PATH, routes(twoAccounts()));
     await installationTable();
-    // The App list and the installation table.
-    expect(screen.getAllByRole("table")).toHaveLength(2);
+    // The installation table, and the App list in the other part.
+    expect(screen.getAllByRole("table", { hidden: true })).toHaveLength(2);
     for (const gone of [/repositories\.yaml/, /키 교체/, /최대 권한/]) {
       expect(screen.queryByText(gone) === null).toBe(true);
     }
@@ -265,7 +267,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     const short = settingsWith([githubConnection()], {
       ceiling: { ...githubSettings().ceiling, actions: true, workflows: true },
     });
-    renderAt(PATH, routes(short));
+    renderAt(APPS_PART, routes(short));
     const need = await screen.findByText(
       /workflow 수정·CI 조회, workflow 실행 기능을 쓰려면 이 App에 Actions 쓰기, Checks 읽기, Workflows 쓰기 권한이 필요합니다/,
     );
@@ -390,7 +392,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
 
   test("⋯ 새 키 등록은 같은 연결에 같은 App ID로 키를 저장한다", async () => {
     const { api } = renderAt(
-      PATH,
+      APPS_PART,
       routes(twoAccounts(), {
         [`PUT ${APPS}/${AUTHOR_CONNECTION}`]: () =>
           json(200, {
@@ -446,7 +448,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
   });
 
   test("리뷰 승인용으로 연결할 때만 작성·승인 위험 안내를 보인다", async () => {
-    renderAt(PATH, routes(settingsWith([githubConnection()])));
+    renderAt(APPS_PART, routes(settingsWith([githubConnection()])));
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "App 추가" }));
     await user.click(
@@ -467,7 +469,10 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
   });
 
   test("App ID가 숫자만이 아니거나 계약의 최대치를 넘으면 연결이 꺼져 있고 그 이유를 말한다", async () => {
-    const { api } = renderAt(PATH, routes(settingsWith([githubConnection()])));
+    const { api } = renderAt(
+      APPS_PART,
+      routes(settingsWith([githubConnection()])),
+    );
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "App 추가" }));
     await user.click(
@@ -523,7 +528,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
   });
 
   test("App마다 역할 배지가 붙고 역할별 구획은 없다", async () => {
-    renderAt(PATH, routes(settingsWith([githubConnection(), reviewer])));
+    renderAt(APPS_PART, routes(settingsWith([githubConnection(), reviewer])));
     const table = await screen.findByRole("table", {
       name: "워크스페이스에 연결한 GitHub App",
     });
@@ -568,7 +573,7 @@ describe("GitHub 연결 › App 연결 해제", () => {
     "적어도는 다 세지 못한 때에만 쓰고, 0개에는 쓰지 않는다 (%j)",
     async (over, says) => {
       renderAt(
-        PATH,
+        APPS_PART,
         routes(settingsWith([githubConnection()]), {
           [`GET ${APPS}/${AUTHOR_CONNECTION}`]: usage(false, over),
         }),
@@ -584,7 +589,7 @@ describe("GitHub 연결 › App 연결 해제", () => {
 
   test("멤버 계정 연결에 쓰는 App은 다른 작성용 App이 있으면 해제하지 않게 한다", async () => {
     const { api } = renderAt(
-      PATH,
+      APPS_PART,
       routes(
         settingsWith([
           githubConnection(),
@@ -614,7 +619,7 @@ describe("GitHub 연결 › App 연결 해제", () => {
 
   test("영향을 읽지 못하면 해제하지 않게 한다", async () => {
     const { api } = renderAt(
-      PATH,
+      APPS_PART,
       routes(settingsWith([githubConnection()]), {
         [`GET ${APPS}/${AUTHOR_CONNECTION}`]: () =>
           json(503, {
@@ -644,7 +649,7 @@ describe("GitHub 연결 › App 연결 해제", () => {
 
   test("마지막 작성용 App은 영향을 보이고 해제한다", async () => {
     const { api } = renderAt(
-      PATH,
+      APPS_PART,
       routes(settingsWith([githubConnection()]), {
         [`GET ${APPS}/${AUTHOR_CONNECTION}`]: usage(true),
         [`DELETE ${APPS}/${AUTHOR_CONNECTION}`]: () =>
@@ -676,7 +681,7 @@ describe("GitHub 연결 › 구역의 추가 버튼 위치", () => {
   // The heading's row holds the section's main action; a button elsewhere
   // would read as belonging to another list.
   const titleRowOf = (name: string) =>
-    screen.getByRole("heading", { level: 3, name }).parentElement
+    screen.getByRole("heading", { level: 3, name, hidden: true }).parentElement
       ?.parentElement as HTMLElement;
 
   test("App 추가와 조직 추가는 각 목록의 제목 줄에 있다", async () => {
@@ -687,6 +692,7 @@ describe("GitHub 연결 › 구역의 추가 버튼 위치", () => {
     expect(
       within(titleRowOf("GitHub App")).getByRole("button", {
         name: "App 추가",
+        hidden: true,
       }),
     ).toBeDefined();
     expect(
@@ -701,20 +707,26 @@ describe("GitHub 연결 › 구역의 추가 버튼 위치", () => {
     ).toBeNull();
   });
 
-  test("설치가 없으면 조직 추가는 빈 상자 안에 있다", async () => {
-    renderAt(PATH, routes(settingsWith([githubConnection()])));
-    const empty = await screen.findByText(
-      "아직 GitHub App을 설치한 계정이 없습니다.",
+  test("App만 있으면 App 만들기가 끝난 단계이고, 다음 단계에서 그 App을 설치한다", async () => {
+    const { api } = renderAt(PATH, routes(settingsWith([githubConnection()])));
+    const user = await setupUser();
+    const install = await screen.findByRole("button", {
+      name: "조직에 설치하기",
+    });
+    expect(install.textContent).toBe("설치");
+    expect(
+      screen.queryByRole("button", { name: "GitHub App 만들기" }) === null,
+    ).toBe(true);
+    expect(
+      screen.queryByRole("heading", { name: "설치된 계정" }) === null,
+    ).toBe(true);
+    await user.click(install);
+    await waitFor(() =>
+      expect(
+        api.calls.filter(({ path }) => path.endsWith("/installations/start"))
+          .length,
+      ).toBe(1),
     );
-    const box = empty.parentElement as HTMLElement;
-    expect(
-      within(box).getByRole("button", { name: "조직 추가" }),
-    ).toBeDefined();
-    expect(
-      within(titleRowOf("설치된 계정")).queryByRole("button", {
-        name: "조직 추가",
-      }),
-    ).toBeNull();
   });
 });
 
@@ -748,9 +760,7 @@ describe("GitHub 연결 › 저장소 관리", () => {
           ),
       }),
     );
-    expect(
-      await screen.findByText("아직 GitHub App을 설치한 계정이 없습니다."),
-    ).toBeDefined();
+    await screen.findByRole("button", { name: "조직에 설치하기" });
     const held = await screen.findByRole("table", {
       name: "저장소",
     });
@@ -823,7 +833,7 @@ describe("GitHub 연결 › 설치를 마치고 돌아오면", () => {
 
 describe("GitHub 연결 › 위험 구역", () => {
   test("App 연결 해제는 행 메뉴가 아니라 페이지 맨 아래 위험 구역에 App마다 있다", async () => {
-    renderAt(PATH, routes(settingsWith([githubConnection(), reviewer])));
+    renderAt(APPS_PART, routes(settingsWith([githubConnection(), reviewer])));
     const zone = await screen.findByRole("region", { name: "위험 구역" });
     expectStackGap(zone, "var(--werft-space-section)");
     expectPaneGap(zone);

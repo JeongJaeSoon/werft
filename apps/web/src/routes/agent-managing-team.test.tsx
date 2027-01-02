@@ -3,7 +3,11 @@ import type {
   AuthMeResponse,
   ManagingTeamChangePreview,
 } from "@werft-ai/contracts";
-import { reasonOf, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
+import {
+  reasonOf,
+  refusalNote,
+  setupUser,
+} from "@werft-ai/ui/test-support/dom";
 import {
   type AgentAdminsHeld,
   agentAdminReads,
@@ -488,13 +492,20 @@ describe("새 에이전트의 담당 팀", () => {
         }),
     });
     const user = await setupUser();
-    await user.type(await screen.findByLabelText("이름"), "결제 담당");
+    // Pressed with nothing filled in, each blank is marked and the first one
+    // has the keyboard.
+    await user.click(await screen.findByRole("button", { name: "다음" }));
+    const select = screen.getByLabelText("담당 팀");
+    const name = screen.getByLabelText("이름");
+    await waitFor(() => expect(document.activeElement === select).toBe(true));
+    for (const field of [select, name])
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+    await user.type(name, "결제 담당");
     await user.clear(screen.getByLabelText("식별자"));
     await user.type(screen.getByLabelText("식별자"), "billing");
-    expect(
-      await whyNot(user, screen.getByRole("button", { name: "다음" })),
-    ).toBe("담당 팀을 고르세요.");
-    const select = screen.getByLabelText("담당 팀");
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    expect(screen.queryByLabelText("모델") === null).toBe(true);
+    expect((await refusalNote()).textContent).toContain("담당 팀을 고르세요.");
 
     await user.selectOptions(select, TEAM_ID);
     await user.click(screen.getByRole("button", { name: "다음" }));

@@ -6,12 +6,14 @@ import {
   type DmMessage,
   type DmTalkItem,
   type DmThread,
+  ENDED_ADMISSION_STATES,
   finalReplyText,
   type MessageThreadPlacer,
   type SessionId,
   type SessionStatus,
   sessionStateOf,
   type TERMINAL_TURN_STATUS_VALUES,
+  TURN_REQUEST_DENIED_REASON,
   withStoredNeutralFields,
 } from "@werft-ai/contracts";
 import {
@@ -51,6 +53,7 @@ import {
   LAST_TURN_CUT_OFF,
   previousAfterTurnResult,
   saidAfterTurn,
+  sessionAgentDeleted,
   sessionAlias,
   sessionCleanedUp,
   sessionNeedsInput,
@@ -61,7 +64,7 @@ import {
   worksInBackground,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import {
   afterTurnAnswerLate,
   sessionAnswerLate,
@@ -117,15 +120,22 @@ export const visibleWork = (
   return sql`SELECT th.topic_id, ${s}.id AS session_id
     ${fromSessions("sessions")}
     JOIN (
-      SELECT tp.id AS topic_id, COALESCE(tp.session_id,
-        ${threadWorkSession(sql`tp.agent_id`, sql`tp.id`)},
-        ${openedOnWebIn(sql`tp.id`)}) AS session_id
+      SELECT tp.id AS topic_id, ${WORK_OF_THREAD} AS session_id
       FROM conversation_topics tp
       WHERE ${shownTopic(input)} AND NOT tp.floor
       OFFSET 0) th ON th.session_id = ${s}.id
-    WHERE ${viewer === null ? sql`false` : sessionVisibleTo(db, viewer)}
-      AND NOT ${sessionCleanedUp(sql`${s}.id`)}`;
+    WHERE ${shownWork(db, viewer)}`;
 };
+
+/** The session the work of the thread `tp` is in, whoever sees it. */
+const WORK_OF_THREAD = sql`COALESCE(tp.session_id,
+  ${threadWorkSession(sql`tp.agent_id`, sql`tp.id`)},
+  ${openedOnWebIn(sql`tp.id`)})`;
+
+/** The `sessions` row read is one `viewer` sees, and no owner hid it. */
+const shownWork = (db: Database, viewer: SessionViewer | null) =>
+  sql`${viewer === null ? sql`false` : sessionVisibleTo(db, viewer)}
+    AND NOT ${sessionCleanedUp(sql`${sessionAlias("sessions")}.id`)}`;
 
 // Turn `t` is the last word on what it was asked: one the work ran again
 // after it failed is not.
@@ -146,6 +156,7 @@ export type ThreadWork = Pick<
   closed_unfinished: boolean | null;
   admin_stop: object | null;
   revoked: boolean;
+  agent_deleted: boolean;
   cut_off: boolean;
   at_save: boolean;
   holds_worker: boolean;
@@ -157,6 +168,7 @@ export const workStands = (db: Database) => {
   return sql`${s}.admission_state, ${s}.pause_reason,
     ${s}.closed_unfinished, ${s}.admin_stop,
     ${s}.execution_revoked_at IS NOT NULL AS revoked,
+    ${sessionAgentDeleted(s)} AS agent_deleted,
     ${LAST_TURN_CUT_OFF} AS cut_off, ${waitsAtSave(s)} AS at_save,
     ${s}.execution_id IS NOT NULL AS holds_worker,
     ${backgroundWork(db, s)} AS background_work,
@@ -182,6 +194,7 @@ export function threadSession(row: ThreadWork): DmThread["session"] {
       ...stands,
       termination: row.admin_stop,
       execution_revocation: row.revoked ? {} : null,
+      agent_deleted: row.agent_deleted,
       waits_at_save: row.at_save,
       ending: row.holds_worker,
     }),
@@ -202,7 +215,11 @@ const TOLD_IN_TALK: ToldIn = {
 
 /** What a thread's work told the DM, as the page's query gives it. */
 type TurnWork = { session_id: string; sequence: number; at: string } & (
-  | { kind: "answer"; status: (typeof TERMINAL_TURN_STATUS_VALUES)[number] }
+  | {
+      kind: "answer";
+      status: (typeof TERMINAL_TURN_STATUS_VALUES)[number];
+      denied: boolean | null;
+    }
   | { kind: "after_turn"; result: number }
   | {
       kind: "request";
@@ -252,6 +269,7 @@ function workItem(
         ...at,
         kind: "answer",
         status: work.kind === "answer" ? work.status : "completed",
+        ...(work.kind === "answer" && work.denied && { denied: true as const }),
         ...(answers.get(
           work.kind === "answer" ? turnName(work) : String(work.result),
         ) ?? { text: null }),
@@ -266,6 +284,14 @@ type Answers = Map<
     "text" | "sent_files" | "files_withheld" | "slack_late"
   > & { status?: "interrupted" }
 >;
+
+/** The Slack messages turns of the topic `tp` took: a `key`, `us` and `ts` each. */
+const HEARD_IN_SLACK = sql`SELECT COALESCE(q.input_id, ct.id) AS key,
+    min(${microsOf(sql`ct.created_at`)}) AS us, min(engaged.ts) AS ts
+  FROM ${TURN_FROM} ${ENGAGED}
+  WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
+    AND ${notWebTurn(sql`q.input_id`)} AND ${shownSlackMessage}
+  GROUP BY 1`;
 
 /** What each turn answered, and the files with it that people are given; no word of either for one whose own source Slack deleted. */
 async function answersOf(
@@ -471,101 +497,124 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
       // A thread that began in the talk is shown under the message it began
       // with; one from before there was a talk, by its own first message.
       const rows = rowsOf<TalkRow>(
-        await db.execute(sql`
-          WITH own_topics AS (
+        await withoutJit(db, (tx) =>
+          tx.execute(sql`
+          WITH own_topics AS MATERIALIZED (
             SELECT tp.* FROM conversation_topics tp
             WHERE ${shownTopic(input)}
-          ), said AS (
-            -- OFFSET 0 has each topic's messages looked up by its index, which
-            -- a planner that expects few topics does not.
-            SELECT tp.id AS topic_id, written.*
-            FROM own_topics tp CROSS JOIN LATERAL (
-              SELECT i.id AS key, ${microsOf(sql`i.received_at`)} AS us,
-                i.slack_ts AS ts
-              FROM conversation_inputs i
-              WHERE i.topic_id = tp.id AND i.client_message_id IS NOT NULL
-                AND ${shownWebMessage}
-              OFFSET 0) written
-            UNION ALL
-            SELECT ct.topic_id, COALESCE(q.input_id, ct.id),
-              min(${microsOf(sql`ct.created_at`)}), min(engaged.ts)
-            FROM ${TURN_FROM}
-            JOIN own_topics tp ON tp.id = ct.topic_id
-            ${ENGAGED}
-            WHERE ct.origin = 'm2' AND ${notWebTurn(sql`q.input_id`)}
-              AND ${shownSlackMessage}
-            GROUP BY 1, 2
-            UNION ALL
-            SELECT tp.id, tp.id, ${microsOf(sql`tp.created_at`)}, tp.slack_thread_ts
-            FROM own_topics tp WHERE ${SLACK_ROOT_ONLY}
           ), in_talk AS (
-            SELECT said.* FROM said JOIN own_topics o ON o.id = said.topic_id
-            WHERE o.floor
+            SELECT tp.id AS topic_id, i.id AS key,
+              ${microsOf(sql`i.received_at`)} AS us, i.slack_ts AS ts
+            FROM own_topics tp JOIN conversation_inputs i ON i.topic_id = tp.id
+            WHERE tp.floor AND i.client_message_id IS NOT NULL
+              AND ${shownWebMessage}
+            UNION ALL
+            SELECT tp.id, heard.* FROM own_topics tp
+            CROSS JOIN LATERAL (${HEARD_IN_SLACK}) heard WHERE tp.floor
           ), began AS (
-            SELECT DISTINCT ON (said.topic_id) said.*
-            FROM said JOIN own_topics o ON o.id = said.topic_id
-            WHERE NOT o.floor
-              AND NOT ${openedByPersonRoutine(sql`o.session_id`)}
-              AND NOT EXISTS (SELECT 1 FROM conversation_message_threads mt
-                WHERE mt.topic_id = o.id)
-              AND NOT EXISTS (SELECT 1 FROM in_talk
-                WHERE in_talk.ts = o.slack_thread_ts)
-            ORDER BY said.topic_id, said.us, said.key
-          ), work AS (${visibleWork(db, input, input.viewer ?? personViewer(person))}),
-          items AS (
-            SELECT topic_id, key, us, NULL::jsonb AS work FROM in_talk
+            -- Each OFFSET 0 and LIMIT has a topic's first message looked up by
+            -- its index, and only of a topic that began with one.
+            SELECT tp.id AS topic_id, first.key, first.us
+            FROM (SELECT tp.* FROM own_topics tp
+              WHERE NOT tp.floor
+                AND NOT ${openedByPersonRoutine(sql`tp.session_id`)}
+                AND NOT EXISTS (SELECT 1 FROM conversation_message_threads mt
+                  WHERE mt.topic_id = tp.id)
+                AND NOT EXISTS (SELECT 1 FROM in_talk
+                  WHERE in_talk.ts = tp.slack_thread_ts)
+              OFFSET 0) tp
+            CROSS JOIN LATERAL (
+              SELECT said.key, said.us FROM (
+                (SELECT i.id AS key, ${microsOf(sql`i.received_at`)} AS us,
+                  i.slack_ts AS ts
+                FROM conversation_inputs i
+                WHERE i.topic_id = tp.id AND i.client_message_id IS NOT NULL
+                  AND ${shownWebMessage}
+                ORDER BY i.seq LIMIT 1)
+                UNION ALL
+                ${HEARD_IN_SLACK}
+                UNION ALL
+                SELECT tp.id, ${microsOf(sql`tp.created_at`)}, tp.slack_thread_ts
+                WHERE ${SLACK_ROOT_ONLY}
+              ) said ORDER BY said.us, said.key LIMIT 1) first
+          ), threads AS MATERIALIZED (
+            SELECT tp.id AS topic_id, tp.created_at, ${WORK_OF_THREAD} AS session_id
+            FROM own_topics tp WHERE NOT tp.floor
+          ), items AS (
+            SELECT 'message' AS kind, topic_id, key, us, NULL::uuid AS session_id,
+              NULL::bigint AS row_id, NULL::text AS request_id FROM in_talk
             UNION ALL
-            SELECT topic_id, key, us, NULL FROM began
+            SELECT 'message', topic_id, key, us, NULL, NULL, NULL FROM began
             UNION ALL
-            SELECT work.topic_id, ${idOf(sql`'routine:' || work.session_id`)},
-              ${microsOf(sql`o.created_at`)}, jsonb_build_object(
-                'kind', 'routine', 'session_id', work.session_id,
-                'at', o.created_at)
-            FROM work JOIN own_topics o ON o.id = work.topic_id
-            WHERE ${openedByPersonRoutine(sql`work.session_id`)}
+            SELECT 'routine', th.topic_id,
+              ${idOf(sql`'routine:' || th.session_id`)},
+              ${microsOf(sql`th.created_at`)}, th.session_id, NULL, NULL
+            FROM threads th WHERE ${openedByPersonRoutine(sql`th.session_id`)}
             UNION ALL
-            SELECT work.topic_id, ${idOf(sql`'answer:' || t.id`)},
-              ${microsOf(sql`t.ended_at`)}, jsonb_build_object('kind', 'answer',
-                'session_id', t.session_id, 'sequence', t.sequence,
-                'at', t.ended_at, 'status', t.status)
-            FROM work JOIN turns t ON t.session_id = work.session_id
-            WHERE t.ended_at IS NOT NULL AND ${NOT_RUN_AGAIN}
-              AND ${answersTalk({ session: sql`t.session_id`, turn: sql`t.sequence` })}
+            SELECT 'answer', th.topic_id, ${idOf(sql`'answer:' || t.id`)},
+              ${microsOf(sql`t.ended_at`)}, th.session_id, t.id, NULL
+            FROM threads th JOIN turns t ON t.session_id = th.session_id
+            WHERE t.ended_at IS NOT NULL
             UNION ALL
-            SELECT work.topic_id, ${idOf(sql`'after_turn:' || after_turn.id`)},
-              ${microsOf(sql`after_turn.at`)}, jsonb_build_object('kind',
-                'after_turn', 'session_id', work.session_id, 'sequence',
-                after_turn.sequence, 'at', after_turn.at, 'result',
-                after_turn.id)
-            FROM work CROSS JOIN LATERAL (
-              SELECT e.id, e.created_at AS at, et.sequence
-              ${afterTurnResults("e", "et")}
-              WHERE ${afterTurnResultOf("e", expression(sql`work.session_id`), "0")}
-                AND ${afterTurnTelling("e", TOLD_IN_TALK)} IS NOT NULL
-                AND ${answersTalk({ session: sql`et.session_id`, turn: sql`et.sequence` })}
-            ) after_turn
+            SELECT 'after_turn', th.topic_id, ${idOf(sql`'after_turn:' || e.id`)},
+              ${microsOf(sql`e.created_at`)}, th.session_id, e.id, NULL
+            FROM threads th JOIN events e
+              ON ${afterTurnResultOf("e", expression(sql`th.session_id`), "0")}
             UNION ALL
-            SELECT work.topic_id, ${idOf(sql`'request:' || p.request_id`)},
-              ${microsOf(sql`p.created_at`)}, jsonb_build_object('kind', 'request',
-                'session_id', t.session_id, 'sequence', t.sequence,
-                'at', p.created_at, 'request_id', p.request_id, 'asks', p.kind,
-                'open', ${takesAnswers()}
-                  AND EXISTS ${actionableOfSession(db, undefined, sql`pending_requests.request_id = p.request_id`)})
-            ${fromSessions("sessions")}
-            JOIN work ON work.session_id = ${sessionAlias("sessions")}.id
-            JOIN turns t ON t.session_id = work.session_id
-            JOIN pending_requests p ON p.turn_id = t.id
+            SELECT 'request', th.topic_id, ${idOf(sql`'request:' || p.request_id`)},
+              ${microsOf(sql`p.created_at`)}, th.session_id, p.turn_id, p.request_id
+            FROM threads th JOIN pending_requests p ON p.session_id = th.session_id
             WHERE p.kind IN ('permission', 'question')
-              AND ${answersTalk({ session: sql`t.session_id`, turn: sql`t.sequence` })}
           )
-          SELECT topic_id, key, us::text AS us, work FROM items
+          -- In the page's order, and no further than it goes: whether an item
+          -- is told to the reader costs far more than where it stands.
+          SELECT items.topic_id, items.key, items.us::text AS us, told.work
+          FROM (SELECT * FROM items
           ${
             cursor === null
               ? sql``
               : sql`WHERE (us, key) < (${cursor.us}::numeric, ${cursor.id}::uuid)`
           }
-          ORDER BY items.us DESC, key DESC
+            ORDER BY us DESC, key DESC OFFSET 0) items
+          LEFT JOIN LATERAL (
+            SELECT CASE items.kind
+              WHEN 'routine' THEN (
+                SELECT jsonb_build_object('kind', 'routine',
+                  'session_id', items.session_id, 'at', tp.created_at)
+                FROM conversation_topics tp WHERE tp.id = items.topic_id)
+              WHEN 'answer' THEN (
+                SELECT jsonb_build_object('kind', 'answer',
+                  'session_id', t.session_id, 'sequence', t.sequence,
+                  'at', t.ended_at, 'status', t.status, 'denied',
+                  t.terminal_reason = ${TURN_REQUEST_DENIED_REASON}::text)
+                FROM turns t WHERE t.id = items.row_id AND ${NOT_RUN_AGAIN}
+                  AND ${answersTalk({ session: sql`t.session_id`, turn: sql`t.sequence` })})
+              WHEN 'after_turn' THEN (
+                SELECT jsonb_build_object('kind', 'after_turn',
+                  'session_id', e.session_id, 'sequence', et.sequence,
+                  'at', e.created_at, 'result', e.id)
+                ${afterTurnResults("e", "et")}
+                WHERE e.id = items.row_id
+                  AND ${afterTurnTelling("e", TOLD_IN_TALK)} IS NOT NULL
+                  AND ${answersTalk({ session: sql`et.session_id`, turn: sql`et.sequence` })})
+              WHEN 'request' THEN (
+                SELECT jsonb_build_object('kind', 'request',
+                  'session_id', t.session_id, 'sequence', t.sequence,
+                  'at', p.created_at, 'request_id', p.request_id,
+                  'asks', p.kind, 'open', ${takesAnswers()}
+                    AND EXISTS ${actionableOfSession(db, undefined, sql`pending_requests.request_id = p.request_id`)})
+                FROM pending_requests p JOIN turns t ON t.id = p.turn_id
+                WHERE p.request_id = items.request_id
+                  AND ${answersTalk({ session: sql`t.session_id`, turn: sql`t.sequence` })})
+              END AS work
+            ${fromSessions("sessions")}
+            WHERE ${sessionAlias("sessions")}.id = items.session_id
+              AND ${shownWork(db, input.viewer ?? personViewer(person))}
+            OFFSET 0) told ON true
+          WHERE items.kind = 'message' OR told.work IS NOT NULL
+          ORDER BY items.us DESC, items.key DESC
           LIMIT ${input.limit + 1}`),
+        ),
       );
       const page = rows.slice(0, input.limit).reverse();
       const messageRows = page.filter((row) => row.work === null);
@@ -672,40 +721,55 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
           first_web_at: Date | string | null;
           first_other_at: Date | string | null;
           open: boolean;
+          root_deleted: boolean;
           from_talk: DmThread["from_talk"];
         } & ThreadWork
       >(
-        await db.execute(sql`
-          WITH work AS (${visibleWork(db, input, personViewer(person))}),
-          standing AS (
-            SELECT work.topic_id, ${s}.id AS session_id, ${s}.status,
-              ${s}.updated_at, ${worksInBackground(s)} AS behind,
-              ${servedTitle("sessions", { db, viewer: { userId: person, apiKeyId: null } })} AS title,
-              ${sessionNeedsInput(db)} AS needs_input
-            ${fromSessions("sessions")} JOIN work ON work.session_id = ${s}.id
-          ), listed AS (
+        await withoutJit(db, (tx) =>
+          tx.execute(sql`
+          WITH own_topics AS MATERIALIZED (
             SELECT tp.id, tp.created_at, tp.slack_channel_id, tp.slack_thread_ts,
-              standing.session_id, standing.title, standing.status,
-              standing.needs_input, at_work.open,
-              CASE WHEN standing.needs_input THEN 0
-                WHEN at_work.open OR standing.behind
-                  OR standing.status IN (${sqlLiterals(["queued", ...IN_FLIGHT_STATUSES])})
-                  THEN 1 ELSE 2 END AS rank,
-              GREATEST(tp.created_at, standing.updated_at,
-                (SELECT max(i.received_at) FROM conversation_inputs i
-                  WHERE i.topic_id = tp.id AND i.client_message_id IS NOT NULL),
-                (SELECT max(COALESCE(ct.ended_at, ct.created_at))
-                  FROM conversation_turns ct
-                  WHERE ct.topic_id = tp.id AND ct.origin = 'm2')) AS last_at
+              tp.slack_team_id, ${WORK_OF_THREAD} AS work_id
             FROM conversation_topics tp
-            LEFT JOIN standing ON standing.topic_id = tp.id
-            CROSS JOIN LATERAL (SELECT EXISTS (
-              SELECT 1 FROM conversation_turns ct
-              WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
-                AND ct.state = 'running') AS open) at_work
             WHERE ${shownTopic(input)} AND NOT tp.floor
               ${input.topicId === undefined ? sql`` : sql`AND tp.id = ${input.topicId}::uuid`}
-              ${input.sessionId === undefined ? sql`` : sql`AND standing.session_id = ${input.sessionId}::uuid`}
+          ), lasted AS MATERIALIZED (
+            -- Of all the threads at once: asked of each, the planner may read
+            -- every message and turn there is for each.
+            SELECT was.topic_id, max(was.at) AS at, bool_or(was.open) AS open
+            FROM (
+              SELECT tp.id AS topic_id, tp.created_at AS at, false AS open
+              FROM own_topics tp
+              UNION ALL
+              SELECT tp.id, i.received_at, false
+              FROM own_topics tp JOIN conversation_inputs i ON i.topic_id = tp.id
+              WHERE i.client_message_id IS NOT NULL
+              UNION ALL
+              SELECT tp.id, COALESCE(ct.ended_at, ct.created_at),
+                ct.state = 'running'
+              FROM own_topics tp JOIN conversation_turns ct ON ct.topic_id = tp.id
+              WHERE ct.origin = 'm2'
+            ) was GROUP BY was.topic_id
+          ), listed AS (
+            SELECT tp.id, tp.created_at, tp.slack_channel_id, tp.slack_thread_ts,
+              tp.slack_team_id, standing.session_id, standing.status, lasted.open,
+              CASE WHEN standing.needs_input THEN 0
+                WHEN lasted.open OR standing.behind
+                  OR standing.status IN (${sqlLiterals(["queued", ...IN_FLIGHT_STATUSES])})
+                  THEN 1
+                WHEN standing.ended THEN 3 ELSE 2 END AS rank,
+              GREATEST(lasted.at, standing.updated_at) AS last_at
+            FROM own_topics tp JOIN lasted ON lasted.topic_id = tp.id
+            -- OFFSET 0 has each thread's session looked up by its id.
+            LEFT JOIN LATERAL (
+              SELECT ${s}.id AS session_id, ${s}.status, ${s}.updated_at,
+                ${s}.admission_state IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) AS ended,
+                ${worksInBackground(s)} AS behind,
+                ${sessionNeedsInput(db)} AS needs_input
+              ${fromSessions("sessions")} WHERE ${s}.id = tp.work_id
+                AND ${shownWork(db, personViewer(person))}
+              OFFSET 0) standing ON true
+            ${input.sessionId === undefined ? sql`` : sql`WHERE standing.session_id = ${input.sessionId}::uuid`}
           ), page AS (
             SELECT l.*, ${microsOf(sql`l.last_at`)} AS us FROM listed l
             ${
@@ -716,14 +780,34 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             }
             ORDER BY l.rank, us DESC, l.id DESC
             LIMIT ${input.limit + 1}
+          ), first_web AS (
+            -- This and first_other of the page's threads at once, as lasted is.
+            SELECT DISTINCT ON (o.topic_id) o.topic_id, i.id, i.received_at
+            FROM (
+              SELECT page.id AS topic_id, said.id AS input_id
+              FROM page JOIN conversation_inputs said ON said.topic_id = page.id
+              UNION ALL
+              SELECT page.id, mt.message_id
+              FROM page JOIN conversation_message_threads mt ON mt.topic_id = page.id
+            ) o JOIN conversation_inputs i ON i.id = o.input_id
+            WHERE i.client_message_id IS NOT NULL AND NOT ${WORDS_GONE}
+            ORDER BY o.topic_id, i.received_at, i.seq
+          ), first_other AS (
+            SELECT ct.topic_id, min(ct.created_at) AS at
+            FROM ${TURN_FROM} JOIN page ON page.id = ct.topic_id
+            WHERE ct.origin = 'm2' AND ${notWebTurn(sql`q.input_id`)}
+            GROUP BY ct.topic_id
           )
           SELECT tp.id, tp.rank, tp.us::text AS us, tp.created_at, tp.last_at,
             tp.slack_channel_id, tp.slack_thread_ts, tp.open, tp.session_id,
-            tp.title, tp.status, stands.*,
+            tp.status, stands.*,
+            EXISTS (SELECT 1 FROM deleted_sources d
+              WHERE d.workspace_id = ${input.workspaceId}::uuid
+                AND d.team_id = tp.slack_team_id
+                AND d.channel_id = tp.slack_channel_id
+                AND d.ts = tp.slack_thread_ts) AS root_deleted,
             first_web.id AS first_web_id, first_web.received_at AS first_web_at,
-            COALESCE((SELECT min(ct.created_at) FROM ${TURN_FROM}
-              WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
-                AND ${notWebTurn(sql`q.input_id`)}),
+            COALESCE(first_other.at,
               CASE WHEN ${SLACK_ROOT_ONLY} THEN tp.created_at END
             ) AS first_other_at,
             coalesce((SELECT jsonb_agg(jsonb_build_object(
@@ -734,19 +818,15 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               WHERE mt.topic_id = tp.id AND mt.session_turn IS NOT NULL
                 AND tp.session_id IS NOT NULL), '[]'::jsonb) AS from_talk
           FROM page tp
+          LEFT JOIN first_web ON first_web.topic_id = tp.id
+          LEFT JOIN first_other ON first_other.topic_id = tp.id
           LEFT JOIN LATERAL (
-            SELECT i.id, i.received_at FROM conversation_inputs i
-            WHERE i.client_message_id IS NOT NULL AND (i.topic_id = tp.id
-              OR i.id IN (SELECT mt.message_id FROM conversation_message_threads mt
-                WHERE mt.topic_id = tp.id))
-              AND NOT ${WORDS_GONE}
-            ORDER BY i.received_at, i.seq LIMIT 1
-          ) first_web ON true
-          LEFT JOIN LATERAL (
-            SELECT ${workStands(db)}
+            SELECT ${servedTitle("sessions", { db, viewer: { userId: person, apiKeyId: null } })} AS title,
+              ${workStands(db)}
             ${fromSessions("sessions")} WHERE ${s}.id = tp.session_id
           ) stands ON true
           ORDER BY tp.rank, tp.us DESC, tp.id DESC`),
+        ),
       );
       const page = rows.slice(0, input.limit);
       const texts = await inputTexts(
@@ -756,23 +836,39 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
         ),
       );
       const last = page[page.length - 1];
-      return {
-        items: page.map(
-          (row): DmThread => ({
-            id: row.id,
-            session: threadSession(row),
-            started_at: iso(row.created_at),
-            last_activity_at: iso(row.last_at),
-            first_message: firstMessageOf(row, texts),
-            open: row.open,
-            slack_thread: slackThreadOf(
-              row.slack_channel_id,
-              row.slack_thread_ts,
-            ),
-            group: DM_THREAD_GROUP_VALUES[row.rank] ?? "resting",
-            from_talk: row.from_talk,
-          }),
+      const items = page.map(
+        (row): DmThread => ({
+          id: row.id,
+          session: threadSession(row),
+          started_at: iso(row.created_at),
+          last_activity_at: iso(row.last_at),
+          first_message: firstMessageOf(row, texts),
+          open: row.open,
+          slack_thread: slackThreadOf(
+            row.slack_channel_id,
+            row.slack_thread_ts,
+          ),
+          group: DM_THREAD_GROUP_VALUES[row.rank] ?? "resting",
+          from_talk: row.from_talk,
+        }),
+      );
+      const deleted = new Set(
+        page.flatMap((row) => (row.root_deleted ? [row.id] : [])),
+      );
+      const unnamed = await topicHeads(
+        db,
+        input,
+        items.flatMap(({ id, session, first_message }) =>
+          session === null &&
+          first_message?.source === "slack" &&
+          !deleted.has(id)
+            ? [id]
+            : [],
         ),
+      );
+      return {
+        items,
+        unnamed: new Map(unnamed.map((topic) => [topic.id, placeOf(topic)])),
         nextCursor:
           rows.length > input.limit && last !== undefined
             ? encodeRankedCursor({ rank: last.rank, us: last.us, id: last.id })

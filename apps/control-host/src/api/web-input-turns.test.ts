@@ -214,6 +214,17 @@ describe("a web input's turn start", () => {
     expect(await given("team")).toEqual([undefined, undefined]);
   });
 
+  test("a person waits for an answer one to one; a team's talk is also people's own, so none is promised there", async () => {
+    for (const [place, expected] of [
+      ["dm", true],
+      ["team", undefined],
+    ] as const) {
+      const d = doubles({ place });
+      await d.turns.start(request());
+      expect(d.queued[0]?.[0].answer_expected).toBe(expected);
+    }
+  });
+
   test("too long, no active release, a connection gone or a runtime this build does not run: nothing is written", async () => {
     const cases: [ReturnType<typeof doubles>, WebInputTurnRequest, string][] = [
       [

@@ -23,22 +23,20 @@ import {
   CommandSearch,
   type CommandSearchItem,
 } from "../patterns/command-search.tsx";
-import { DiffStat } from "../patterns/compact-list.tsx";
 import { ConfirmDialog } from "../patterns/confirm-dialog.tsx";
 import { DangerZone, DangerZoneRow } from "../patterns/danger-zone.tsx";
-import { DestructiveActionDialog } from "../patterns/destructive-action-dialog.tsx";
 import {
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
   DetailPanelTrigger,
 } from "../patterns/detail-panel.tsx";
+import { DiffStat } from "../patterns/diff-stat.tsx";
 import { EmptyState } from "../patterns/empty-state.tsx";
 import { ErrorState } from "../patterns/error-state.tsx";
 import { KeyValueList } from "../patterns/key-value-list.tsx";
 import { Pagination } from "../patterns/pagination.tsx";
 import { RequestCard } from "../patterns/request-card.tsx";
-import { SideNavSections } from "../patterns/side-nav.tsx";
 import { StatCard } from "../patterns/stat-card.tsx";
 import { Avatar, avatarInitials } from "../primitives/avatar.tsx";
 import { Badge } from "../primitives/badge.tsx";
@@ -260,7 +258,7 @@ function PanelListDemo(): JSX.Element {
 
 export interface GalleryProps {
   /** Rendered open so the snapshot covers dialog layout at every width. */
-  readonly openDialog?: "confirm" | "destructive" | "command" | undefined;
+  readonly openDialog?: "confirm" | "command" | undefined;
 }
 
 export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
@@ -550,37 +548,6 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
         </CardFooter>
       </Card>
 
-      <h2>SideNavSections</h2>
-      <SideNavSections
-        aria-label="Slack 구역"
-        closeLabel="닫기"
-        groups={[
-          {
-            items: [
-              { id: "gallery-app", label: "앱" },
-              { id: "gallery-channels", label: "채널" },
-            ],
-          },
-          {
-            label: "관리",
-            items: [{ id: "gallery-danger", label: "위험 구역" }],
-          },
-        ]}
-      >
-        <div className="flex flex-col gap-8">
-          {[
-            ["gallery-app", "앱"],
-            ["gallery-channels", "채널"],
-            ["gallery-danger", "위험 구역"],
-          ].map(([id, title]) => (
-            <section key={id} id={id} tabIndex={-1}>
-              <h3>{title}</h3>
-              <p>청구서 문의에 답하고 환불을 접수합니다.</p>
-            </section>
-          ))}
-        </div>
-      </SideNavSections>
-
       <h2>Table · Pagination</h2>
       {/* Cost is the last column with its sum under it; the long title ends in "…". */}
       <div>
@@ -675,15 +642,6 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
         title="세션을 일시 정지할까요?"
         consequence="실행 중인 턴은 마무리하고, 대기 중인 지시는 그대로 남습니다."
         confirmLabel="일시 정지"
-        onConfirm={noop}
-      />
-      <DestructiveActionDialog
-        open={openDialog === "destructive"}
-        onOpenChange={noop}
-        title="에이전트를 보관할까요?"
-        consequence="카드와 release가 비활성화되고, 끝나지 않은 세션은 종료됩니다."
-        resourceName="결제 담당"
-        confirmLabel="보관"
         onConfirm={noop}
       />
       <CommandSearch

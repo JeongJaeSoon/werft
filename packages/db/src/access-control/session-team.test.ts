@@ -6,7 +6,10 @@ import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionFleet } from "../index.ts";
+import {
+  createPostgresSessionFleet,
+  createPostgresSessionReader,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -484,6 +487,37 @@ describe("a session shared with the team, as its agent changes teams", () => {
       { session: false, spans: 0, named: 0 },
       all,
     ]);
+  });
+
+  test("whoever a session is shared with reads its agent's character with its name, and neither where the agent is kept from them", async () => {
+    const w = await world();
+    const { id } = await w.session();
+    await w.share(id, "people", ["outsider"]);
+    const character = { kind: "octopus", color: "teal" } as const;
+    await db
+      .update(agents)
+      .set({ characterKind: character.kind, characterColor: character.color })
+      .where(eq(agents.id, w.agentId));
+    const agentOf = async () => {
+      const read = await createPostgresSessionReader(db).getSession(w.ws, id, {
+        userId: idOf(w.people.outsider),
+        apiKeyId: null,
+        agentIds: [],
+      });
+      return { agent: read?.agent, agent_hidden: read?.agent_hidden };
+    };
+    expect(await agentOf()).toMatchObject({
+      agent: { id: w.agentId, character },
+      agent_hidden: false,
+    });
+    await db
+      .insert(agentUsage)
+      .values({ agentId: w.agentId, workspaceId: w.ws, scope: "private" })
+      .onConflictDoUpdate({
+        target: agentUsage.agentId,
+        set: { scope: "private" },
+      });
+    expect(await agentOf()).toEqual({ agent: null, agent_hidden: true });
   });
 
   test("a session made at the very moment of the change is the new team's alone", async () => {

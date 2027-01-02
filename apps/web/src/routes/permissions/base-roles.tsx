@@ -90,11 +90,9 @@ export function baseRoleOf(id: string | undefined): BaseRoleId | undefined {
 }
 
 export function BaseRoleList({
-  picked,
   onPick,
   onWhole,
 }: {
-  readonly picked: Pick;
   readonly onPick: (next: Pick) => void;
   readonly onWhole: () => void;
 }) {
@@ -128,7 +126,6 @@ export function BaseRoleList({
             cells: [t(can).split("\n").join(", "), t(PLACES[place].name)],
           };
         })}
-        picked={picked}
         onPick={onPick}
       />
     </SettingsSection>

@@ -110,7 +110,11 @@ export function ResultText({
   return result === "succeeded" ? (
     <span className="text-subtle-foreground">{m.results.succeeded}</span>
   ) : (
-    <Marked mark={<ResultMark result={result} />}>{m.results[result]}</Marked>
+    // Its words are what is wrong, so they wrap and are never cut.
+    <span className="inline-flex items-center gap-2 align-bottom">
+      <ResultMark result={result} />
+      {m.results[result]}
+    </span>
   );
 }
 
@@ -203,8 +207,7 @@ export function Swatch({
   );
 }
 
-export const CARD =
-  "min-w-0 rounded-card bg-card p-4 text-card-foreground shadow-card";
+export const CARD = "min-w-0 border-t py-4 text-card-foreground";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2";

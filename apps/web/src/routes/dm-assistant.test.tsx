@@ -61,7 +61,7 @@ describe("내 비서의 대화", () => {
     expect(box.value).toBe(`${assistantKo["assistant.first.mail"]}!`);
   });
 
-  test("탭은 대화, 루틴, 기억이고 팀의 대화와 세션과 기억 버튼은 없다", async () => {
+  test("탭은 대화, 루틴, 기억이고 팀의 대화는 없다", async () => {
     renderAt(AT, {
       ...assistantWorld(),
       "GET /v1/assistant/routines": () =>
@@ -75,7 +75,6 @@ describe("내 비서의 대화", () => {
         .getAllByRole("link")
         .map((link) => link.textContent),
     ).toEqual(["대화", "루틴", "기억"]);
-    expect(screen.queryByRole("button", { name: /세션과 기억/ })).toBeNull();
     await (await setupUser()).click(
       within(tabs).getByRole("link", { name: "루틴" }),
     );

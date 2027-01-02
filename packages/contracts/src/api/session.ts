@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { releaseLabelSchema } from "../agents/agents.ts";
+import { agentCharacterSchema } from "../agents/character.ts";
 import { securityLevelSchema } from "../agents/isolation.ts";
 import {
   slackPermalinkSchema,
@@ -641,12 +642,13 @@ export const sessionSummarySchema = z.object({
         .default(null),
       // Null from a server before the field, for the same rollout reason.
       archived: z.boolean().nullable().default(null),
+      character: agentCharacterSchema.optional(),
     })
     .nullable()
     .default(null)
     .meta({
       description:
-        "The agent the session was created for and the settings it is pinned to: `settings_label` is their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `settings_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `settings_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `settings_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for an old session created without an agent.",
+        "The agent the session was created for, its `character` (the drawing beside its name, absent from a server older than the field) and the settings it is pinned to: `settings_label` is their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `settings_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `settings_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `settings_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for an old session created without an agent.",
     }),
   preview: z.boolean().default(false).meta({
     description:
@@ -677,7 +679,7 @@ export const sessionSummarySchema = z.object({
   status: sessionStatusSchema.meta({ description: STATUS_PROJECTION }),
   state: z.enum(SESSION_STATE_VALUES).optional().meta({
     description:
-      "What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `background` (no turn is open, and work the last one started still runs), `idle`, `queued`, `running`. Absent from a server older than the field.",
+      "What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, an emergency stop holds, or its agent was deleted), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `background` (no turn is open, and work the last one started still runs), `idle`, `queued`, `running`. Absent from a server older than the field.",
   }),
   state_reason: z.enum(SESSION_STATE_REASON_VALUES).nullable().optional().meta({
     description:

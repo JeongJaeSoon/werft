@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useBlocker } from "@tanstack/react-router";
 import { isApiError, unwrap } from "@werft-ai/client";
 import type {
   PermissionPolicy,
@@ -35,7 +34,7 @@ import {
   useActiveTabInView,
 } from "../../components/tab-row.ts";
 import { ToastProvider, useNotify } from "../../components/toast.tsx";
-import { useOpened } from "../../components/window-steps.tsx";
+import { useAskFirst, useOpened } from "../../components/window-steps.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { MemberAccess, PermissionMatrix } from "./access.tsx";
 import { Assignments } from "./assignments.tsx";
@@ -109,7 +108,7 @@ function Editor({
   const cache = useQueryClient();
   const notify = useNotify();
   // "roles:…", or the assigned "user:…" and "team:…".
-  const opened = useOpened("entry");
+  const opened = useOpened("entry", "open");
   const [kind, id] = opened.id?.split(/:(.*)/s) ?? [];
   const [tab, setTab] = useState(
     kind === "user" || kind === "team" ? kind : "edit",
@@ -192,12 +191,10 @@ function Editor({
     held !== data.revision || isApiError(error, "REVISION_CONFLICT");
   const pending = save.isPending || review.isPending;
   const unsaved = !!draft || !!imported?.text.trim();
-  const leaving = useBlocker({
-    shouldBlockFn: ({ current, next }) =>
-      unsaved && current.pathname !== next.pathname,
-    enableBeforeUnload: () => unsaved,
-    withResolver: true,
-  });
+  const { asking } = useAskFirst(
+    (from, to) => unsaved && from.pathname !== to.pathname,
+    () => unsaved,
+  );
 
   // The buttons that opened and closed the review are gone once it does.
   const reviewing = preview !== null;
@@ -265,16 +262,12 @@ function Editor({
   return (
     <Page title={t("menu.roles")} actions={preview ? null : files}>
       <ConfirmDialog
-        open={leaving.status === "blocked"}
-        onOpenChange={(open) => {
-          if (!open) leaving.reset?.();
-        }}
+        {...asking}
         title={t("agents.flow.leaveTitle")}
         consequence={t("permissions.leaveConsequence")}
         confirmLabel={t("agents.flow.leave")}
         cancelLabel={t("agents.flow.stay")}
         tone="danger"
-        onConfirm={() => leaving.proceed?.()}
       />
       <ConfirmDialog
         open={resetting}
@@ -341,7 +334,7 @@ function Editor({
       ) : null}
       {/* The column is a box inside: Chromium up to 158 gives a container query
           in a flex fieldset no height once the fieldset gains a child. */}
-      <fieldset disabled={pending || stale} className="min-w-0">
+      <fieldset disabled={pending || stale} className="flex min-w-0 flex-col">
         <div className="flex min-w-0 flex-col gap-6">
           {preview ? (
             <Review data={data} preview={preview} titleRef={reviewTitle} />
@@ -413,6 +406,7 @@ function Editor({
               aria-label={t(
                 preview ? "permissions.review" : "permissions.pending",
               )}
+              data-keep=""
               className="sticky bottom-(--werft-shell-foot) z-10 flex flex-wrap items-center justify-end gap-2 border-t bg-background py-3"
             >
               {preview ? (

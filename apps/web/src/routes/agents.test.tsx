@@ -675,8 +675,9 @@ describe("에이전트 목록", () => {
           link.getAttribute("aria-label") ?? link.textContent,
           link.getAttribute("href"),
         ]);
+    // The reader is in its team; what they read no summary of opens their own.
     expect(links(on.name)).toEqual([
-      [on.name, `/dm/${on.id}`],
+      [on.name, `/dm/${on.id}?tab=team`],
       [`${on.name} 상세 보기`, `/agents/${on.id}`],
     ]);
     // Nobody can talk to it yet.

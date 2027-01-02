@@ -3086,7 +3086,8 @@ describe("스킬을 켠 결과", () => {
       apiError(400, "BAD_REQUEST", "The repository is removed", false, {
         reason_code: "repository_removed",
       }),
-      "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.",
+      // The page reads it active again.
+      "요청을 보낸 때 저장소가 제거되어 있어 적용하지 않았습니다.",
     ],
   ])("거절 %s는 그 이유의 문장으로 보인다", async (_code, refusal, text) => {
     renderAt(PAGE, {
@@ -6866,9 +6867,9 @@ describe("제거와 되살리기를 지난 쓰기", () => {
     expect(said(QUEUED)).toBe(true);
   });
 
-  test("되살아난 뒤에야 읽은 제거 거절은 그 저장소에서 말하고, 그 뒤 세대가 오르면 지운다", async () => {
+  test("되살아난 뒤에야 읽은 제거 거절은 요청에 일어난 일로 말하고, 그 뒤 세대가 오르면 지운다", async () => {
     const REFUSED =
-      "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.";
+      "요청을 보낸 때 저장소가 제거되어 있어 적용하지 않았습니다.";
     let generation = GENERATION;
     const { services } = renderAt(PAGE, {
       ...asOwner,
@@ -6976,7 +6977,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
 
   test("세대를 보이지 않는 응답으로 되살아남을 읽은 제거 거절도, 이미 읽은 세대까지만 말한다", async () => {
     const REFUSED =
-      "제거된 저장소입니다. 같은 GitHub 저장소를 다시 추가하면 되살아납니다.";
+      "요청을 보낸 때 저장소가 제거되어 있어 적용하지 않았습니다.";
     let generation: typeof GENERATION | undefined = GENERATION;
     let reads = 0;
     let holdLibrary = false;

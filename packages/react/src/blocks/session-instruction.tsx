@@ -237,7 +237,7 @@ export function Instruction({
             channel={turn.slack_channel}
             permalink={turn.slack_permalink}
           />
-        ) : turn.channel ? (
+        ) : turn.channel && turn.channel !== "web" ? (
           t(`session.channel.${turn.channel}`)
         ) : null
       }

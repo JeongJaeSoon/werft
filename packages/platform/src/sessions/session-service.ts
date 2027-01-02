@@ -487,7 +487,7 @@ export function createSessionService(deps: SessionServiceDeps) {
   };
   return {
     ...service,
-    ...sessionThreads(deps, reads, start, service.appendMessage),
+    ...sessionThreads(deps, reads, start, refusals, service.appendMessage),
   };
 }
 

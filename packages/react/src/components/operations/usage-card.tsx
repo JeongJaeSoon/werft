@@ -37,7 +37,6 @@ export type UsageCardProps = UsageCardViews & {
   readonly aside?: ReactNode | undefined;
   /** One meta line under the title. */
   readonly description?: ReactNode | undefined;
-  /** Laid edge to edge: a table pads its own rows, other content `px-4`. */
   readonly children: ReactNode;
   /** One meta line under the content. */
   readonly note?: ReactNode | undefined;
@@ -50,7 +49,7 @@ export const TABLE_SLOT = { "data-slot": "table" } as const;
 export const HEAD_SLOT = { "data-slot": "table-head" } as const;
 export const ROW_SLOT = { "data-slot": "table-row" } as const;
 
-/** One card of the usage grid, its title inside the frame. */
+/** One part of the usage grid, its title under the line that begins it. */
 export function UsageCard({
   card,
   views,
@@ -69,17 +68,14 @@ export function UsageCard({
       data-card={card}
       aria-labelledby={titleId}
       className={cn(
-        "flex min-w-0 flex-1 flex-col gap-2 rounded-card bg-card py-4 text-card-foreground shadow-card",
-        // A table's first column starts under the title, its lines at the
-        // card's edge. A stacked row has no cell padding, so its table takes
-        // the inset.
-        "[--werft-table-line-inset:--spacing(0)] [--werft-table-padding-x:var(--werft-space-4)] [--werft-table-row-radius:--spacing(0)] [&_[data-narrow]]:px-4 md:[&_[data-slot=table-container]]:mx-0",
+        // A table's first column starts under the title, on the card's edge.
+        "flex min-w-0 flex-1 flex-col gap-2 border-t py-4 text-card-foreground [--werft-table-padding-x:--spacing(0)] [--werft-table-row-radius:--spacing(0)]",
         className,
       )}
     >
       <div
         className={cn(
-          "flex items-start justify-between gap-3 px-4",
+          "flex items-start justify-between gap-3",
           // The views' control is 32px; a title alone keeps its own height.
           views && "min-h-8",
         )}
@@ -107,7 +103,7 @@ export function UsageCard({
       </div>
       {children}
       {note ? (
-        <Text as="p" variant="meta" className="m-0 px-4">
+        <Text as="p" variant="meta" className="m-0">
           {note}
         </Text>
       ) : null}
@@ -133,7 +129,7 @@ export function UsageGrid({
 }): JSX.Element {
   return (
     <div className="@container/usage min-w-0">
-      <div className="grid grid-cols-1 gap-4 @4xl/usage:grid-cols-12">
+      <div className="grid grid-cols-1 gap-4 md:gap-x-(--werft-column-gap) @4xl/usage:grid-cols-12">
         {children}
       </div>
     </div>

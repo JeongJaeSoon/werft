@@ -70,7 +70,7 @@ export function HomeCost({
         </MoreLink>
       }
     >
-      <Card className="min-w-0 gap-3 p-4">
+      <Card className="min-w-0">
         {series.isError ? (
           <LoadFailure
             error={series.error}

@@ -224,8 +224,11 @@ export const settledRequestSchema = z.object({
         question_id: z.string().min(1),
         selected_option_ids: z.array(z.string()),
         typed: z.boolean().meta({
+          description: "Whether an answer was typed.",
+        }),
+        text: z.string().optional().meta({
           description:
-            "Whether an answer was typed; its text is not listed here.",
+            "What was typed. Left out of an answer given in Slack, and where the message the turn answers was deleted.",
         }),
       }),
     )
@@ -234,6 +237,10 @@ export const settledRequestSchema = z.object({
   choice: z.string().optional().meta({
     description:
       "Only for `allowed`, of a request with `confirm`: the `value` of the option chosen.",
+  }),
+  not_run: z.literal(true).optional().meta({
+    description:
+      "Only for `allowed` and `allowed_session`: the call was not run, for the person who allowed it may no longer approve here.",
   }),
 });
 export const listPendingRequestsResponseSchema = z.object({

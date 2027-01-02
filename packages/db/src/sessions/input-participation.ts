@@ -65,6 +65,18 @@ export type InputFrom<Part = unknown> = {
   conversationTurnId: ConversationTurnId | undefined;
 };
 
+/** The chat thread of a session whose work ended, held for the next one. */
+export type HeldThread<Thread = unknown> = {
+  /** Where its surface puts a stop on work. */
+  place: { team_id: string; channel_id: string };
+  /** The thread's session now, or its last; null for one not made yet. */
+  worksHere: string | null;
+  /** Whether that one still has the thread. */
+  open: boolean;
+  /** The surface's own, handed back to it. */
+  thread: Thread;
+};
+
 /**
  * The part the surface an input came from has in its acceptance: what it
  * refuses the input for, the locks it needs, and the rows it keeps beside
@@ -98,6 +110,8 @@ export type SessionInputParticipation<Part = unknown> = {
       /** The start itself: which task it is for. */
       task: Pick<AcceptSessionInput, "threadLinkId" | "taskTurnId">;
       from: StartFrom<Part>;
+      /** The thread it goes on in with no message there behind it. */
+      inThread?: HeldThread["place"] | undefined;
       /** As `AcceptSessionInput.readBefore`. */
       readBefore?: unknown;
     },
@@ -197,6 +211,22 @@ export type SessionInputParticipation<Part = unknown> = {
   attachLink(
     tx: Database,
     input: { linkId: string; sessionId: string },
+  ): Promise<void>;
+  /**
+   * The chat thread the ended `sessionId` worked in, for a session that goes
+   * on there (`carry.thread.inChat`); null where there is none to go on in.
+   * Before any session's row is held.
+   */
+  holdThread(tx: Database, sessionId: string): Promise<HeldThread | null>;
+  /** Gives the session that goes on there the thread, as `attachLink`. */
+  linkThread(
+    tx: Database,
+    input: {
+      held: HeldThread;
+      sessionId: string;
+      releaseId: string;
+      userId: string | null;
+    },
   ): Promise<void>;
   /**
    * A new session a person's answer opens (`AcceptSessionInput.accountAskId`):
@@ -326,6 +356,12 @@ export const withoutSurface: SessionInputParticipation = {
     throw new Error(NEEDS_SURFACE);
   },
   async attachLink() {
+    throw new Error(NEEDS_SURFACE);
+  },
+  async holdThread() {
+    return null;
+  },
+  async linkThread() {
     throw new Error(NEEDS_SURFACE);
   },
   async attachAsked() {

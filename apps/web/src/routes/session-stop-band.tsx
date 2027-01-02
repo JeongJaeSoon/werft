@@ -21,7 +21,7 @@ export function SessionStopBand({
     <div
       data-slot="session-stop-band"
       className={cn(
-        "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-(color:--werft-tone-danger-border) px-3 py-2.5 text-description",
+        "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-(color:--werft-tone-danger-border) p-3 text-description",
         className,
       )}
       {...props}

@@ -139,13 +139,6 @@ afterAll(async () => {
  * nothing else on the page says it is still to come.
  */
 const COMES_LATE: readonly (readonly [path: RegExp, parts: string[]])[] = [
-  [
-    /^\/my-sessions\?session=/,
-    [
-      '[data-slot="my-session-panel"] [data-slot="copy-button"]',
-      '[data-slot="my-session-panel"] button:has-text("이름 바꾸기")',
-    ],
-  ],
   // The threads of the last message, and what one of them asks.
   [
     /^\/dm\/[^?]*$/,
@@ -169,7 +162,14 @@ async function open(
   await page.emulateMedia({
     reducedMotion: still ? "reduce" : "no-preference",
   });
+  // A session is drawn once it is known that it opens in no conversation.
+  const placed = /^\/sessions\/[0-9a-f-]{36}$/.test(path)
+    ? page.waitForResponse((answer) =>
+        new URL(answer.url()).pathname.endsWith(`${path}/conversation`),
+      )
+    : null;
   await page.goto(`${on.url}${path}`);
+  await placed;
   // On a phone a thread covers the talk, title and all.
   await page.locator("h1").first().waitFor({ state: "attached" });
   for (const [screen, parts] of COMES_LATE)
@@ -203,11 +203,12 @@ describe("one set of sizes on every screen", () => {
       ]
         .filter((part) => part.checkVisibility() && part.offsetWidth > 1)
         // Allow, deny and what stands beside them have a size of their own, and
-        // so has a phone's title line.
+        // so have a phone's title line, a window's way back there and the foot
+        // of a screen that makes something.
         .filter(
           (part) =>
             !part.closest(
-              '[data-slot="request-answers"], [data-window-buttons], [data-slot="phone-header"]',
+              '[data-slot="request-answers"], [data-window-buttons], [data-slot="phone-header"], [data-slot="window-back"], [data-slot="making-foot"]',
             ),
         )
         .map((part) => {
@@ -286,8 +287,7 @@ describe("one set of sizes on every screen", () => {
         "/account",
         "/agents/new",
         "/audit-log",
-        // Beside a request's command stands the icon that copies it.
-        "/my-sessions?session=3bb67940-0000-4000-8000-000000000000",
+        "/my-sessions",
         "/operations/model-calls",
         "/operations/tools?tool=Read",
         "/operations/usage",
@@ -413,6 +413,64 @@ describe("under a finger", () => {
     await page.context().close();
   });
 
+  test.each([
+    [390, 44],
+    [820, 44],
+    [1440, 37],
+  ])("at %i a screen's tabs stand %i tall", async (width, height) => {
+    const seen = await Promise.all(
+      [
+        `/agents/${AGENT}?tab=network`,
+        "/settings/workspace/permissions?tab=roles",
+        "/settings/workspace/network-access",
+        `/dm/${AGENT}`,
+      ].map(async (path) => {
+        const page = await open(path, width);
+        const heights = await page
+          .locator(
+            '[data-slot=link-tab]:visible, [data-variant="line"] > [role=tab]:visible',
+          )
+          .evaluateAll((tabs) => [
+            ...new Set(tabs.map((tab) => tab.getBoundingClientRect().height)),
+          ]);
+        await page.context().close();
+        return { path, heights };
+      }),
+    );
+    expect(seen).toEqual(seen.map(({ path }) => ({ path, heights: [height] })));
+  });
+
+  test.each(["ko-KR", "en-US", "ja-JP"])(
+    "the last of a phone's tabs stands whole in the screen when its page opens: %s",
+    async (locale) => {
+      for (const path of ["/operations/limits", "/sessions/hidden"]) {
+        const page = await open(path, 390, { locale });
+        const on = page.locator(
+          "[data-slot=link-tabs] [aria-current=page], [role=tab][aria-selected=true]",
+        );
+        const whole = async (when: string) => {
+          const at = await box(on.first());
+          expect([path, when, at.x >= 0, at.x + at.width <= 390]).toEqual([
+            path,
+            when,
+            true,
+            true,
+          ]);
+        };
+        await whole("open");
+        // As a font that comes late does.
+        await on.first().evaluate(async (tab) => {
+          const row = tab.closest("ul, [role=tablist]") as HTMLElement;
+          row.style.letterSpacing = "2px";
+          for (let frame = 0; frame < 3; frame += 1)
+            await new Promise(requestAnimationFrame);
+        });
+        await whole("widened");
+        await page.context().close();
+      }
+    },
+  );
+
   test.each([390, 820])(
     "at %i a press anywhere in what is drawn is its own",
     async (width) => {
@@ -494,14 +552,14 @@ describe("room", () => {
     async (locale) => {
       const page = await open(`/agents/${AGENT}`, 390, { locale });
       const line = page.locator('[data-slot="phone-header"]');
-      const buttons = line.locator("[data-werft-button]");
-      // The stop, and the ⋯ with the rest.
+      const buttons = line.locator('[data-werft-button], a[href^="/dm/"]');
+      // The stop, and the way to the conversation, which has no words.
       expect(await buttons.count()).toBe(2);
-      const [stop, more] = await Promise.all([
+      const [stop, talk] = await Promise.all([
         box(buttons.first()),
         box(buttons.last()),
       ]);
-      expect(stop.y + stop.height / 2).toBe(more.y + more.height / 2);
+      expect(stop.y + stop.height / 2).toBe(talk.y + talk.height / 2);
       const spare = await buttons.first().evaluate((element) => {
         const words = document.createRange();
         words.selectNodeContents(element);
@@ -708,21 +766,6 @@ describe("room", () => {
       on = await startConsole({ fixtures, now: () => NOW });
     });
     afterAll(() => on?.close());
-
-    test("its rename button is whole inside the panel", async () => {
-      const page = await open(`/my-sessions?session=${id}`, 1440, { on });
-      const panel = page.locator('[data-slot="my-session-panel"]');
-      const heading = await box(panel.getByRole("heading").first());
-      expect(heading.height).toBeGreaterThan(48);
-      const button = panel.getByRole("button", { name: "이름 바꾸기" });
-      const [inside, at] = [await box(panel), await box(button)];
-      expect(at.x).toBeGreaterThanOrEqual(heading.x + heading.width);
-      expect(at.x + at.width).toBeLessThanOrEqual(inside.x + inside.width);
-      expect(
-        await button.evaluate((it) => it.scrollWidth <= it.clientWidth),
-      ).toBe(true);
-      await page.context().close();
-    });
 
     test("on a phone the line of a carried conversation still says it was carried", async () => {
       for (const [locale, words] of [
@@ -1015,7 +1058,7 @@ describe("room", () => {
     [1440, "ja-JP"],
     [2560, "en-US"],
   ] as const)(
-    "at %i in %s the words in the memory's list go on below, and a folder's count stays by its first line",
+    "at %i in %s a file's name cut in the memory's list is whole under the pointer, other words go on below, and a folder's count stands in the middle of its row",
     async (width, locale) => {
       const page = await open(`/agents/${AGENT}?tab=memory`, width, {
         locale,
@@ -1030,7 +1073,8 @@ describe("room", () => {
               (part) =>
                 part.textContent !== "" &&
                 getComputedStyle(part).textOverflow === "ellipsis" &&
-                part.scrollWidth > part.clientWidth,
+                part.scrollWidth > part.clientWidth &&
+                part.getAttribute("title") !== part.textContent,
             )
             .map((part) => part.textContent),
         ),
@@ -1046,9 +1090,7 @@ describe("room", () => {
           };
           return {
             tall: button.getBoundingClientRect().height,
-            off: Math.abs(
-              middle(words.firstElementChild as Element) - middle(count),
-            ),
+            off: Math.abs(middle(words) - middle(count)),
           };
         }),
       );
@@ -1059,26 +1101,27 @@ describe("room", () => {
     },
   );
 
-  test("a requester's name gives way before the agent's", async () => {
+  test("on a phone neither the agent's name nor who asked is cut", async () => {
     const page = await open("/sessions", 390, { on: longNames });
-    const cut = (slot: string) =>
-      page
-        .locator('[data-slot="session-admin-row"]')
-        .filter({ hasText: LONG_PERSON })
-        .filter({ hasText: LONG_AGENT })
-        .first()
-        .locator(`[data-slot="${slot}"]`)
-        .evaluate(
-          (part) =>
-            [part, ...part.querySelectorAll<HTMLElement>("*")].some(
-              (inner) => inner.scrollWidth > inner.clientWidth + 1,
-            ) && part.getBoundingClientRect().width,
-        );
-    const requester = await cut("row-requester");
-    const agent = await cut("row-agent");
-    // Down to its least before the agent's gives any.
-    expect(requester).toBe(20);
-    expect(agent === false || agent > 100).toBe(true);
+    const line = page
+      .locator('[data-slot="session-admin-row"]')
+      .filter({ hasText: LONG_PERSON })
+      .filter({ hasText: LONG_AGENT })
+      .first()
+      .locator('[data-slot="table-summary"]');
+    expect(await line.innerText()).toContain(LONG_PERSON);
+    expect(await line.innerText()).toContain(LONG_AGENT);
+    expect(
+      await line.evaluate((all) =>
+        [all, ...all.querySelectorAll<HTMLElement>("*")]
+          .filter(
+            (part) =>
+              getComputedStyle(part).display !== "inline" &&
+              part.scrollWidth > part.clientWidth + 1,
+          )
+          .map((part) => part.textContent),
+      ),
+    ).toEqual([]);
     await page.context().close();
   });
 

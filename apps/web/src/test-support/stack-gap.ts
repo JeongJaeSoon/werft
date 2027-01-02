@@ -11,14 +11,14 @@ const OWN_TOP = "mt-[calc(var(--werft-space-16)-var(--werft-stack-gap,0px))]";
 export function expectStackGap(zone: Element | null, gap: string): void {
   expect(zone?.getAttribute("data-slot")).toBe("danger-zone");
   expect(zone?.className.split(" ")).toContain(OWN_TOP);
-  expect(zone?.parentElement?.className.split(" ")).toContain(
-    `[--werft-stack-gap:${gap}]`,
-  );
+  // A page's part is wrapped without a box of its own.
+  const stack = zone?.parentElement?.closest(":not(.contents)");
+  expect(stack?.className.split(" ")).toContain(`[--werft-stack-gap:${gap}]`);
 }
 
 /** A settings pane's sections sit 32px apart at every width, gap and stack gap alike. */
 export function expectPaneGap(zone: Element | null): void {
-  const parent = zone?.parentElement?.className;
+  const parent = zone?.parentElement?.closest(":not(.contents)")?.className;
   expect(parent).toMatch(/(^| )gap-(8|\[var\(--werft-space-section\)\])( |$)/);
   expect(parent).toMatch(
     /\[--werft-stack-gap:var\(--werft-space-(8|section)\)\]/,

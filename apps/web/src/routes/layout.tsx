@@ -1,8 +1,10 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import {
+  defaultParseSearch,
   type ErrorComponentProps,
   Link,
   Outlet,
+  useLocation,
   useRouter,
   useRouterState,
   useSearch,
@@ -28,6 +30,7 @@ import {
   PageBreadcrumbProvider,
   PageFrame,
   PageIconProvider,
+  PagePartTitleContext,
   PhoneHeader,
   PhoneHeaderButton,
   PhonePlacesProvider,
@@ -37,15 +40,7 @@ import {
   SkipLink,
   useMediaQuery,
 } from "@werft-ai/ui";
-import {
-  Bot,
-  ChevronLeft,
-  Inbox,
-  LifeBuoy,
-  List,
-  Menu,
-  SquarePen,
-} from "lucide-react";
+import { Bot, ChevronLeft, Inbox, LifeBuoy, List, Menu } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -60,8 +55,7 @@ import {
 import { assistantQuery } from "../api/assistant.ts";
 import { dmAgentQuery } from "../api/dm-agent.ts";
 import { agentQuery, agentsQuery } from "../api/queries.ts";
-import { useCan, useMe, useScopeReason } from "../auth/guard.tsx";
-import { ReasonButton } from "../auth/reason-button.tsx";
+import { useCan, useMe } from "../auth/guard.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import { agentPageOf } from "../components/agent-menu.tsx";
 import { AppSidebar } from "../components/app-sidebar.tsx";
@@ -71,8 +65,9 @@ import {
   useMyAssistant,
 } from "../components/assistant.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
+import { ListBeforeProvider } from "../components/list-before.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
-import { NewConversation } from "../components/new-conversation.tsx";
+import { useUsableAgents } from "../components/outside-agents.ts";
 import { PhoneHeaderSlotProvider } from "../components/phone-header-slot.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useTabTitle } from "../components/tab-title.ts";
@@ -83,9 +78,7 @@ import {
   CARRY_PATH,
   isAccountPath,
   SESSION_PATH,
-  startsConversations,
   useInboxCount,
-  useWorkAgents,
 } from "../components/work-nav.tsx";
 import {
   errorKey,
@@ -105,8 +98,15 @@ import {
   useNavScreens,
   useWorkspaceSettingsNavGroups,
 } from "../menu/menus.ts";
+import {
+  PartsProvider,
+  partNamed,
+  usePart,
+  usePartTitle,
+} from "../menu/parts.tsx";
 import { SCREENS } from "../menu/screens.ts";
 import { useAppServices } from "../services.tsx";
+import { useAskedFile } from "./agent-detail/memory-files-data.ts";
 import { AGENT_TAB_LABEL } from "./agent-detail/navigation.ts";
 import { routineRunsQuery } from "./agent-detail/routines.tsx";
 import { useAgentMcpTitle } from "./agent-detail/workspace-mcp-data.ts";
@@ -175,9 +175,8 @@ function LeftBehind() {
 /**
  * A move to another page puts focus on its h1, or on <main> without one, so
  * the next Tab and a screen reader start there rather than at the document's
- * top. Not on the first load, not when only the search (but for an agent's
- * page, which it names) or hash changes, and
- * not when something else took focus while the page changed (a dialog, a
+ * top. Not on the first load, not when only the search or the hash changes (but
+ * for an agent's page or a part of a page, which they name), and not when something else took focus while the page changed (a dialog, a
  * notice) or focus sits in a menu or dialog still open (back pressed from
  * the account menu). <main> itself counts as untaken: links whose menu
  * closes park focus there on the way.
@@ -211,7 +210,10 @@ function useFocusOnPageChange() {
   const pathname = useRouterState({
     select: ({ resolvedLocation: at }) => {
       const page = at && agentPageOf(at);
-      return at && `${at.pathname} ${page?.tab ?? ""} ${page?.server ?? ""}`;
+      return (
+        at &&
+        `${at.pathname} ${page?.tab ?? partNamed(at)} ${page?.server ?? ""}`
+      );
     },
   });
   const shown = useRef(pathname);
@@ -270,7 +272,11 @@ export function AuthedLayout() {
   if (!scope) return null;
   return (
     <QueryScopeProvider scope={scope}>
-      <AuthedShell />
+      <ListBeforeProvider>
+        <PartsProvider>
+          <AuthedShell />
+        </PartsProvider>
+      </ListBeforeProvider>
     </QueryScopeProvider>
   );
 }
@@ -298,7 +304,8 @@ function AuthedShell() {
   });
   const run = { pending: logout.isPending, run: () => logout.mutate() };
   const pathname = usePathname();
-  const head = usePhoneHead(screens, pathname);
+  const partTitle = usePartTitle();
+  const head = usePartHead(usePhoneHead(screens, pathname), partTitle);
   const threadHead = useThreadHead(pathname);
   const icon = usePageIcon(pathname);
   useTabTitle(head.title);
@@ -321,8 +328,9 @@ function AuthedShell() {
         : null,
     [phone, titlePlace, underPlace, phoneSlot, tabsPlace],
   );
-  // Agents are drawn by the characters this list holds, on every screen.
+  // Agents are drawn by the characters these lists hold, on every screen.
   useQuery(agentsQuery(client));
+  useUsableAgents();
   // The assistant is a tab, so its talk keeps the tabs under it.
   const onAssistant = isAssistantPath(pathname, useMyAssistant()?.id);
   const tabs =
@@ -348,8 +356,6 @@ function AuthedShell() {
             slotRef={setPhoneSlot}
             titleRef={setTitlePlace}
             underRef={setUnderPlace}
-            // It has no sidebar to hold the button.
-            starts={threadHead === null && startsConversations(pathname)}
           />
         ) : null}
         <AppSidebar
@@ -370,15 +376,19 @@ function AuthedShell() {
               {t("common.logoutFailed")} {t(errorKey(logout.error.code))}
             </RefusalNote>
           ) : null}
-          <PageBreadcrumbProvider breadcrumb={<PageTrail screens={screens} />}>
-            <PageIconProvider icon={icon}>
-              <PhoneHeaderSlotProvider value={phone ? phoneSlot : null}>
-                <PhonePlacesProvider value={places}>
-                  <Outlet />
-                </PhonePlacesProvider>
-              </PhoneHeaderSlotProvider>
-            </PageIconProvider>
-          </PageBreadcrumbProvider>
+          <PagePartTitleContext.Provider value={partTitle}>
+            <PageBreadcrumbProvider
+              breadcrumb={<PageTrail screens={screens} />}
+            >
+              <PageIconProvider icon={icon}>
+                <PhoneHeaderSlotProvider value={phone ? phoneSlot : null}>
+                  <PhonePlacesProvider value={places}>
+                    <Outlet />
+                  </PhonePlacesProvider>
+                </PhoneHeaderSlotProvider>
+              </PageIconProvider>
+            </PageBreadcrumbProvider>
+          </PagePartTitleContext.Provider>
         </ShellMain>
         {tabs ? <ShellPhoneTabs pathname={pathname} /> : null}
       </div>
@@ -445,27 +455,63 @@ interface PhoneHead {
     | "/more/settings"
     | "/my-sessions"
     | { readonly session: string }
+    /** The screen's own address, from a part of it. */
+    | { readonly whole: true }
+    /** The address of the list a thread was opened from. */
+    | { readonly list: string }
     /** A page of an agent, its overview without one. */
-    | { readonly agent: string; readonly tab?: "routines" | "mcp" }
-    /** The person's own talk with an agent, or the list of its threads. */
-    | { readonly talkWith: string; readonly threads: boolean };
+    | { readonly agent: string; readonly tab?: "memory" | "routines" | "mcp" }
+    /**
+     * The person's own talk with an agent, or the list of its threads; or the
+     * agent's talk with its team.
+     */
+    | {
+        readonly talkWith: string;
+        readonly threads: boolean;
+        readonly team?: true;
+      };
 }
 
 function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
   if (typeof back === "string") return { to: back } as const;
+  if ("whole" in back) return { to: ".", search: true, hash: "" } as const;
+  if ("list" in back) {
+    const { pathname, search } = new URL(back.list, location.origin);
+    return {
+      to: pathname as "/my-sessions",
+      search: defaultParseSearch(search),
+    } as const;
+  }
   if ("session" in back)
     return { to: "/sessions/$id", params: { id: back.session } } as const;
   if ("talkWith" in back)
     return {
       to: "/dm/$agentId",
       params: { agentId: back.talkWith },
-      search: back.threads ? { threads: true } : {},
+      search: {
+        ...(back.team ? { tab: "team" as const } : {}),
+        ...(back.threads ? { threads: true as const } : {}),
+      },
     } as const;
   return {
     to: "/agents/$id",
     params: { id: back.agent },
     search: back.tab ? { tab: back.tab } : {},
   } as const;
+}
+
+/** Over a part of a page: its name beside the page's, and back to the page. */
+function usePartHead(
+  head: PhoneHead,
+  partTitle: string | undefined,
+): PhoneHead {
+  const at = usePart();
+  return {
+    ...head,
+    ...(partTitle && { title: partTitle }),
+    ...(partTitle && head.title && { sub: head.title }),
+    ...(at?.back && { back: { whole: true } }),
+  };
 }
 
 /** A settings page leads back to the phone's list of them. */
@@ -508,9 +554,17 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
     enabled: false,
   });
   const agentTab = useAgentTab();
+  const file = useAskedFile();
   const server = useAgentMcpTitle(managedId ?? "", useAgentServer());
   if (managed.data && !managed.isError) {
     const { id, name } = managed.data.agent;
+    // The page's own title says which file it is.
+    if (agentTab === "memory" && file !== null)
+      return {
+        title: t(AGENT_TAB_LABEL.memory),
+        own: false,
+        back: { agent: id, tab: "memory" },
+      };
     return agentTab === "overview"
       ? { title: name, own: true, back: "/agents" }
       : {
@@ -627,37 +681,54 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
 
 /**
  * What the line says while a thread of a talk, or their list, covers it; null
- * otherwise. It leads back one step: to the list a thread was opened from, or
- * to the talk.
+ * otherwise. It leads back one step: to the list a thread was opened from, of
+ * the talk or of sessions, or to the talk.
  */
 function useThreadHead(pathname: string): PhoneHead | null {
   const { t } = useI18n();
   const agentId = DM_AGENT_PATH.exec(pathname)?.[1] ?? "";
-  const { topic, threads } = useSearch({ strict: false });
+  const { topic, threads, tab, session } = useSearch({ strict: false });
   const { thread } = useOpenThread(agentId, topic ?? null, false);
-  if (agentId === "" || (topic === undefined && threads !== true)) return null;
+  const { client } = useWerft();
+  const work = useQuery({
+    ...sessionQuery(client, session ?? ""),
+    enabled: false,
+  }).data;
+  const list = useLocation({ select: ({ state }) => state.listBefore });
+  if (agentId === "") return null;
+  if (tab === "team")
+    return session === undefined
+      ? null
+      : {
+          title: work?.title ?? t("dm.talk.threads"),
+          own: true,
+          back: list
+            ? { list }
+            : { talkWith: agentId, threads: false, team: true },
+        };
+  if (topic === undefined && threads !== true) return null;
   return {
     title: thread ? threadTitle(t, thread) : t("dm.talk.threads"),
     own: true,
-    back: {
-      talkWith: agentId,
-      threads: topic !== undefined && threads === true,
-    },
+    back:
+      list && topic !== undefined
+        ? { list }
+        : {
+            talkWith: agentId,
+            threads: topic !== undefined && threads === true,
+          },
   };
 }
 
 function ShellPhoneHeader({
   head,
   icon,
-  starts,
   slotRef,
   titleRef,
   underRef,
 }: {
   readonly head: PhoneHead;
   readonly icon: ReactNode;
-  /** Whether a new conversation starts from here. */
-  readonly starts: boolean;
   /** Receives where a screen's own header button goes. */
   readonly slotRef: (element: HTMLElement | null) => void;
   /** Receives where a page under this one's list says its own title. */
@@ -704,45 +775,8 @@ function ShellPhoneHeader({
           </>
         )
       }
-      actions={
-        <>
-          <span ref={slotRef} data-slot="phone-header-actions" />
-          {starts ? <ShellNewChat /> : null}
-        </>
-      }
+      actions={<span ref={slotRef} data-slot="phone-header-actions" />}
     />
-  );
-}
-
-function ShellNewChat() {
-  const { t } = useI18n();
-  const reason = useScopeReason("sessions:write");
-  const agents = useWorkAgents();
-  return reason === undefined ? (
-    <NewConversation
-      agents={agents}
-      trigger={
-        <PhoneHeaderButton
-          aria-label={t("shell.newChat")}
-          title={t("shell.newChat")}
-        >
-          <SquarePen aria-hidden="true" />
-        </PhoneHeaderButton>
-      }
-    />
-  ) : (
-    // Without the permission the pen stays and is off, saying why in
-    // the words the sidebar's [New conversation] uses; a phone has no
-    // hover, so the reason opens on a tap.
-    <PhoneHeaderButton
-      asChild={true}
-      className="aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
-      aria-label={t("shell.newChat")}
-    >
-      <ReasonButton reason={reason}>
-        <SquarePen aria-hidden="true" />
-      </ReasonButton>
-    </PhoneHeaderButton>
   );
 }
 
@@ -883,14 +917,33 @@ function PageTrail({ screens }: { readonly screens: NavScreens }) {
   const leaf = useLeafShown(pathname);
   const agent = useTrailAgent(pathname);
   const server = useAgentServer();
+  const at = usePart();
+  const parted = usePartTitle() !== undefined;
+  // A part of a page stands under the page's name.
+  const whole =
+    parted && at ? (
+      <PageBreadcrumbLink asChild>
+        <Link
+          to="."
+          search={true}
+          hash=""
+          activeOptions={{ exact: true, includeHash: true }}
+        >
+          {t(`menu.${at.screen}`)}
+        </Link>
+      </PageBreadcrumbLink>
+    ) : null;
   // The teams are a settings page only to who manages them.
-  if (isSettingsPath(pathname) && !(here && screens.work.includes(here))) {
+  const inSettings =
+    isSettingsPath(pathname) && !(here && screens.work.includes(here));
+  if (inSettings || whole) {
     // On every settings page, also on one the viewer's settings list leaves
     // out but lets them read by address. Words, not a link: the settings are
     // no page of their own.
     return (
       <PageBreadcrumb label={t("shell.breadcrumb")}>
-        {t("menu.workspaceSettings")}
+        {inSettings ? <span>{t("menu.workspaceSettings")}</span> : null}
+        {whole}
       </PageBreadcrumb>
     );
   }

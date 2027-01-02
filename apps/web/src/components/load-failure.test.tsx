@@ -35,9 +35,21 @@ describe("LoadFailure", () => {
       const html = draw(new ApiError(500, unheard, "new"), "ko", kept);
       expect(html).toContain("처리하지 못했습니다");
       expect(html).toContain("BRAND_NEW</code>");
-      expect(draw(new ApiError(502, "UNKNOWN", ""), "ko", kept)).not.toContain(
+      expect(draw(new ApiError(404, "UNKNOWN", ""), "ko", kept)).not.toContain(
         "UNKNOWN",
       );
+    }
+  });
+
+  test("a 5xx that names no code says its status, with the request's number when it has one", () => {
+    for (const kept of [false, true]) {
+      const said = (locale: Locale, requestId: string | null) =>
+        draw(new ApiError(500, "UNKNOWN", "", { requestId }), locale, kept);
+      expect(said("ko", "req-7")).toContain("서버 오류입니다(상태 코드 500)");
+      expect(said("en", "req-7")).toContain("Server error (status 500)");
+      expect(said("ja", "req-7")).toContain("ステータスコード 500");
+      expect(said("ko", "req-7")).toContain("req-7</code>");
+      expect(said("ko", null)).not.toContain("<code");
     }
   });
 

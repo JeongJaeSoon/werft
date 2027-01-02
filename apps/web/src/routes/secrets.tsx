@@ -23,6 +23,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { TAB_ROW } from "../components/tab-row.ts";
+import { withNodes } from "../components/with-nodes.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { networkAccessQuery } from "./network-access.tsx";
 import { allowedText } from "./network-access-rules.tsx";
@@ -70,9 +71,6 @@ function Secrets() {
     ),
     onOutcome: setOutcome,
   });
-  const [before, between, after] = t("secrets.elsewhere").split(
-    /\{(?:mcp|integrations)\}/,
-  );
   return (
     <Page
       title={t("menu.secrets")}
@@ -117,6 +115,7 @@ function Secrets() {
               requests={(secret) => allowedText(t, secret)}
               rows={secrets.map((secret) => ({
                 secret,
+                opens: true,
                 actions: (
                   <RowAction
                     data-opens-row=""
@@ -132,19 +131,30 @@ function Secrets() {
             />
           )}
           <Text variant="meta">
-            {t("secrets.onlyOne")} {before}
-            <Link asChild>
-              <RouterLink to="/settings/workspace/mcp-servers">
-                {t("menu.mcp")}
-              </RouterLink>
-            </Link>
-            {between}
-            <Link asChild>
-              <RouterLink to="/settings/workspace/integrations/slack">
-                {t("menu.slack")}
-              </RouterLink>
-            </Link>
-            {after}
+            {t("secrets.onlyOne")}{" "}
+            {withNodes((vars) => t("secrets.elsewhere", vars), {
+              mcp: (
+                <Link asChild>
+                  <RouterLink to="/settings/workspace/mcp-servers">
+                    {t("menu.mcp")}
+                  </RouterLink>
+                </Link>
+              ),
+              integrations: (
+                <Link asChild>
+                  <RouterLink to="/settings/workspace/integrations/slack">
+                    {t("menu.slack")}
+                  </RouterLink>
+                </Link>
+              ),
+              github: (
+                <Link asChild>
+                  <RouterLink to="/settings/workspace/integrations/github">
+                    GitHub
+                  </RouterLink>
+                </Link>
+              ),
+            })}
           </Text>
         </TabsContent>
         <TabsContent

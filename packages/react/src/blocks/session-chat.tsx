@@ -1,4 +1,5 @@
 import {
+  type AgentCharacter,
   addEventText,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   continuesText,
@@ -62,7 +63,7 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { OwnAccountLines } from "./own-account-lines.tsx";
-import { type AddressAsk, addressAskOf } from "./session-address-ask.ts";
+import type { AddressAsk } from "./session-address-ask.ts";
 import {
   groupTools,
   isSaidInChat,
@@ -88,7 +89,7 @@ import { failedWords, modelFailures } from "./session-model-failures.ts";
 import { CutTurnLine } from "./session-notices.tsx";
 import { RemindedLine, ReminderLine } from "./session-reminder-lines.tsx";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
-import { ToolCalls } from "./session-tool-calls.tsx";
+import { ToolCallsAndAsks } from "./session-tool-calls.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SettledRequestLine } from "./settled-request.tsx";
 import { FromTalk, type ThreadTalk } from "./talk-threads.tsx";
@@ -880,6 +881,8 @@ export interface SessionChatProps {
   readonly agentName?: string | undefined;
   /** Finds the agent's face; by its name alone without it. */
   readonly agentId?: string | undefined;
+  /** The face itself, for a reader whose own list lacks the agent. */
+  readonly agentCharacter?: AgentCharacter | undefined;
   /** The reader, by user id: their own messages alone are on the right. */
   readonly viewerUserId?: string | undefined;
   /** At the chat's end, full width. */
@@ -996,7 +999,7 @@ export function StreamRestMark({
 /** What the agent did, drawn from where its words start. */
 const BESIDE_WORDS: ReadonlySet<string> = new Set<
   ReturnType<typeof withRestarts>[number]["kind"]
->(["tools", "handedFiles", "unsentFiles", "settled", "underAnswer"]);
+>(["handedFiles", "unsentFiles", "settled", "underAnswer"]);
 
 /** One line drawn, as `chatLooks` has to know it. */
 function spokenLine(
@@ -1007,14 +1010,8 @@ function spokenLine(
   const { id } = item;
   if (item.kind === "tools") {
     const at = item.calls[0]?.at ?? "";
-    const until = item.calls.map((call) => call.endedAt ?? call.at).sort();
-    return {
-      id,
-      speaker: "agent",
-      words: false,
-      at,
-      until: until.at(-1) ?? at,
-    };
+    const ends = item.calls.map((call) => call.endedAt ?? call.at).sort();
+    return { id, speaker: "agent", words: true, at, until: ends.at(-1) ?? at };
   }
   if (
     item.kind === "user" &&
@@ -1062,6 +1059,7 @@ export function SessionChat({
   handoffs,
   agentName,
   agentId,
+  agentCharacter,
   viewerUserId,
   after,
   failedAttempts = 0,
@@ -1182,7 +1180,11 @@ export function SessionChat({
   const agent = agentName || t("session.chat.agent");
   const agentFace = (
     <AgentFace
-      agent={{ ...(agentId ? { id: agentId } : {}), name: agent }}
+      agent={{
+        ...(agentId ? { id: agentId } : {}),
+        ...(agentCharacter ? { character: agentCharacter } : {}),
+        name: agent,
+      }}
       size="lg"
     />
   );
@@ -1289,15 +1291,19 @@ export function SessionChat({
                 />
               ) : null
             ) : item.kind === "tools" ? (
-              <>
-                <ToolCalls calls={item.calls} />
-                {item.calls.map((call) => {
-                  const ask = addressAsk && addressAskOf(call);
-                  return ask ? (
-                    <Fragment key={call.id}>{addressAsk(ask)}</Fragment>
-                  ) : null;
-                })}
-              </>
+              // The calls are the agent's own, under its name with its words.
+              <ChatMessage
+                side="other"
+                author={agent}
+                named={named(item.id)}
+                face={agentFace}
+                time={
+                  named(item.id) ? time(item.calls[0]?.at ?? "") : undefined
+                }
+                footer={
+                  <ToolCallsAndAsks calls={item.calls} asking={addressAsk} />
+                }
+              />
             ) : item.kind === "notice" ? (
               <ChatNotice time={time(item.at)}>
                 {item.href === undefined ? (

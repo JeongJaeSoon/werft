@@ -901,9 +901,11 @@ describe("a DM person's standalone sessions", () => {
       await syncHandOffClosing(db, { dryRun: true, limit: 100 }),
     ).toMatchObject({ filled: 2 });
     expect(await closingOf(old)).toBe(null);
+    // No more than its limit in one pass; the next takes up what is left.
+    const first = await syncHandOffClosing(db, { dryRun: false, limit: 1 });
+    expect(first).toEqual({ filled: 1, cleared: 1 });
     const synced = await syncHandOffClosing(db, { dryRun: false, limit: 100 });
-    expect(synced.filled).toBe(2);
-    expect(synced.cleared).toBeGreaterThanOrEqual(1);
+    expect(synced.filled).toBe(1);
     expect(await closingOf(old)).toEqual(TASK_CLOSING_DEFAULT);
     expect(await closingOf(voided)).toEqual(TASK_CLOSING_DEFAULT);
     expect(await closingOf(inFlight)).toBe(null);

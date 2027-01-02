@@ -142,14 +142,8 @@ export const isSettingsPath = (pathname: string): boolean =>
     ({ to }) => pathname === to || pathname.startsWith(`${to}/`),
   );
 
-// A table, a talk or two panes are these pages' whole work.
+// An agent's pages that are looked at and worked in, not set: the whole frame.
 const WHOLE_FRAME: ReadonlySet<string | undefined> = new Set([
-  "auditLog",
-  "members",
-  "teams",
-  "packageSecurity",
-  "roles",
-  // An agent's.
   "overview",
   "conversations",
   "memory",
@@ -160,7 +154,7 @@ export const keepsSettingsColumn = (
   pathname: string,
   agentPage: string | undefined,
 ): boolean =>
-  /^\/(?:account|more\/settings|agents\/assistant|teams\/[^/]+)\/?$/.test(
+  /^\/(?:account(?:\/api-keys\/(?:agents\/)?new)?|more\/settings|agents\/assistant|agents\/[^/]+\/slack\/callback|settings\/linked-accounts\/[^/]+|teams\/[^/]+)\/?$/.test(
     pathname,
   ) ||
   ((agentPage !== undefined || isSettingsPath(pathname)) &&

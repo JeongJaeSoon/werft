@@ -453,7 +453,7 @@ export function McpAccountWindow({
       {again && waysInto(server).length === 0 ? (
         <Text as="p">{connectingText(t, server)}</Text>
       ) : null}
-      <KeyValueList variant="grid" stack="sm" items={items} />
+      <KeyValueList variant="grid" items={items} />
     </ChoiceWindow>
   );
 }

@@ -194,9 +194,9 @@ export const settingRowsKo = {
     "옮기는 작업이 아무것도 옮기지 않고 실패로 끝납니다.",
   "setting.audit_export_enabled.name": "감사 기록 사본",
   "setting.audit_export_enabled.hint":
-    "이 서버의 모든 워크스페이스의 감사 기록을 파일 저장소에 복사합니다. 켜기 전의 기록도 갑니다. 비밀 값은 가립니다.",
+    "이 서버의 모든 워크스페이스의 감사 기록을 파일 저장소에 복사합니다. 켜기 전의 기록도 갑니다.",
   "setting.audit_export_enabled.detail":
-    "저장하면 1분 안에 적용됩니다. 끄면 새 사본을 만들지 않고, 이미 만든 사본은 남습니다. 끈 동안의 기록은 다시 켜면 갑니다.",
+    "비밀 값은 가립니다. 저장하면 1분 안에 적용됩니다. 끄면 새 사본을 만들지 않고, 이미 만든 사본은 남습니다. 끈 동안의 기록은 다시 켜면 갑니다.",
   "setting.audit_export_enabled.refused": "감사 기록의 사본을 만들지 않습니다.",
   "setting.session_cleanup_after_days.name": "안 쓰는 세션 삭제",
   "setting.session_cleanup_after_days.hint":
@@ -457,9 +457,9 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.session_archiving.refused": "the move job moves nothing and fails.",
   "setting.audit_export_enabled.name": "Audit log copy",
   "setting.audit_export_enabled.hint":
-    "Copies the audit records of every workspace on this server to file storage, those from before it was turned on too. Secret values are hidden.",
+    "Copies the audit records of every workspace on this server to file storage, those from before it was turned on too.",
   "setting.audit_export_enabled.detail":
-    "A save applies within a minute. Turned off, no new copy is made and the copies already made stay. What is recorded meanwhile is copied once it is on again.",
+    "Secret values are hidden. A save applies within a minute. Turned off, no new copy is made and the copies already made stay. What is recorded meanwhile is copied once it is on again.",
   "setting.audit_export_enabled.refused": "no copy of the audit log is made.",
   "setting.session_cleanup_after_days.name": "Delete unused sessions",
   "setting.session_cleanup_after_days.hint":
@@ -720,9 +720,9 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
     "移動処理は何も移さず、失敗で終わります。",
   "setting.audit_export_enabled.name": "監査ログのコピー",
   "setting.audit_export_enabled.hint":
-    "このサーバーのすべてのワークスペースの監査記録をファイル保存先にコピーします。オンにする前の記録も対象です。秘密の値は隠します。",
+    "このサーバーのすべてのワークスペースの監査記録をファイル保存先にコピーします。オンにする前の記録も対象です。",
   "setting.audit_export_enabled.detail":
-    "保存すると1分以内に適用されます。オフにすると新しいコピーは作らず、作成済みのコピーは残ります。オフの間の記録は、再びオンにするとコピーされます。",
+    "秘密の値は隠します。保存すると1分以内に適用されます。オフにすると新しいコピーは作らず、作成済みのコピーは残ります。オフの間の記録は、再びオンにするとコピーされます。",
   "setting.audit_export_enabled.refused": "監査記録のコピーを作りません。",
   "setting.session_cleanup_after_days.name": "使っていないセッションの削除",
   "setting.session_cleanup_after_days.hint":

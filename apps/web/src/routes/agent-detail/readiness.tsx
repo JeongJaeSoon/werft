@@ -36,15 +36,15 @@ export function AgentReadiness({
       title={t("agent.ready.title")}
       actions={<Badge variant="amber">{t("agent.ready.todo")}</Badge>}
     >
-      <Card className="gap-0 p-4">
+      <Card className="gap-0">
         <Steps
           completedLabel={t("agent.ready.stepDone")}
-          todoLabel={t("agent.ready.stepTodo")}
+          nowLabel={t("steps.now")}
           items={[
             {
               id: "settings",
               title: t("agent.ready.settings"),
-              state: saved ? "done" : "todo",
+              state: saved ? "done" : "now",
               description: saved
                 ? t("agent.ready.settingsDone", {
                     count: `${detail.settings_history.length}${detail.settings_history_next_cursor ? "+" : ""}`,
@@ -54,7 +54,7 @@ export function AgentReadiness({
             {
               id: "activate",
               title: t("agent.ready.activate"),
-              state: "todo",
+              state: saved ? "now" : "todo",
               description: !runnable ? (
                 agent.status !== "archived" && agent.emergency_stop ? (
                   t("agent.estop.stepNotRunnable")
@@ -66,7 +66,6 @@ export function AgentReadiness({
               ) : unreadable === null ? (
                 t("agent.overview.notActive")
               ) : (
-                // The new-session button's reason, with the same way out.
                 <>
                   {settingsLine(
                     (vars) => t("newSession.settingsUnreadable", vars),

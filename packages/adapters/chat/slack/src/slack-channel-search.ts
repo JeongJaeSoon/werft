@@ -319,7 +319,10 @@ export function createSlackChannelSearchService(deps: {
   members: Pick<ChannelMemberCheckable, "isMember">;
   /** The channels the agent is connected to. */
   connected(workspaceId: string, agentId: string): Promise<ReadonlySet<string>>;
-  /** The agent's home channel, the one withheld channel said to be archived. */
+  /**
+   * The agent's home channel: the one withheld channel said to be archived to
+   * whoever only reads the settings.
+   */
   homeOf(workspaceId: string, agentId: string): Promise<string | null>;
   /**
    * Slack did not find the channel when asked at `askedAt`, in microseconds:
@@ -511,6 +514,11 @@ export function createSlackChannelSearchService(deps: {
           }
         }),
       );
+      /** Of a channel whose name is withheld. */
+      const mayTellArchived = async (id: string) =>
+        manages
+          ? (await deps.connected(caller.ownerId, agentId)).has(id)
+          : (await deps.homeOf(caller.ownerId, agentId)) === id;
       return {
         items: await Promise.all(
           channels.map(async (channel) =>
@@ -525,8 +533,7 @@ export function createSlackChannelSearchService(deps: {
                   id: channel.id,
                   name: "unknown",
                   state: "unknown" as const,
-                  ...(channel.isArchived &&
-                  (await deps.homeOf(caller.ownerId, agentId)) === channel.id
+                  ...(channel.isArchived && (await mayTellArchived(channel.id))
                     ? { archived: true }
                     : {}),
                   ...(channel.isDeleted ? { deleted: true } : {}),

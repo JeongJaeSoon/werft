@@ -130,6 +130,8 @@ const personal = {
   unlinked: randomUUID(),
   connected: randomUUID(),
   disconnected: randomUUID(),
+  disconnectedOfAgent: randomUUID(),
+  disconnectedOfWorkspace: randomUUID(),
   ended: randomUUID(),
   /** It does not say whose it was. */
   endedOfNobody: randomUUID(),
@@ -448,6 +450,21 @@ beforeAll(async () => {
       actor: by(people.inside),
       result: { subject: `user:${people.inside}`, name: OWN_SERVER },
     })),
+    {
+      ...onWorkspace,
+      id: personal.disconnectedOfAgent,
+      operation: "disconnect_workspace_mcp_server",
+      actor: by(people.admin),
+      targetRef: on("agent", AGENT),
+      result: { subject: `agent:${AGENT}`, name: "agent's" },
+    },
+    {
+      ...onWorkspace,
+      id: personal.disconnectedOfWorkspace,
+      operation: "disconnect_workspace_mcp_server",
+      actor: by(people.admin),
+      result: { name: "shared" },
+    },
     ...(
       [
         ["ended", { subject: `user:${people.inside}`, name: OWN_SERVER }],
@@ -862,6 +879,17 @@ test.each(["admin", "inside", "outside"] as const)(
           at: expect.any(String),
         });
       }
+      for (const [of, layer] of [
+        ["connected", "user"],
+        ["disconnected", "user"],
+        ["disconnectedOfAgent", "agent"],
+        ["disconnectedOfWorkspace", "workspace"],
+      ] as const) {
+        expect(rows.get(personal[of])).toMatchObject({
+          connection_layer: layer,
+        });
+      }
+      expect(rows.get(personal.linked)).not.toHaveProperty("connection_layer");
       for (const [of, server] of [
         ["ended", null],
         ["endedOfNobody", null],

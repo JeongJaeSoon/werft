@@ -440,7 +440,7 @@ describe("the owner sessions table's status", () => {
     expect(classes(extra)).toEqual(["text-subtle-foreground"]);
   });
 
-  test("the phone's line: its parts 4px apart, the dots their own parts and hidden from screen readers", async () => {
+  test("the phone's line: state, agent, who asked and when", async () => {
     const session = summary({
       title: "요청자 있음",
       status: "failed",
@@ -451,27 +451,12 @@ describe("the owner sessions table's status", () => {
     });
     show([session]);
     const line = phoneLine(await rowOf(session));
-    const parts = line?.firstElementChild as HTMLElement;
-    expect(classes(parts)).toContain("gap-1");
-    // One line, with the start as its last part.
-    expect(line?.children).toHaveLength(1);
-    expect(parts.querySelector("time")?.getAttribute("datetime")).toBe(
+    expect(line?.querySelector("time")?.getAttribute("datetime")).toBe(
       session.created_at,
     );
-    expect(
-      Array.from(parts.children)
-        .slice(0, 7)
-        .map((part) => [part.textContent, part.getAttribute("aria-hidden")]),
-    ).toEqual([
-      ["확인 필요", null],
-      [" 마지막 일이 실패함", null],
-      ["·", "true"],
-      // The agent's face leads the row, not its name.
-      [AGENT, null],
-      ["·", "true"],
-      ["김하나", null],
-      ["·", "true"],
-    ]);
+    expect(line?.textContent).toStartWith(
+      `확인 필요 마지막 일이 실패함 · ${AGENT} · 김하나 · `,
+    );
   });
 
   test("a session waiting for a slot or for capacity says so in the cell and on the phone's line", async () => {
@@ -503,7 +488,7 @@ describe("the owner sessions table's status", () => {
     ] as const) {
       const row = await rowOf(session);
       expect(statusCell(row).textContent).toBe(`상태: ${words}`);
-      expect(phoneLine(row)?.textContent).toStartWith(`${words}·`);
+      expect(phoneLine(row)?.textContent).toStartWith(`${words} · `);
     }
   });
 

@@ -266,7 +266,7 @@ describe("unlinking the account the photo came from", () => {
     ["says nothing of a photo another account gave", false, true],
     ["says nothing of a photo to a person without one", false, false],
   ])("the question %s", async (_, photoSource, hasPhoto) => {
-    renderAt("/account", {
+    renderAt("/account#login-methods", {
       ...server(hasPhoto ? MY_PHOTO : undefined).routes,
       "GET /v1/auth/me/login-methods": () =>
         json(200, {

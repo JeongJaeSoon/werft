@@ -11,6 +11,7 @@ import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { conversations, memberTeams, sessions } from "../schema.ts";
 import { threadLinksOf, wordsStayInside } from "../sessions/index.ts";
+import { slackThreadOfSession } from "./ended-slack-thread.ts";
 
 /**
  * The conversation the session the enclosing query reads from `sessions` is a
@@ -73,15 +74,27 @@ export function createPostgresSessionThreadStore(
         giver: handed.from === null ? null : parseSessionId(handed.from),
       };
     },
-    async wordsStay(sessionId, kind) {
+    async slackThreadOf(sessionId) {
+      const thread = await slackThreadOfSession(db, sessionId);
+      if (thread === null) return null;
+      const { binding_kind: kind, channel_id, stopped } = thread;
+      return {
+        stopped,
+        channelId: kind === "dm" ? null : channel_id,
+        shareScope:
+          kind === "dm"
+            ? "private"
+            : kind === "private_channel"
+              ? kind
+              : undefined,
+      };
+    },
+    async wordsStay(sessionId, scope) {
       const [source] = await db
         .select({ id: sessions.id, staysPrivate: sessions.staysPrivate })
         .from(sessions)
         .where(eq(sessions.id, sessionId));
-      return (
-        source !== undefined &&
-        wordsStayInside(db, source, kind === "dm" ? "private" : undefined)
-      );
+      return source !== undefined && wordsStayInside(db, source, scope);
     },
   };
 }

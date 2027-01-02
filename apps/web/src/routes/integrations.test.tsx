@@ -7,6 +7,7 @@ import {
 import {
   GITHUB_SETTINGS,
   githubConnection,
+  githubInstallation,
   githubSettings,
   json,
   me,
@@ -28,25 +29,23 @@ const sidebar = async () =>
 
 describe("Slack과 GitHub의 메뉴", () => {
   test.each([
-    [SLACK, "Slack", "GitHub"],
-    [GITHUB, "GitHub", "Slack"],
-    [`${SLACK}/`, "Slack", "GitHub"],
-    [`${GITHUB}/`, "GitHub", "Slack"],
+    [SLACK, "채널과 기능"],
+    [GITHUB, "저장소와 기능"],
+    [`${SLACK}/`, "채널과 기능"],
+    [`${GITHUB}/`, "저장소와 기능"],
     // The App callback sits under the GitHub address and keeps its row lit.
-    [CALLBACK, "GitHub", "Slack"],
-    [`${CALLBACK}/`, "GitHub", "Slack"],
-  ])("%s에서는 %s 메뉴만 현재 페이지다", async (path, current, other) => {
+    [CALLBACK, "GitHub"],
+    [`${CALLBACK}/`, "GitHub"],
+  ])("%s에서는 %s 줄만 현재 페이지다", async (path, current) => {
     renderAt(path, owner);
     const nav = await sidebar();
+    await nav.findByRole("link", { name: current });
     expect(
-      (await nav.findByRole("link", { name: current })).getAttribute(
-        "aria-current",
-      ),
-    ).toBe("page");
-    expect(
-      nav.getByRole("link", { name: other }).getAttribute("aria-current") ===
-        null,
-    ).toBe(true);
+      nav
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("aria-current") === "page")
+        .map((link) => link.textContent),
+    ).toEqual([current]);
     expect(nav.getByRole("link", { name: "Slack" }).getAttribute("href")).toBe(
       SLACK,
     );
@@ -61,7 +60,7 @@ describe("Slack과 GitHub의 메뉴", () => {
   test("멤버가 주소로 열면 페이지는 열리지만 메뉴에는 없다", async () => {
     renderAt(SLACK, { "GET /v1/auth/me": () => json(200, memberMe()) });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Slack" }),
+      await screen.findByRole("heading", { level: 1, name: "채널과 기능" }),
     ).toBeTruthy();
     const nav = await sidebar();
     expect(nav.queryByRole("link", { name: "Slack" })).toBeNull();
@@ -69,7 +68,7 @@ describe("Slack과 GitHub의 메뉴", () => {
   });
 });
 
-describe("Slack과 GitHub 화면의 목차", () => {
+describe("Slack과 GitHub 화면의 부분", () => {
   const WORKSPACE = `/v1/workspaces/${WORKSPACE_ID}`;
   const token = (configured: boolean) => ({
     configured,
@@ -89,7 +88,9 @@ describe("Slack과 GitHub 화면의 목차", () => {
     [`GET ${GITHUB_SETTINGS}`]: () =>
       json(200, {
         ...githubSettings(),
-        connections: connected ? [githubConnection()] : [],
+        connections: connected
+          ? [githubConnection({ installations: [githubInstallation()] })]
+          : [],
       }),
   });
   const admin = () => json(200, me(undefined, "owner"));
@@ -102,31 +103,38 @@ describe("Slack과 GitHub 화면의 목차", () => {
     ["Slack, 오너, 아직 아무것도 없음", SLACK, admin, slack(false), ["앱"]],
     ["Slack, 멤버", SLACK, member, {}, ["채널", "기능", "고급"]],
     ["GitHub, 오너, App 있음", GITHUB, admin, github(true), GITHUB_ALL],
-    ["GitHub, 오너, App 없음", GITHUB, admin, github(false), ["앱"]],
+    ["GitHub, 오너, App 없음", GITHUB, admin, github(false), ["고급"]],
   ])(
-    "%s: 구역은 정해진 차례로 서고, 목차가 있으면 빠짐없이 가리킨다",
+    "%s: 구역은 정해진 차례로 서고, 앱뿐이면 부분으로 나누지 않는다",
     async (_, path, who, answers, names) => {
-      renderAt(path, { "GET /v1/auth/me": who, ...answers });
+      const { history } = renderAt(path, {
+        "GET /v1/auth/me": who,
+        ...answers,
+      });
       const main = within(await screen.findByRole("main"));
-      const titles = () => main.queryAllByRole("heading", { level: 2 });
-      await waitFor(() =>
-        expect(titles().map((title) => title.textContent)).toEqual(
-          names.map((name) => expect.stringContaining(name)),
-        ),
+      const titles = (hidden: boolean) =>
+        main
+          .queryAllByRole("heading", { level: 2, hidden })
+          .map((title) => title.textContent);
+      const named = (some: readonly string[]) =>
+        some.map((name) => expect.stringContaining(name));
+      await waitFor(() => expect(titles(true)).toEqual(named(names)));
+      const whole = names.length === 1;
+      expect(titles(false)).toEqual(named(whole ? names : names.slice(0, 2)));
+      expect(screen.queryByRole("heading", { level: 1 })?.textContent).toBe(
+        whole
+          ? path === SLACK
+            ? "Slack"
+            : "GitHub"
+          : path === SLACK
+            ? "채널과 기능"
+            : "저장소와 기능",
       );
-      const nav = screen.queryByRole("navigation", { name: "목차" });
-      if (nav)
-        expect(
-          within(nav)
-            .getAllByRole("link")
-            .map((link) => [link.textContent, link.getAttribute("href")]),
-        ).toEqual(
-          titles().map((title, at) => [
-            names[at] ?? null,
-            `#${title.closest("[tabindex]")?.id}`,
-          ]),
-        );
-      expect(nav !== null).toBe(names.length >= 4);
+      if (whole) return;
+      await act(async () =>
+        history.push(`${path}#${path === SLACK ? "slack" : "github"}-advanced`),
+      );
+      expect(titles(false)).toEqual(named(names.slice(2)));
     },
   );
 
@@ -152,7 +160,7 @@ describe("Slack과 GitHub 화면의 목차", () => {
     expect(folded("앱에 등록할 주소")).toBe(false);
     cleanup();
 
-    renderAt(SLACK, at("active"));
+    renderAt(`${SLACK}#slack-app`, at("active"));
     const fold = await screen.findByRole("button", FOLD);
     await screen.findByText("앱에 등록할 주소");
     expect(folded("앱 생성 토큰")).toBe(true);
@@ -163,7 +171,7 @@ describe("Slack과 GitHub 화면의 목차", () => {
 
   test("Slack의 위험 구역은 오너에게만 있다", async () => {
     let who = admin;
-    const { services } = renderAt(SLACK, {
+    const { services } = renderAt(`${SLACK}#slack-danger`, {
       "GET /v1/auth/me": () => who(),
       ...slack(true),
     });
@@ -175,23 +183,23 @@ describe("Slack과 GitHub 화면의 목차", () => {
     await waitFor(() =>
       expect(screen.queryAllByRole("heading", danger).length).toBe(0),
     );
-    expect(
-      screen.getByRole("heading", { level: 2, name: "채널" }),
-    ).toBeTruthy();
+    expect(document.getElementById("slack-danger") === null).toBe(true);
   });
 
-  test("GitHub의 수신 주소는 App이 있으면 고급에 접히고, 없으면 처음부터 보인다", async () => {
-    renderAt(GITHUB, { "GET /v1/auth/me": admin, ...github(false) });
-    await screen.findByText("수신 주소");
-    expect(folded("수신 주소")).toBe(false);
-    expect(screen.queryByRole("button", FOLD)).toBeNull();
-    cleanup();
-
-    renderAt(GITHUB, { "GET /v1/auth/me": admin, ...github(true) });
-    const fold = await screen.findByRole("button", FOLD);
-    expect(fold.getAttribute("aria-expanded")).toBe("false");
-    expect(fold.textContent).toContain("수신 주소");
-  });
+  test.each([true, false])(
+    "GitHub의 수신 주소는 고급에 접혀 있다 (App 있음: %p)",
+    async (connected) => {
+      renderAt(`${GITHUB}#github-app`, {
+        "GET /v1/auth/me": admin,
+        ...github(connected),
+      });
+      const fold = await screen.findByRole("button", FOLD);
+      expect(fold.getAttribute("aria-expanded")).toBe("false");
+      expect(fold.textContent).toContain("수신 주소");
+      await (await setupUser()).click(fold);
+      screen.getByRole("heading", { name: "수신 주소" });
+    },
+  );
 
   test.each([
     ["고급의 줄 이름", "slack-token"],
@@ -205,16 +213,19 @@ describe("Slack과 GitHub 화면의 목차", () => {
     );
   });
 
-  test("390에서는 고르는 단추로 접히고, 고르면 그 구역으로 간다", async () => {
+  test("390에서는 두 부분이 서로를 가리키는 줄을 아래에 둔다", async () => {
     await resizeViewport(390);
     try {
       renderAt(SLACK, { "GET /v1/auth/me": admin, ...slack(true) });
+      const main = within(await screen.findByRole("main"));
       const user = await setupUser();
-      await user.click(await screen.findByRole("button", { name: /^목차/ }));
-      await user.click(await screen.findByRole("link", { name: "위험 구역" }));
-      await waitFor(() =>
-        expect(document.activeElement?.id).toBe("slack-danger"),
-      );
+      for (const [other, here] of [
+        [/^앱과 연결/, "앱"],
+        [/^채널과 기능/, "채널"],
+      ] as const) {
+        await user.click(await main.findByRole("link", { name: other }));
+        await main.findByRole("heading", { level: 2, name: here });
+      }
     } finally {
       setViewport({ width: 1440, height: 900 });
     }

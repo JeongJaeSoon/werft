@@ -3,12 +3,12 @@ import { Link, Navigate } from "@tanstack/react-router";
 import { useSessions, useWerft } from "@werft-ai/react";
 import { useMinute } from "@werft-ai/react/components";
 import {
-  Card,
+  Button,
   Page,
   RefusalNote,
-  RowAction,
   Section,
   Skeleton,
+  StepActions,
   Steps,
   Text,
 } from "@werft-ai/ui";
@@ -293,35 +293,48 @@ function Checklist({
         </Text>
       }
     >
-      <Card className="p-4">
-        <Steps
-          completedLabel={t("common.done")}
-          unknownLabel={t("home.checklist.unknown")}
-          items={steps.map((step) => ({
+      <Steps
+        completedLabel={t("common.done")}
+        nowLabel={t("steps.now")}
+        unknownLabel={t("home.checklist.unknown")}
+        items={steps.map((step) => {
+          const isNext = step === next;
+          const skip = step.state === "done" ? undefined : step.onSkip;
+          return {
             id: step.key,
-            title: t(step.key),
-            description: t(step.hint),
-            state: step.state === "pending" ? "todo" : step.state,
-            action: (
-              <>
-                {step.onSkip && step.state !== "done" ? (
-                  <RowAction variant="outline" onClick={step.onSkip}>
-                    {t("home.checklist.skip")}
-                  </RowAction>
-                ) : null}
-                {step.to ? (
-                  <RowAction
-                    asChild
-                    variant={step === next ? "default" : "outline"}
-                  >
-                    <Link to={step.to}>{t(STEP_ACTION[step.to])}</Link>
-                  </RowAction>
-                ) : null}
-              </>
-            ),
-          }))}
-        />
-      </Card>
+            // The next step has a button; any other opens by its name.
+            title:
+              step.to && !isNext ? (
+                <Link
+                  to={step.to}
+                  className="text-inherit no-underline hover:underline"
+                >
+                  {t(step.key)}
+                </Link>
+              ) : (
+                t(step.key)
+              ),
+            description: isNext ? t(step.hint) : undefined,
+            state:
+              step.state !== "pending" ? step.state : isNext ? "now" : "todo",
+            body:
+              isNext || skip ? (
+                <StepActions>
+                  {isNext && step.to ? (
+                    <Button asChild>
+                      <Link to={step.to}>{t(STEP_ACTION[step.to])}</Link>
+                    </Button>
+                  ) : null}
+                  {skip ? (
+                    <Button variant="outline" onClick={skip}>
+                      {t("home.checklist.skip")}
+                    </Button>
+                  ) : null}
+                </StepActions>
+              ) : undefined,
+          };
+        })}
+      />
       <RefusalNote>{failure}</RefusalNote>
     </Section>
   );

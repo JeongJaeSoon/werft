@@ -67,7 +67,8 @@ const HELD_NOW = {
   too_large_to_check:
     "it is too large to be fully checked for secret values; a smaller one may go",
   form: "it is broken or of a form that cannot be checked for secret values",
-  too_large: "it is past the size the session keeps",
+  too_large:
+    "it is past the size the session keeps, so nobody can get it from the session either: make it smaller or split it",
   missing: "there is no such file, or it was still being written",
 };
 
@@ -125,12 +126,20 @@ export async function lookAtPicked(
     else if ("omitted" in output) held.set(path, "too_large");
   }
   if (held.size === 0) return undefined;
+  const kept = [...held.values()].some(
+    (why) => why !== "too_large" && why !== "missing",
+  );
   return [
-    "Werft looked at the files now. As they are, these do not go to Slack:",
+    "Werft looked at the files now. As they are, these do not go with your answer:",
     ...[...held].map(
       ([path, why]) => `- ${JSON.stringify(path)}: ${HELD_NOW[why]}`,
     ),
-    "Werft looks again when the turn ends, so one you mend under the same path by then can still go. If your answer goes to a Slack thread, name each that stays as it is in the answer, say why it is not posted, and never say that it was. A file that exists can be had in the session.",
+    "Werft looks again when the turn ends, so one you mend under the same path by then can still go. Name each that stays as it is in your answer, say that it is not attached and why, and give no path in the workspace as the place to get it: no person can open that.",
+    ...(kept
+      ? [
+          "One held back for a secret value or because it could not be checked can still be downloaded from the session's page in the Werft console.",
+        ]
+      : []),
   ].join("\n");
 }
 

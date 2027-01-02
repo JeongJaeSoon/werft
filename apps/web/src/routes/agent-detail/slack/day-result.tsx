@@ -102,7 +102,7 @@ function DayResult({
       titleAs="h3"
       title={t("home.day.title", { name: result.name })}
     >
-      <Card className="flex flex-col gap-4 p-4">
+      <Card className="gap-4">
         <Text variant="meta">
           {[
             t("home.day.description", {

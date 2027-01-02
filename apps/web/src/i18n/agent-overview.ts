@@ -19,15 +19,9 @@ export const agentOverviewKo = {
   "agent.panel.none": "없음",
   "agent.overview.notActive":
     "아직 게시하지 않았습니다. 저장한 설정을 시험해 본 뒤 게시하면 담당 팀의 새 세션이 이 에이전트를 씁니다.",
-  "agent.newSession": "이 에이전트로 새 세션",
-  "agent.newSession.title": "새 세션 시작",
-  "agent.newSession.description":
-    "지금 설정으로 세션을 시작하고 세션 화면으로 이동합니다.",
-  "agent.newSession.message": "첫 메시지",
   "agent.newSession.messageRequired": "메시지를 입력하세요.",
   "agent.newSession.messageTooLong":
     "메시지가 너무 깁니다. {max}KB(UTF-8) 이하로 줄이세요. 한글은 한 글자가 3바이트입니다.",
-  "agent.newSession.share": "공개 범위",
   "agent.newSession.share.private": "나만 보기",
   "agent.newSession.share.workspace": "담당 팀이 보기",
   "agent.newSession.share.privateHint":
@@ -36,10 +30,7 @@ export const agentOverviewKo = {
     "이 에이전트의 담당 팀과 추가된 팀의 사람들이 봅니다. 이 에이전트의 관리자와 오너도 봅니다. 말을 보탠 사람이 모두 여기에 들면 MCP 서버를 에이전트 계정으로 부릅니다.",
   "agent.newSession.share.teamsHint":
     "이 팀의 사람들이 봅니다: {teams}. 이 에이전트의 관리자와 오너도 봅니다. 말을 보탠 사람이 모두 여기에 들면 MCP 서버를 에이전트 계정으로 부릅니다.",
-  "agent.newSession.share.kept": "다음 새 세션도 이렇게 시작합니다.",
   "agent.newSession.cancel": "취소",
-  "agent.newSession.submit": "세션 시작",
-  "agent.newSession.submitting": "시작하는 중…",
   "agent.newSession.blocked.archived":
     "보관된 에이전트라 세션을 시작할 수 없습니다.",
   "agent.newSession.blocked.paused":
@@ -65,7 +56,6 @@ export const agentOverviewKo = {
   "agent.ready.title": "켜기 전 단계",
   "agent.ready.todo": "할 일 있음",
   "agent.ready.stepDone": "(완료)",
-  "agent.ready.stepTodo": "(할 일)",
   "agent.ready.settings": "저장한 설정",
   "agent.ready.settingsDone": "저장한 설정이 {count}개 있습니다.",
   "agent.ready.settingsTodo":
@@ -105,15 +95,9 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.panel.none": "None",
   "agent.overview.notActive":
     "Not published yet. Test your saved settings, then publish them, and the responsible team's new sessions will use this agent.",
-  "agent.newSession": "New session with this agent",
-  "agent.newSession.title": "Start a new session",
-  "agent.newSession.description":
-    "Starts a session on the current settings and opens it.",
-  "agent.newSession.message": "First message",
   "agent.newSession.messageRequired": "Enter a message.",
   "agent.newSession.messageTooLong":
     "The message is too long. Keep it within {max} KB of UTF-8; letters outside ASCII take 2 to 4 bytes each.",
-  "agent.newSession.share": "Visibility",
   "agent.newSession.share.private": "Only me",
   "agent.newSession.share.workspace": "Responsible team",
   "agent.newSession.share.privateHint":
@@ -122,10 +106,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
     "The people of this agent's responsible team and of the teams added to it can see it. So can the agent's managers and the owners. MCP servers are called with the agent's account while everyone who had a say is one of them.",
   "agent.newSession.share.teamsHint":
     "The people of these teams can see it: {teams}. So can the agent's managers and the owners. MCP servers are called with the agent's account while everyone who had a say is one of them.",
-  "agent.newSession.share.kept": "New sessions start this way next time.",
   "agent.newSession.cancel": "Cancel",
-  "agent.newSession.submit": "Start session",
-  "agent.newSession.submitting": "Starting…",
   "agent.newSession.blocked.archived":
     "This agent is archived, so no session can start.",
   "agent.newSession.blocked.paused":
@@ -151,7 +132,6 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.title": "Setup steps",
   "agent.ready.todo": "Steps left",
   "agent.ready.stepDone": "(done)",
-  "agent.ready.stepTodo": "(to do)",
   "agent.ready.settings": "Saved settings",
   "agent.ready.settingsDone": "Saved settings: {count}.",
   "agent.ready.settingsTodo":
@@ -171,15 +151,9 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.toHistory": "「{menu.history}」へ移動",
   "agent.overview.notActive":
     "まだ公開していません。保存した設定をテストしてから公開すると、担当チームの新しいセッションでこのエージェントが使われます。",
-  "agent.newSession": "このエージェントで新しいセッション",
-  "agent.newSession.title": "新しいセッションを開始",
-  "agent.newSession.description":
-    "現在の設定でセッションを開始し、セッション画面に移動します。",
-  "agent.newSession.message": "最初のメッセージ",
   "agent.newSession.messageRequired": "メッセージを入力してください。",
   "agent.newSession.messageTooLong":
     "メッセージが長すぎます。UTF-8 で {max}KB 以内にしてください。日本語は 1 文字 3 バイトです。",
-  "agent.newSession.share": "公開範囲",
   "agent.newSession.share.private": "自分だけ",
   "agent.newSession.share.workspace": "担当チーム",
   "agent.newSession.share.privateHint":
@@ -188,10 +162,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
     "このエージェントの担当チームと追加されたチームの人が見られます。このエージェントの管理者とオーナーも見られます。発言した人が全員その中にいれば、MCP サーバーをエージェントのアカウントで呼び出します。",
   "agent.newSession.share.teamsHint":
     "次のチームの人が見られます: {teams}。このエージェントの管理者とオーナーも見られます。発言した人が全員その中にいれば、MCP サーバーをエージェントのアカウントで呼び出します。",
-  "agent.newSession.share.kept": "次の新しいセッションもこの設定で始まります。",
   "agent.newSession.cancel": "キャンセル",
-  "agent.newSession.submit": "セッションを開始",
-  "agent.newSession.submitting": "開始しています…",
   "agent.newSession.blocked.archived":
     "アーカイブ済みのエージェントのため、セッションを開始できません。",
   "agent.newSession.blocked.paused":
@@ -217,7 +188,6 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.title": "開始前の手順",
   "agent.ready.todo": "残りの手順あり",
   "agent.ready.stepDone": "(完了)",
-  "agent.ready.stepTodo": "(未完了)",
   "agent.ready.settings": "保存した設定",
   "agent.ready.settingsDone": "保存した設定が{count}件あります。",
   "agent.ready.settingsTodo":

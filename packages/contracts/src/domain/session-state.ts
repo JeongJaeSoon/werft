@@ -147,6 +147,8 @@ export type SessionStateFacts = Pick<
     /** Whether a person's stop of it holds, not what it says. */
     readonly termination?: object | null | undefined;
     readonly execution_revocation?: object | null | undefined;
+    /** Nobody can carry it on. */
+    readonly agent_deleted?: boolean;
     /** Whether, ended, its worker is not yet gone with the last save. */
     readonly ending?: boolean | undefined;
     /**
@@ -187,6 +189,7 @@ export function sessionStateOf(session: SessionStateFacts): SessionState {
     // still owe, wait for that to be lifted.
     (session.termination ||
       session.execution_revocation ||
+      session.agent_deleted ||
       (admission === "paused" && !parked))
   )
     return "stopped";

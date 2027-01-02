@@ -17,26 +17,18 @@ export const shellKo = {
   "shell.theme.system": "시스템 설정",
   "shell.theme.light": "밝게",
   "shell.theme.dark": "어둡게",
-  "shell.newChat": "새 대화",
   "shell.group.agents": "에이전트",
   "shell.group.sessions": "세션",
   "shell.all": "전체",
   "shell.agentsAll": "에이전트 모두 보기",
   "shell.sessionsAll": "세션 모두 보기",
   "shell.statusUnknown": "상태를 알지 못함",
-  "shell.start.lead":
-    "에이전트를 고르고 첫 글을 씁니다. 세션이 하나 생기고 {menu.mySessions}에 보입니다.",
   "shell.start.leadChosen":
     "첫 글을 씁니다. 세션이 하나 생기고 {menu.mySessions}에 보입니다.",
-  "shell.start.agent": "에이전트",
-  "shell.start.find": "에이전트 찾기",
-  "shell.start.none": "말을 걸 수 있는 에이전트가 없습니다.",
-  "shell.start.noMatch": "맞는 에이전트가 없습니다.",
   "shell.start.first": "첫 글",
   "shell.start.hint": "Enter로 보내고, Shift+Enter로 줄을 바꿉니다.",
   "shell.start.titleNote": "첫 글의 앞부분이 세션 제목이 됩니다.",
   "shell.start.needText": "첫 글을 적어 주세요.",
-  "shell.start.needAgent": "에이전트를 골라 주세요.",
   "shell.start.send": "보내기",
   "shell.start.sending": "보내는 중…",
   "shell.breadcrumb": "위치",
@@ -55,7 +47,12 @@ export const shellKo = {
   "shell.newVersion.refresh": "새로 고침",
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
+  "shell.lostCheckpoints.short": "세션 {count}개의 맥락을 잃었습니다",
+  "shell.lostCheckpoints.why": "시험 설치라 다시 켤 때 저장되지 않았습니다.",
   "shell.lostCheckpoints.close": "닫기",
+  "shell.slackUnchecked": "Slack을 확인하지 못했습니다",
+  "shell.slackMembers.not_linked.short": "Slack 계정을 연결해 주세요",
+  "shell.teamManagersMade.short": "팀 역할이 둘로 나뉘었습니다",
   "shell.slackAccount.unconfirmed":
     "Slack에서 계정을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
   "shell.slackAccount.unreadable":
@@ -111,27 +108,19 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.theme.system": "System",
   "shell.theme.light": "Light",
   "shell.theme.dark": "Dark",
-  "shell.newChat": "New conversation",
   "shell.group.agents": "Agents",
   "shell.group.sessions": "Sessions",
   "shell.all": "All",
   "shell.agentsAll": "View all agents",
   "shell.sessionsAll": "View all sessions",
   "shell.statusUnknown": "Status unknown",
-  "shell.start.lead":
-    "Pick an agent and write the first message. A session is created and shows in {menu.mySessions}.",
   "shell.start.leadChosen":
     "Write the first message. A session is created and shows in {menu.mySessions}.",
-  "shell.start.agent": "Agent",
-  "shell.start.find": "Find an agent",
-  "shell.start.none": "There is no agent you can talk to.",
-  "shell.start.noMatch": "No agent matches.",
   "shell.start.first": "First message",
   "shell.start.hint": "Enter sends; Shift+Enter starts a new line.",
   "shell.start.titleNote":
     "The start of the first message becomes the session's title.",
   "shell.start.needText": "Write the first message.",
-  "shell.start.needAgent": "Pick an agent.",
   "shell.start.send": "Send",
   "shell.start.sending": "Sending…",
   "shell.breadcrumb": "Breadcrumb",
@@ -151,7 +140,13 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.newVersion.refresh": "Refresh",
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
+  "shell.lostCheckpoints.short": "Lost the context of {count} sessions",
+  "shell.lostCheckpoints.why":
+    "This is a test installation, so a restart did not keep it.",
   "shell.lostCheckpoints.close": "Close",
+  "shell.slackUnchecked": "Slack could not be checked",
+  "shell.slackMembers.not_linked.short": "Connect your Slack account",
+  "shell.teamManagersMade.short": "Team roles are now split in two",
   "shell.slackAccount.unconfirmed":
     "We couldn't check your account in Slack. Try again in a moment.",
   "shell.slackAccount.unreadable":
@@ -208,27 +203,19 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.theme.system": "システム設定",
   "shell.theme.light": "ライト",
   "shell.theme.dark": "ダーク",
-  "shell.newChat": "新しい会話",
   "shell.group.agents": "エージェント",
   "shell.group.sessions": "セッション",
   "shell.all": "すべて",
   "shell.agentsAll": "エージェントをすべて表示",
   "shell.sessionsAll": "セッションをすべて表示",
   "shell.statusUnknown": "状態不明",
-  "shell.start.lead":
-    "エージェントを選んで最初のメッセージを書きます。セッションが1件作成され、{menu.mySessions}に表示されます。",
   "shell.start.leadChosen":
     "最初のメッセージを書きます。セッションが1件作成され、{menu.mySessions}に表示されます。",
-  "shell.start.agent": "エージェント",
-  "shell.start.find": "エージェントを検索",
-  "shell.start.none": "話しかけられるエージェントがありません。",
-  "shell.start.noMatch": "一致するエージェントがありません。",
   "shell.start.first": "最初のメッセージ",
   "shell.start.hint": "Enter で送信、Shift+Enter で改行します。",
   "shell.start.titleNote":
     "最初のメッセージの冒頭がセッションのタイトルになります。",
   "shell.start.needText": "最初のメッセージを入力してください。",
-  "shell.start.needAgent": "エージェントを選んでください。",
   "shell.start.send": "送信",
   "shell.start.sending": "送信しています…",
   "shell.breadcrumb": "現在地",
@@ -247,7 +234,14 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.newVersion.refresh": "再読み込み",
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",
+  "shell.lostCheckpoints.short":
+    "セッション{count}件のコンテキストを失いました",
+  "shell.lostCheckpoints.why":
+    "試験インストールのため、再起動のときに保存されませんでした。",
   "shell.lostCheckpoints.close": "閉じる",
+  "shell.slackUnchecked": "Slackを確認できませんでした",
+  "shell.slackMembers.not_linked.short": "Slackアカウントを連携してください",
+  "shell.teamManagersMade.short": "チームの役割が2つに分かれました",
   "shell.slackAccount.unconfirmed":
     "Slackでアカウントを確認できませんでした。しばらくしてからもう一度お試しください。",
   "shell.slackAccount.unreadable":

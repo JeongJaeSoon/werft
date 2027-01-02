@@ -99,9 +99,6 @@ export function ProposalInboxDetail({
         aria-label={t("inbox.proposal.why")}
         className="mt-1 flex min-w-0 flex-col gap-2 border-t pt-4"
       >
-        <h3 className="m-0 font-medium text-caption text-subtle-foreground">
-          {t("inbox.proposal.why")}
-        </h3>
         <KeyValueList variant="grid" items={why} />
         <Text variant="sub">{t("agent.proposals.startNote")}</Text>
         {run ? (

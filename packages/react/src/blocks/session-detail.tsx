@@ -33,8 +33,10 @@ import {
 import { ArrowDown, Lock, PanelRight } from "lucide-react";
 import {
   type ComponentProps,
+  type Dispatch,
   Fragment,
   type ReactNode,
+  type SetStateAction,
   useCallback,
   useEffect,
   useMemo,
@@ -270,8 +272,14 @@ export interface SessionDetailProps extends SessionActionProps {
         readonly talk: ThreadTalk;
         /** Scrolls with the chat, first in it. */
         readonly lead?: ReactNode;
-        /** Takes the reader's words once the session has ended. */
-        readonly foot: ReactNode;
+        /**
+         * Takes the reader's words once the session has ended, those left in
+         * its own box first.
+         */
+        readonly foot: (
+          draft: string,
+          onDraftChange: Dispatch<SetStateAction<string>>,
+        ) => ReactNode;
       }
     | undefined;
 }
@@ -514,10 +522,14 @@ export function SessionDetail({
   const handedOver =
     received !== undefined || (first !== undefined && isByAgent(first));
   // Whether one of those goes on is its giver's to say: the chat says the cut.
-  const saveNoted = handedOver && fromSave?.waits !== true ? null : fromSave;
-  const stopped = (!handedOver && detail.stopped_before_answer) || null;
+  // A deleted agent's session has no way on: only that it was deleted is said.
+  const gone = detail.agent?.archived === true;
+  const saveNoted =
+    gone || (handedOver && fromSave?.waits !== true) ? null : fromSave;
+  const stopped =
+    (!gone && !handedOver && detail.stopped_before_answer) || null;
   // The chat's own notice says why such a session goes no further.
-  const said = stopped ? { ...detail, attention: null } : detail;
+  const said = stopped || gone ? { ...detail, attention: null } : detail;
   // Pressed, and still there to be started over.
   const filled = filledFor === id && startsOver(detail);
   const state = sessionStateName(detail);
@@ -579,7 +591,7 @@ export function SessionDetail({
       ? "viewer"
       : stopped && !filled
         ? null
-        : detail.admission_state === "closed" && draft === ""
+        : detail.admission_state === "closed" && (thread || draft === "")
           ? "closed"
           : "composer";
   const [only] = mine;
@@ -640,6 +652,11 @@ export function SessionDetail({
     renderError(pending.error, () => void pending.refetch())
   ) : null;
   const standing = <SessionStanding session={detail} hostState={hostState} />;
+  // What the last turn came to is not known until its worker is gone.
+  const finishedAt =
+    detail.admission_state === "closed" && detail.ending !== true
+      ? sessionEndedAt(detail, events.events)
+      : undefined;
   const again = goesOnFrom?.answer_not_saved === true;
   const continueTurn = (
     shown: Pick<ComponentProps<typeof ContinueTurn>, "answers" | "label">,
@@ -779,7 +796,7 @@ export function SessionDetail({
             "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2 [overflow-anchor:none]",
             // It begins at a phone's line on top: a thumb needs that room to
             // press the head's first line.
-            thread ? "pt-3" : "max-md:-mt-4 max-md:pt-4 md:pt-6",
+            thread ? "pt-4" : "max-md:-mt-4 max-md:pt-4 md:pt-6",
             under &&
               "[mask-image:linear-gradient(transparent,black_var(--werft-space-4))]",
             CHAT_SCROLL,
@@ -841,6 +858,7 @@ export function SessionDetail({
             )}
             agentName={detail.agent?.name}
             agentId={detail.agent?.id}
+            agentCharacter={detail.agent?.character}
             viewerUserId={viewerUserId}
             routine={
               detail.routine_source
@@ -866,12 +884,7 @@ export function SessionDetail({
             }
             budgetZeroSaid={budgetZeroSaid}
             standing={hostState?.words ?? t(`sessions.status.${state}`)}
-            finishedAt={
-              // What the last turn came to is not known until its worker is gone.
-              detail.admission_state === "closed" && detail.ending !== true
-                ? sessionEndedAt(detail, events.events)
-                : undefined
-            }
+            finishedAt={finishedAt}
             unconfirmed={detail.unconfirmed_work}
             finishedNote={finishedNote?.(detail)}
             watching={watched}
@@ -901,10 +914,12 @@ export function SessionDetail({
                   />
                 ) : null}
                 {/* The room goes to what the host's question is about: the
-                    head says the state meanwhile. */}
+                    head says the state meanwhile. What a thread asks for
+                    stands right under it, and the line that tells when a
+                    session ended says it has. */}
                 {asks.some(({ readsAbove }) => readsAbove) ? (
                   <StreamRestMark rest={events.rest} onWake={events.wake} />
-                ) : (
+                ) : (thread && requested) || finishedAt ? null : (
                   <TalkState
                     agent={detail.agent}
                     state={hostState?.state ?? state}
@@ -1009,7 +1024,9 @@ export function SessionDetail({
           ) : foot === "viewer" ? (
             viewer?.(detail)
           ) : foot === "closed" ? (
-            (thread?.foot ?? <ClosedComposer session={detail} />)
+            (thread?.foot(draft, setDraft) ?? (
+              <ClosedComposer session={detail} />
+            ))
           ) : (
             <SessionComposer
               question={asked}

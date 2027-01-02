@@ -100,6 +100,25 @@ const shown = (items: SessionRestartItem[], can_rearm = true) =>
 
 const line = () => screen.findByRole("region", { name: "여기서 새로 시작함" });
 
+test("세션의 에이전트가 내 에이전트 목록에 없어도 얼굴이 나온다", async () => {
+  renderAt(
+    `/sessions/${SESSION_ID}`,
+    routes(() => ({ items: [], can_rearm: true }), {
+      agent: {
+        id: crypto.randomUUID(),
+        name: "결제 담당",
+        character: { kind: "crab", color: "red" },
+      } as SessionDetail["agent"],
+    }),
+  );
+  const main = await screen.findByRole("main");
+  // The head's and the one under the last message.
+  await waitFor(() =>
+    expect(main.querySelectorAll("[data-kind=crab]").length).toBe(2),
+  );
+  expect(main.querySelectorAll("[data-slot=avatar]").length).toBe(0);
+});
+
 describe("세션을 새로 시작한 자리", () => {
   test("[새로 시작]은 묻지 않고 바로 하고, 새 줄이 초점을 받는다", async () => {
     const user = await setupUser();

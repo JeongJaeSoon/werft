@@ -15,8 +15,8 @@ const HOW = {
 } as const satisfies Record<SettledRequest["outcome"], readonly unknown[]>;
 
 /**
- * What was picked, each question's answers together; a typed one is only
- * named. Of a permission, the option that lets more than the one call.
+ * What was picked, each question's answers together; a typed one the server
+ * gives no words of is only named. Of a permission, the option that lets more than the one call.
  */
 function picked(settled: SettledRequest, typed: string): string {
   const { request, answers, choice } = settled;
@@ -36,7 +36,7 @@ function picked(settled: SettledRequest, typed: string): string {
         ...answer.selected_option_ids.flatMap(
           (id) => options?.find((one) => one.option_id === id)?.label ?? [],
         ),
-        ...(answer.typed ? [typed] : []),
+        ...(answer.typed ? [answer.text ?? typed] : []),
       ].join(", ");
     })
     .filter((words) => words !== "")
@@ -58,7 +58,9 @@ export function SettledRequestLine({
   const id = useId();
   const [open, setOpen] = useState(false);
   const { request, outcome, decided_by } = settled;
-  const [mark, how] = HOW[outcome];
+  const [mark, how] = settled.not_run
+    ? (["refused", "request.settled.notRun"] as const)
+    : HOW[outcome];
   const answer = picked(settled, t("request.settled.typed"));
   const end =
     outcome === "cancelled_beside_denied"
@@ -90,7 +92,9 @@ export function SettledRequestLine({
           {answer === "" ? null : (
             <>
               <span aria-hidden="true">·</span>
-              <span className="min-w-0 wrap-anywhere">
+              <span
+                className={cn("min-w-0 wrap-anywhere", !open && "line-clamp-2")}
+              >
                 <VisibleText text={answer} />
               </span>
             </>

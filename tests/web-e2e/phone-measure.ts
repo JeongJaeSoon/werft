@@ -189,9 +189,17 @@ export async function phoneFaults(
         const after = getComputedStyle(target, "::after");
         const reach =
           after.position === "absolute" ? Number.parseFloat(after.width) : 0;
+        // A link at a card's end reaches over the card from its start.
+        const over =
+          getComputedStyle(target).position === "static"
+            ? target.offsetParent
+            : null;
+        const from = over
+          ? Math.min(rect.left, over.getBoundingClientRect().left)
+          : rect.left;
         const columns =
           reach > rect.width + 1
-            ? [0.1, 0.5, 0.9].map((at) => rect.left + at * (reach - 8))
+            ? [0.1, 0.5, 0.9].map((at) => from + at * (reach - 8))
             : [Math.min(Math.max(rect.left + rect.width / 2, 1), width - 1)];
         const own = (x: number, y: number) => {
           const at = document.elementFromPoint(x, y);
@@ -315,8 +323,29 @@ export async function offPhoneFrame(page: Page): Promise<string[]> {
         box(top.parentElement).height <= 48
       )
         top = top.parentElement;
-      return box(top).top;
+      // A button taller than the title beside it reaches past their line.
+      const reach = [top, top.parentElement ?? top].map((one) =>
+        Number.parseFloat(style(one).marginTop),
+      );
+      return box(top).top - Math.min(...reach, 0);
     };
+    /** The lines its words take, in the cell that has the most of them. */
+    const linesOf = (row: Element) =>
+      Math.max(
+        ...[...row.children].map((cell) => {
+          const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          const tops: number[] = [];
+          for (let node = words.nextNode(); node; node = words.nextNode()) {
+            if (!node.parentElement || !drawn(node.parentElement)) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const { width, top, bottom } of range.getClientRects())
+              if (width > 1) tops.push((top + bottom) / 2);
+          }
+          tops.sort((one, next) => one - next);
+          return tops.filter((at, i) => at - (tops[i - 1] ?? -99) > 10).length;
+        }),
+      );
     const said = (part: Element) =>
       (part.textContent ?? "").trim().slice(0, 24).replace(/\s+/g, " ");
     const main = document.querySelector("main") as HTMLElement;
@@ -376,7 +405,7 @@ export async function offPhoneFrame(page: Page): Promise<string[]> {
       // its own is as tall as it has cells.
       (list) =>
         drawn(list) &&
-        !list.closest("[data-framed]") &&
+        !list.closest("[data-framed], [data-card]") &&
         !around(list).some(card) &&
         ![...list.children].some((row) => style(row).flexWrap === "wrap"),
     );
@@ -384,7 +413,12 @@ export async function offPhoneFrame(page: Page): Promise<string[]> {
       const rows = [...list.children].filter(
         (row) => drawn(row) && !row.matches("[data-slot=table-day]"),
       );
-      const heights = new Set(rows.map((row) => Math.round(box(row).height)));
+      // What a second line cannot hold goes on under it, and the row with it.
+      const heights = new Set(
+        rows
+          .filter((row) => linesOf(row) <= 2)
+          .map((row) => Math.round(box(row).height)),
+      );
       if (
         heights.size > 0 &&
         ![...heights].every((one) => [56, 72].includes(one))
@@ -419,6 +453,21 @@ export async function offPhoneFrame(page: Page): Promise<string[]> {
           bad.add(`words at ${text}, not ${wanted}: ${said(row)}`);
       }
     }
+
+    // What adds to a list is the + of its line, or an outlined button. Blue is
+    // for what sends what was written, and for an answer.
+    const blue = document.createElement("i");
+    blue.className = "bg-primary";
+    main.append(blue);
+    const filled = style(blue).backgroundColor;
+    blue.remove();
+    for (const button of document.querySelectorAll("[data-werft-button]"))
+      if (
+        drawn(button) &&
+        style(button).backgroundColor === filled &&
+        !button.closest("form, [role=dialog], [data-slot=request-answers]")
+      )
+        bad.add(`a blue button: ${said(button)}`);
     return [...bad];
   });
 }

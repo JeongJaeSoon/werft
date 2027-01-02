@@ -102,44 +102,45 @@ export function SlackHeader({
       <span>{value}</span>
     </span>
   );
-  const summary = (
-    <span className="flex flex-wrap items-center gap-x-2">
-      {item(
-        t("slack.botId"),
-        <Code className="md:flex">{identity?.bot_user_id ?? "—"}</Code>,
-        true,
-      )}
-      {connected
-        ? item(
-            homePending ? t("slack.home") : homeLabel,
-            homePending
-              ? placeholder(!app.isPending)
-              : bindingsLost || homeUntold
-                ? "—"
-                : homeText,
-          )
-        : null}
-      {connected ? (
-        <span className="inline-flex items-center gap-2">
-          <span aria-hidden="true">·</span>
-          <Link asChild variant="table">
-            <RouterLink
-              to="/agents/$id"
-              params={{ id: agentId }}
-              search={{ tab: "general" }}
-            >
-              {t("agent.conversations.dm.title")}{" "}
-              {t(
-                dmEnabled !== false
-                  ? "agent.conversations.dm.on"
-                  : "agent.conversations.dm.off",
-              )}
-            </RouterLink>
-          </Link>
-        </span>
-      ) : null}
-    </span>
-  );
+  const summary =
+    !connected && !identity?.bot_user_id ? undefined : (
+      <span className="flex flex-wrap items-center gap-x-2">
+        {item(
+          t("slack.botId"),
+          <Code className="md:flex">{identity?.bot_user_id ?? "—"}</Code>,
+          true,
+        )}
+        {connected
+          ? item(
+              homePending ? t("slack.home") : homeLabel,
+              homePending
+                ? placeholder(!app.isPending)
+                : bindingsLost || homeUntold
+                  ? "—"
+                  : homeText,
+            )
+          : null}
+        {connected ? (
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden="true">·</span>
+            <Link asChild variant="table">
+              <RouterLink
+                to="/agents/$id"
+                params={{ id: agentId }}
+                search={{ tab: "general" }}
+              >
+                {t("agent.conversations.dm.title")}{" "}
+                {t(
+                  dmEnabled !== false
+                    ? "agent.conversations.dm.on"
+                    : "agent.conversations.dm.off",
+                )}
+              </RouterLink>
+            </Link>
+          </span>
+        ) : null}
+      </span>
+    );
   return (
     <section
       id={SECTION.slack}

@@ -27,7 +27,10 @@ import {
   turnInstructions,
   turnRepositoryReadTools,
 } from "../apps/worker/src/conversation/turn-runner.ts";
-import { SESSION_TOOLS } from "../packages/adapters/runtimes/claude/src/repository-instructions.ts";
+import {
+  FILES_ARE_HANDED_OVER,
+  SESSION_TOOLS,
+} from "../packages/adapters/runtimes/claude/src/repository-instructions.ts";
 import { WEB_INPUT_TURN_DECISIONS } from "../packages/platform/src/conversations/web-inputs.ts";
 
 // What the model of each place is sent of Werft's own on every request: the
@@ -64,7 +67,7 @@ function workSession(): Row {
         .map(({ name }) => `mcp__werft__${name}`),
       ...GITHUB_MCP_FIXED_TOOLS.map((name) => `mcp__github__${name}`),
     ],
-    instructions: `${WERFT_MCP_INSTRUCTIONS}\n\n${SESSION_TOOLS}`,
+    instructions: `${WERFT_MCP_INSTRUCTIONS}\n\n${SESSION_TOOLS}\n\n${FILES_ARE_HANDED_OVER}`,
   };
 }
 

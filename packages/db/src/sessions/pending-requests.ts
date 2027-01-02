@@ -18,6 +18,7 @@ import type {
   SessionViewer,
 } from "@werft-ai/platform";
 import {
+  ALLOW_WITHDRAWN,
   isRequestStopReason,
   mcpChoiceReach,
   mcpConfirmOf,
@@ -550,6 +551,7 @@ function openRows(
         answeredAt: pendingRequests.answeredAt,
         resolvedAt: pendingRequests.resolvedAt,
         settledReason: pendingRequests.settledReason,
+        answerSurface: pendingRequests.answerSurface,
         admission: sessions.admissionState,
         pauseReason: sessions.pauseReason,
         held: sql<boolean>`(${heldAfterExpiry(DB_NOW)})`,
@@ -850,6 +852,9 @@ export function createPostgresPendingRequests(
           answer.remember === "session"
             ? ("session" as const)
             : null,
+        ...(state === "answered" && row.settledReason === ALLOW_WITHDRAWN
+          ? { notRun: true as const }
+          : {}),
         decidedByUserId: state === "answered" ? deciderOf(row) : null,
         decidedAt: row.answeredAt?.toISOString() ?? null,
         closedReason: state === "closed" ? closedAs(row) : null,
@@ -973,12 +978,13 @@ export function createPostgresPendingRequests(
         DECIDED_LAST_FIRST,
       );
       const deciders = await decidersOf(db, rows);
+      const held = await sources.withheldTurns(db, sessionId);
       const one = oneRead(db);
       return Promise.all(
         rows.reverse().map(
           async (row): Promise<SettledRequest> => ({
             request: await listedRequest(one, row),
-            ...settledAs(row),
+            ...settledAs(row, held),
             decided_by: deciders(row),
           }),
         ),

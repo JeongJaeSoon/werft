@@ -8,7 +8,6 @@ import * as checks from "./isolation-checks.ts";
 export const executionLimitsKo = {
   "limits.description":
     "따로 적힌 설정이 아니면 이 서버의 모든 워크스페이스에 적용됩니다.",
-  "limits.sections": "목차",
   "limits.section.cost": "시간과 비용",
   "limits.section.keep": "보관과 삭제",
   "limits.isolation.title": "최소 격리 수준",
@@ -116,7 +115,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
   {
     "limits.description":
       "Applies to every workspace on this server unless a setting says otherwise.",
-    "limits.sections": "On this page",
     "limits.section.cost": "Time and cost",
     "limits.section.keep": "Retention and deletion",
     "limits.isolation.title": "Minimum isolation level",
@@ -227,7 +225,6 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
   {
     "limits.description":
       "個別に記載のある設定を除き、このサーバーのすべてのワークスペースに適用されます。",
-    "limits.sections": "目次",
     "limits.section.cost": "時間とコスト",
     "limits.section.keep": "保管と削除",
     "limits.isolation.title": "最低の分離レベル",

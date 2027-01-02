@@ -16,7 +16,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { cleanup, renderAt, screen, within, waitFor } = await appHarness();
+const { act, cleanup, renderAt, screen, within, waitFor } = await appHarness();
 const routerModule = await import("../router.tsx");
 
 afterEach(() => setViewport({ width: 1440, height: 900 }));
@@ -264,15 +264,16 @@ describe("settings in the app sidebar", () => {
     ]);
   });
 
-  // A row of the list and its page say one name: the h1 is the row's word.
+  // A row of the list and its page say one name: the h1 is the row's word, that
+  // of the part on show where the page is kept in parts.
   for (const [name, path] of [
     ["외부 사이트 접속", "/network-access"],
     ["AI 모델", "/model-connections"],
-    ["세션 규칙", "/limits"],
+    ["시간과 비용", "/limits"],
     ["모니터링", "/monitoring"],
     ["API 키", "/api-keys"],
-    ["Slack", "/integrations/slack"],
-    ["GitHub", "/integrations/github"],
+    ["채널과 기능", "/integrations/slack"],
+    ["저장소와 기능", "/integrations/github"],
   ] as const) {
     test(`the page of the "${name}" row has that name as its h1`, async () => {
       renderAt(`${SETTINGS}${path}`, {
@@ -297,7 +298,7 @@ describe("settings in the app sidebar", () => {
     ).toBe(true);
   });
 
-  test("the account menu opens my account, whose contents lead to the linked accounts and the personal keys", async () => {
+  test("the account menu opens my account, whose menu leads to the sign-in and the keys", async () => {
     const { history } = renderAt("/", {
       ...EMPTY_ACCOUNT,
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -307,32 +308,35 @@ describe("settings in the app sidebar", () => {
     await user.click(within(region).getByRole("button", { name: /Owner/ }));
     await user.click(screen.getByRole("menuitem", { name: "내 계정" }));
     await waitFor(() => expect(history.location.href).toBe("/account"));
-    const contents = await screen.findByRole("navigation", { name: "목차" });
-    for (const [item, href] of [
-      ["연동 계정", "#linked-accounts"],
-      ["개인 API 키", "#api-keys"],
-    ] as const)
-      expect(
-        within(contents).getByRole("link", { name: item }).getAttribute("href"),
-      ).toBe(href);
+    const nav = await mainNav();
+    for (const [part, hash, section] of [
+      ["로그인", "#linked-accounts", "연동 계정"],
+      ["API 키", "#api-keys", "개인 API 키"],
+    ] as const) {
+      await user.click(within(nav).getByRole("link", { name: part }));
+      await screen.findByRole("heading", { level: 2, name: section });
+      expect(history.location.hash).toBe(hash);
+    }
   });
 
   for (const [who, self, agentKeys] of [
     ["a member", memberMe(), []],
     ["an owner", me(), ["에이전트 API 키"]],
   ] as const) {
-    test(`my account lists every section it shows ${who}, in order`, async () => {
-      renderAt("/account", {
+    test(`my account has every section for ${who}, each in the part its address opens`, async () => {
+      const { history } = renderAt("/account", {
         ...EMPTY_ACCOUNT,
         "GET /v1/auth/me": () => json(200, self),
       });
-      const nav = await screen.findByRole("navigation", {
-        name: "목차",
-      });
-      const listed = within(nav)
-        .getAllByRole("link")
-        .map((link) => [link.textContent, link.getAttribute("href")]);
-      expect(listed.map(([name]) => name)).toEqual([
+      await screen.findByRole("heading", { level: 1, name: "내 정보" });
+      const sections = [
+        ...screen
+          .getByRole("main")
+          .querySelectorAll<HTMLElement>('section[tabindex="-1"]'),
+      ];
+      expect(
+        sections.map((section) => section.querySelector("h2")?.textContent),
+      ).toEqual([
         "언어·테마",
         "계정",
         "연동 계정",
@@ -341,13 +345,10 @@ describe("settings in the app sidebar", () => {
         "개인 API 키",
         ...agentKeys,
       ]);
-      const main = screen.getByRole("main");
-      expect(
-        [...main.querySelectorAll('section[tabindex="-1"]')].map((section) => [
-          section.querySelector("h2")?.textContent ?? null,
-          `#${section.id}`,
-        ]),
-      ).toEqual(listed);
+      for (const section of sections) {
+        await act(async () => history.push(`/account#${section.id}`));
+        expect(section.closest("[hidden]") === null).toBe(true);
+      }
     });
   }
 });
