@@ -443,6 +443,56 @@ describe("an attempt that stands still", () => {
     expect(await rowOf(session)).toEqual(before);
   });
 
+  test.each([
+    [
+      "settled it and a resume made a new workspace",
+      async (session: Session) => {
+        expect((await pass()).workspacesReclaimed).toEqual([session.workspace]);
+        expect(await resume(session)).toBe("accepted");
+        provider.make(session.id);
+      },
+    ],
+    [
+      "tried it under another claim id",
+      async (session: Session) => {
+        const { workspaceReclaimId } = await rowOf(session);
+        provider.removing = failing;
+        expect((await pass()).workspacesFailed).toEqual([session.workspace]);
+        provider.removing = () => undefined;
+        expect((await rowOf(session)).workspaceReclaimId).not.toBe(
+          workspaceReclaimId,
+        );
+      },
+    ],
+  ])(
+    "a pass that listed a claim before another pass %s gets no leave, asks the provider nothing and writes nothing",
+    async (_what, meanwhile) => {
+      const session = await stoppedSession();
+      provider.removing = failing;
+      await pass();
+      provider.removing = () => undefined;
+      let before: Awaited<ReturnType<typeof rowOf>> | undefined;
+
+      await pass({
+        async listPendingWorkspaceReclaims() {
+          const pending = await store.listPendingWorkspaceReclaims();
+          expect(pending).toHaveLength(1);
+          await meanwhile(session);
+          provider.asked.length = 0;
+          before = await rowOf(session);
+          return pending;
+        },
+      });
+
+      expect(provider.asked).toEqual([]);
+      expect(provider.workspaces.has(session.workspace)).toBe(true);
+      expect(before).toBeDefined();
+      expect(await rowOf(session)).toEqual(
+        before as NonNullable<typeof before>,
+      );
+    },
+  );
+
   test("its late answer settles nothing of the attempt that came after", async () => {
     const session = await stoppedSession();
     const settling = gate();
