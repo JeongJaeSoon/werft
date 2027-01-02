@@ -125,6 +125,7 @@ import {
   titleSources,
   turnGoesOnColumns,
   turnsJoined,
+  turnsWithAnswers,
   turnUnasked,
   waitsAtSave,
   withHowItGoesOn,
@@ -1231,6 +1232,7 @@ export function createPostgresSlackOutboxStore(
             sessionPaused,
             startFreshOffered,
             ...turnGoesOnColumns(),
+            muted: sessionLinks.muted,
             attemptId: joinedTurns.attemptId,
             requesterSlackUserId: linkedAccounts.externalUserId,
             locale: workLocale,
@@ -1326,12 +1328,7 @@ export function createPostgresSlackOutboxStore(
           )
           .limit(limit),
       );
-      const said = await answersSaid(
-        db,
-        rows
-          .filter((row) => row.status === "completed" && row.attemptId !== null)
-          .map((row) => row.turnRowId),
-      );
+      const said = await answersSaid(db, turnsWithAnswers(rows));
       const cut = await cutTurnNotesOf(db, rows);
       const asked = await askedInOrigin(db, rows);
       return rows.map(
@@ -1339,6 +1336,7 @@ export function createPostgresSlackOutboxStore(
           turnRowId,
           status,
           attemptId: _,
+          muted: __,
           ...row
         }): SurfaceUnansweredTurn => ({
           ...withoutNullNotes(withHowItGoesOn(row)),

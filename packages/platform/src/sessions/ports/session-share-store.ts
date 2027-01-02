@@ -113,6 +113,9 @@ export type SessionShare = {
   scope: SessionShareScope;
   userIds: string[];
   teamIds: string[];
+  /** Those of the two above chosen to only view it. */
+  viewOnlyUserIds: string[];
+  viewOnlyTeamIds: string[];
   revision: number;
   updatedBy: string | null;
   updatedAt: Date | null;
@@ -137,6 +140,12 @@ export type SetSessionShareInput = {
   userIds: readonly string[];
   /** Only for `team`. */
   teamIds: readonly string[];
+  /**
+   * Which of them only view it. Not said, one already named stays as it is and
+   * a new one goes on with it.
+   */
+  viewOnlyUserIds?: readonly string[];
+  viewOnlyTeamIds?: readonly string[];
   expectedRevision?: number;
   updatedBy: string;
   receiptId: string;

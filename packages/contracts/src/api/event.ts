@@ -305,8 +305,9 @@ export type GitHubActionFailure = (typeof GITHUB_ACTION_FAILURE_VALUES)[number];
 // the session paused on them, still taking an answer, `ended` when they
 // expire with no save point to pause on and the turn ends there, `lost` when
 // the worker that held them went away first, `team_changed` when the agent's
-// managing team changed and cancelled them. It reports a stage of the wait;
-// each request's own outcome is still the question and status events'.
+// managing team changed and cancelled them, `unused` when the turn that went
+// on with their allows ended without the calls. It reports a stage of the
+// wait; each request's own outcome is still the question and status events'.
 export const INPUT_WAIT_STAGE_VALUES = [
   "parked",
   "expired",
@@ -314,6 +315,7 @@ export const INPUT_WAIT_STAGE_VALUES = [
   "ended",
   "lost",
   "team_changed",
+  "unused",
 ] as const;
 export const inputWaitEventDataSchema = z
   .object({

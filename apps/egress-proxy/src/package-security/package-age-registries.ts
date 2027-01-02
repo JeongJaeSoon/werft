@@ -223,6 +223,23 @@ function mavenReadOf(path: string): AgedRead | null {
   };
 }
 
+/** Google's copy of Maven Central, as `maven-copy` on the packages route. */
+export const MAVEN_COPY_HOST = "maven-central.storage-download.googleapis.com";
+
+/** The path of the one file every version has, from that of any of its files. */
+export function mavenPomPath(path: string): string {
+  // Decoded as `agedReadOf` does, so both are of the same version.
+  const parts = (packagePathOf(path) ?? "").split("/").slice(0, -1);
+  const [artifact, version] = parts.slice(-2);
+  return `${parts.join("/")}/${artifact}-${version}.pom`;
+}
+
+/** When the copy stored a file: its storage counts that time in microseconds. */
+export function mavenCopiedAt(headers: Headers): number | undefined {
+  const generation = Number(headers.get("x-goog-generation") ?? Number.NaN);
+  return generation > 0 ? generation / 1000 : undefined;
+}
+
 /**
  * Whether a download is the package itself, which is what an install keeps:
  * not a description of it, a hash or a signature.

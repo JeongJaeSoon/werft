@@ -27,6 +27,7 @@ import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
   createConversationCalls,
+  createConversationRuntimeTurns,
   OutsideError,
   SecretKey,
 } from "@werft-ai/platform";
@@ -37,6 +38,7 @@ import {
   createWebInputConversationTurns,
 } from "../api/conversation-runtime.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
+import { turnPickUpCheck } from "../wiring/turn-pick-up-check.ts";
 import { slackMentionTurnEndings } from "./mention-turn-endings.ts";
 
 // The Slack role's own turn-ending pass over the real policy and stores: who
@@ -346,6 +348,44 @@ async function asked(
       } as never,
     });
   };
+  /** One poll of a runtime's for its next turn, as server.ts wires it. */
+  const pickUp = (
+    options: {
+      slackUser?: "unreachable";
+      decide?: AuthorizationPolicy["authorize"];
+    } = {},
+  ) => {
+    const slackReads = {
+      db,
+      appStore: schema.createPostgresSlackAppStore(db, secretKey),
+      secrets: () => ({ get: async () => randomUUID() }) as never,
+      logger,
+    };
+    const { authorization } = wireAuthorization({
+      ...slackReads,
+      apiUrl: "http://slack.invalid/api",
+    });
+    return createConversationRuntimeTurns({
+      queue,
+      pickUpCheck: turnPickUpCheck({
+        ...slackReads,
+        secretKey,
+        slack: {
+          userInfo: async (_token: string, id: string) => {
+            if (options.slackUser === "unreachable") {
+              throw new OutsideError("slack", "users.info: unreachable");
+            }
+            return { id, team_id: TEAM };
+          },
+        } as never,
+        authorization:
+          options.decide === undefined
+            ? authorization
+            : { ...authorization, authorize: options.decide },
+        consoleOrigin: null,
+      }),
+    }).nextTurn({ runtimeId, waitMs: 0 });
+  };
   /**
    * The message's tries, oldest first, their model calls, and what Slack is
    * sent, but for the rows that take a line down.
@@ -382,6 +422,7 @@ async function asked(
     others,
     fails,
     pass,
+    pickUp,
     kept,
   };
 }
@@ -498,6 +539,108 @@ describe.each(WAYS)(
     });
   },
 );
+
+describe.each(WAYS)("as a runtime picks a %s up, it is checked anew", (way) => {
+  const unanswered =
+    way === "web DM"
+      ? {
+          decide: (() =>
+            Promise.resolve({
+              outcome: "deny",
+              reason_code: "slack_account_unconfirmed",
+              effective_scopes: [],
+            })) as never,
+        }
+      : { slackUser: "unreachable" as const };
+
+  test("as they were, the runtime has it", async () => {
+    const a = await asked(way);
+    expect((await a.pickUp())?.scope.agent_id).toBe(a.agentId);
+    expect((await a.kept()).tries).toEqual([
+      { state: "running", end_detail: null },
+    ]);
+  });
+
+  test.each(CHANGES)(
+    "their %s is part of the check: no runtime has it, the reason stays on the turn, and it is not tried again",
+    async (_what, change) => {
+      const a = await asked(way);
+      await change(a);
+      expect(await a.pickUp()).toBeNull();
+      await a.pass();
+      expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
+      await a.pass({ afterMs: 11_000 });
+      await a.pass({ afterMs: 5 * MINUTE_MS });
+      expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
+      expect(await a.pickUp()).toBeNull();
+    },
+  );
+
+  test("while that cannot be told no runtime has it, and it is checked again and then answered", async () => {
+    const a = await asked(way);
+    expect(await a.pickUp(unanswered)).toBeNull();
+    await a.pass();
+    expect(await a.kept()).toEqual(notTried("requester_unconfirmed"));
+    await a.pass({ afterMs: 11_000 });
+    expect((await a.kept()).tries).toHaveLength(2);
+    expect((await a.pickUp())?.scope.agent_id).toBe(a.agentId);
+  });
+
+  test("a paused agent's has no runtime, and is answered no more once it is back on", async () => {
+    const a = await asked(way);
+    const status = (to: string) =>
+      client.query("UPDATE agents SET status = $2 WHERE id = $1", [
+        a.agentId,
+        to,
+      ]);
+    await status("paused");
+    expect(await a.pickUp()).toBeNull();
+    await a.pass({ afterMs: 11_000 });
+    await status("active");
+    await a.pass({ afterMs: MINUTE_MS });
+    expect(await a.kept()).toEqual(
+      notTried(
+        "agent_inactive",
+        way === "web DM" ? [] : [{ to: null, text: LINES.agentInactive }],
+      ),
+    );
+    expect(await a.pickUp()).toBeNull();
+  });
+});
+
+test("a mention picked up once its channel is offgoes to no runtime, with nothing said", async () => {
+  const a = await asked("mention");
+  await client.query(
+    "UPDATE surface_bindings SET mode = 'off' WHERE agent_id = $1",
+    [a.agentId],
+  );
+  expect(await a.pickUp()).toBeNull();
+  await a.pass({ afterMs: 11_000 });
+  expect(await a.kept()).toEqual(notTried("channel_stopped"));
+});
+
+test("a mention picked up for one who leads it and one it carries is checked for both", async () => {
+  const a = await asked("mention", false, ["request"]);
+  await client.query(
+    "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+    [a.others[0]?.userId],
+  );
+  expect(await a.pickUp()).toBeNull();
+  await a.pass();
+  expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
+});
+
+test("the poll that let one message go takes the next one waiting", async () => {
+  const left = await asked("mention");
+  const stays = await asked("web DM");
+  await client.query(
+    "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+    [left.userId],
+  );
+  expect((await stays.pickUp())?.scope.agent_id).toBe(stays.agentId);
+  await left.pass();
+  expect(await left.kept()).toEqual(notTried("requester_not_allowed"));
+});
 
 test("the check of a mention reads the Slack team of who asked, as for a new mention", async () => {
   const a = await asked("mention");

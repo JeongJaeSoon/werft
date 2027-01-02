@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import {
   ADDITIONAL_REPOSITORY_ID_PATTERN,
   mcpServerIdSchema,
@@ -6,7 +5,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   GITHUB_MCP_UPSTREAM_PATH,
-  hashToken,
   InstallationConfigUnavailableError,
   PACKAGE_REGISTRY_NAMES,
   type SecretBox,
@@ -51,6 +49,7 @@ import {
 import { answerModelCall, EGRESS_MODEL_CALLS_PATH } from "./model-calls.ts";
 import { authorizeObjectStore } from "./object-store.ts";
 import { authorizeProvider, lineFailedFor } from "./provider.ts";
+import { type ProxyToken, proxyBearer } from "./proxy-bearer.ts";
 import { noteRefusal } from "./refusal.ts";
 import { noteThrottle } from "./throttle.ts";
 import { endedCallOf, recordUsage, usageReportSchema } from "./usage.ts";
@@ -123,13 +122,14 @@ const MIN_TOKEN_LENGTH = 32;
 export type EgressAuthorizerConfig = {
   hostname: string;
   port: number;
-  token: string;
+  token: ProxyToken;
 };
 
 /**
  * Both variables or neither. Neither leaves the listener off, and then no
  * worker can reach its provider or repository: the claim carries no
- * credential of its own to fall back on.
+ * credential of its own to fall back on. `EGRESS_AUTHORIZER_TOKEN_PREVIOUS`
+ * is set beside them only while the token is being changed.
  */
 export function egressAuthorizerConfigFromEnv(
   env: Record<string, string | undefined>,
@@ -146,15 +146,22 @@ export function egressAuthorizerConfigFromEnv(
   if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65_535) {
     throw new Error(`EGRESS_AUTHORIZER_PORT ${port} is not a port`);
   }
-  if (token.length < MIN_TOKEN_LENGTH) {
-    throw new Error(
-      `EGRESS_AUTHORIZER_TOKEN must be at least ${MIN_TOKEN_LENGTH} characters`,
-    );
+  // Compose passes an unset variable on as empty.
+  const previous = env.EGRESS_AUTHORIZER_TOKEN_PREVIOUS || undefined;
+  for (const [name, value] of [
+    ["EGRESS_AUTHORIZER_TOKEN", token],
+    ["EGRESS_AUTHORIZER_TOKEN_PREVIOUS", previous],
+  ] as const) {
+    if (value !== undefined && value.length < MIN_TOKEN_LENGTH) {
+      throw new Error(
+        `${name} must be at least ${MIN_TOKEN_LENGTH} characters`,
+      );
+    }
   }
   return {
     hostname: env.EGRESS_AUTHORIZER_HOST ?? "0.0.0.0",
     port: parsed,
-    token,
+    token: previous === undefined ? token : [token, previous],
   };
 }
 
@@ -227,8 +234,7 @@ const authorizeRequestSchema = z.union([
       token: tokenSchema,
       purpose: z.literal("packages"),
       registry: z.enum(PACKAGE_REGISTRY_NAMES),
-      // Path and query below the registry; a GitHub Packages registry is
-      // judged on it, and a proxy from before them sends none.
+      // Path and query below the registry; nothing is judged on it.
       path: z.string().startsWith("/").max(4096).optional(),
       regrant: z.literal(true).optional(),
     })
@@ -279,8 +285,9 @@ const authorizeRequestSchema = z.union([
 
 /**
  * The egress proxy's credential listener, where the API sends a session's
- * title call so the proxy meters it like the engine's own. Unset, every
- * session keeps the title cut from its first message.
+ * title call so the proxy meters it like the engine's own. Unset, no
+ * achievement is judged, and no model names a session until an owner turns
+ * that on.
  */
 export function sessionTitleEgressUrlFromEnv(
   env: Record<string, string | undefined>,
@@ -294,10 +301,30 @@ export function sessionTitleEgressUrlFromEnv(
   return url.href;
 }
 
+/**
+ * What applies while no owner saved whether a model names sessions: an
+ * installation that left the address out had none, and still has none.
+ */
+export const sessionTitleDefaults = (
+  env: Record<string, string | undefined>,
+) => ({ session_title_by_model: sessionTitleEgressUrlFromEnv(env) !== null });
+
+/**
+ * Where a title call goes once an owner turned it on. Both name the same
+ * listener, and the chart sets only where the proxies tell their addresses.
+ */
+export function sessionTitleUrl(
+  egressUrl: string | null,
+  proxyAddresses: { host: string; port: number } | null,
+): string | null {
+  if (egressUrl !== null || proxyAddresses === null) return egressUrl;
+  return `http://${proxyAddresses.host}:${proxyAddresses.port}/`;
+}
+
 export function createEgressAuthorizer(
   deps: EgressAuthorizerDeps,
 ): (request: Request) => Promise<Response> {
-  const expected = hashToken(`Bearer ${deps.token}`);
+  const fromProxy = proxyBearer(deps.token);
   const deadlineMs = deps.deadlineMs ?? AUTHORIZE_DEADLINE_MS;
   const lineFailed = lineFailedFor(deps.logger);
   const answerWithin = (
@@ -339,14 +366,7 @@ export function createEgressAuthorizer(
     ) {
       return problem(404, "NOT_FOUND", "Not found");
     }
-    // Compared as digests so neither the length nor a prefix of the secret
-    // leaks through timing.
-    if (
-      !timingSafeEqual(
-        hashToken(request.headers.get("authorization") ?? ""),
-        expected,
-      )
-    ) {
+    if (!fromProxy(request)) {
       // Named, so the proxy tells it from a refusal of the worker's token.
       return problemResponse(
         401,
@@ -538,7 +558,6 @@ export function createEgressAuthorizer(
             return deps.gateway
               .authorizePackagesEgress({
                 ...body,
-                exchangeId: exchangeIdOf(request),
                 toolFiles: proxyKeepsTo(request, TOOL_FILES),
                 registeredPublicDeny: proxyKeepsTo(
                   request,

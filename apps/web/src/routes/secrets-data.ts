@@ -5,7 +5,7 @@ import type {
   ListAgentApiConnectionsResponse,
   ListApiConnectionsResponse,
 } from "@werft-ai/contracts";
-import { API_CONNECTION_HOST } from "@werft-ai/core";
+import { keptAddress, PACKAGE_FILE_HOSTS, readAddress } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { scopedKey } from "../api/queries.ts";
 import { addressOf } from "./egress-allow-requests-data.ts";
@@ -77,6 +77,16 @@ export const withoutValue = (secret: Secret) => !secret.has_key;
 export const neverUsed = (secret: Secret) =>
   secret.hosts.length > 0 && secret.hosts.every(({ unused }) => unused);
 
+/** The hosts its registries' packages are downloaded from, which it opens too. */
+export const packageFilesOf = (secret: Secret): string[] =>
+  !secret.opens_hosts ||
+  withoutValue(secret) ||
+  secret.methods?.includes("GET") === false
+    ? []
+    : secret.hosts.flatMap(({ host, port }) =>
+        port === 443 ? (PACKAGE_FILE_HOSTS[host] ?? []) : [],
+      );
+
 /** What a session reads it as; one the API registered may hold several. */
 export const secretName = (secret: Secret) =>
   secret.fields.map(({ env_name }) => env_name).join(", ") || secret.name;
@@ -106,14 +116,8 @@ export const covers = (row: AddressRow, address: Address) =>
   (row.host === address.host ||
     (row.host.startsWith("*.") && address.host.endsWith(row.host.slice(1))));
 
-/** "api.example.com", "https://api.example.com:8443/"; null for anything else. */
+/** Where "api.example.com" or an address given whole goes; null for no host. */
 export function parseAddress(text: string): Address | null {
-  const [, host = "", given = "443"] =
-    /^(?:https:\/\/)?([^:/]+)(?::(\d{1,5}))?\/?$/.exec(
-      text.trim().toLowerCase(),
-    ) ?? [];
-  const port = Number(given);
-  if (!API_CONNECTION_HOST.test(host) || host.length > 253) return null;
-  if (port < 1 || port > 65_535) return null;
-  return { host, port };
+  const read = readAddress(keptAddress(text));
+  return read && { host: read.host, port: read.port ?? 443 };
 }

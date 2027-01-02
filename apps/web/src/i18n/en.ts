@@ -44,6 +44,7 @@ import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
 import { githubDeliveriesEn } from "./github-deliveries.ts";
+import { githubReceiveEn } from "./github-receive.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
 import { googleDriveEn } from "./google-drive.ts";
 import { hiddenConversationsEn } from "./hidden-conversations.ts";
@@ -151,9 +152,9 @@ export const slackEn = {
   "slack.channelsLocked.title":
     "Channels can't be picked until Slack checks the Request URL",
   "slack.channelsLocked.bodyRecheck":
-    "No invite, mention, DM or channel events arrive until Slack has checked this app's Request URL. Recheck only sends the current URL to Slack again, and Slack may not check an unchanged URL again. If it stays unchecked, press Verify (or Retry) on the app's Event Subscriptions page. This notice goes away on its own once Slack checks.",
+    "First, open this app in Slack. Any event Slack sends confirms the URL right away, and this notice goes away on its own. Recheck only sends the current URL to Slack again, and Slack may not check an unchanged URL again. If nothing changes, someone who can open this app's settings in Slack has to press Verify (or Retry) under Event Subscriptions.",
   "slack.channelsLocked.body":
-    "No invite, mention, DM or channel events arrive until Slack has checked this app's Request URL. Press Verify (or Retry) on the app's Event Subscriptions page. This notice goes away on its own once Slack checks.",
+    "First, open this app in Slack. Any event Slack sends confirms the URL right away, and this notice goes away on its own. If nothing changes, someone who can open this app's settings in Slack has to press Verify (or Retry) under Event Subscriptions.",
   "slack.channelsLocked.open": "Open Event Subscriptions",
   "slack.eventsUrl.title": "Events Request URL",
   "slack.eventsUrl.hint":
@@ -168,7 +169,7 @@ export const slackEn = {
   "slack.eventsUrl.reinstall":
     "The manifest was sent to Slack again. It adds permissions to the app, which apply once the app is installed again.",
   "slack.eventsUrl.sent":
-    "The Request URL was sent to Slack again. Slack may not check an unchanged URL again. If it keeps waiting, press Retry on the app's Event Subscriptions page.",
+    "The Request URL was sent to Slack again. Slack may not check an unchanged URL again. If it keeps waiting, open this app in Slack.",
   "slack.manifestSync.needed": "Update needed",
   "slack.manifestSync.config_token_inactive":
     "The App Configuration Token is not active, so Werft could not check or update this app's Slack settings. It may not receive newly added events. Enter the token again, then press Recheck.",
@@ -578,6 +579,7 @@ export const en: Record<MessageKey, string> = {
   ...skillRepositoryWaitEn,
   ...githubEn,
   ...githubDeliveriesEn,
+  ...githubReceiveEn,
   ...githubUserLinkEn,
   ...googleDriveEn,
   ...agentGitHubEn,

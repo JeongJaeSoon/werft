@@ -148,14 +148,14 @@ for (const [backend, folders] of Object.entries(BACKENDS)) {
               const left = { rules: 0, names: 0 };
               let sent = autoMode;
               await liveAutoMode(
-                autoMode,
-                room,
+                { autoMode, room },
+                undefined,
                 {
                   allowRules: async () => written,
-                  privateRepositories: async () => names,
+                  privateRepositories: async () => ({ names, every: true }),
                 },
                 async (told) => {
-                  sent = told;
+                  sent = told.autoMode;
                 },
                 {
                   allowRules: (without) => {

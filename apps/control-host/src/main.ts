@@ -221,7 +221,6 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
       ) => { stop: () => Promise<void> } | null)
     | undefined;
   let wakeDatabaseUrl: string | undefined;
-  let startupWarning: string | undefined;
   // The passes would refuse a bad setting one by one; refuse it here, once.
   if (role === "scheduler") {
     const { schedulerConfigFromEnv } = await import("./scheduler/config.ts");
@@ -231,10 +230,6 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     const { databaseUrl, execution, image, resources, retractedImages } =
       schedulerConfigFromEnv(process.env);
     wakeDatabaseUrl = databaseUrl;
-    const { ptraceScopeWarningFor } = await import(
-      "./scheduler/ptrace-scope.ts"
-    );
-    startupWarning = ptraceScopeWarningFor(execution);
     everyImageRetracted = retractedImages.some(
       (retracted) => retracted.image === image,
     );
@@ -273,7 +268,6 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   }
   const logger = createLogger({ level });
   // Once per loop, not per pass: the settings do not change under it.
-  if (startupWarning !== undefined) logger.warn(startupWarning, {});
   if (everyImageRetracted) {
     logger.error(
       "Every worker image in WORKER_IMAGES is retracted: no session launches until an unretracted image is listed; sessions with a checkpoint stop as runtime_retired",

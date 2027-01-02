@@ -902,6 +902,7 @@ describe("chatItems for a turn's wait on an answer", () => {
           waited("6", "lost"),
           waited("7", "expired"),
           waited("8", "ended"),
+          waited("9", "unused"),
         ],
         [],
         (part) => part.key,
@@ -909,6 +910,7 @@ describe("chatItems for a turn's wait on an answer", () => {
     ).toMatchObject([
       { kind: "notice", id: "7", text: "session.event.inputWaitExpired" },
       { kind: "notice", id: "8", text: "session.event.inputWaitEnded" },
+      { kind: "notice", id: "9", text: "session.event.inputWaitUnused" },
     ]);
   });
 });
@@ -1714,6 +1716,41 @@ describe("a call that a stop cut", async () => {
       };
       expect(lineOf("finished")).toEndWith(finished);
       expect(lineOf("broke_off")).toEndWith(brokeOff);
+    },
+  );
+
+  test.each([
+    [
+      "ko",
+      "답은 나왔지만 작업 기록을 저장하지 못했습니다.",
+      "이 답에서 말한 파일이나 바뀐 파일은 남지 않았을 수 있습니다.",
+    ],
+    [
+      "en",
+      "The answer came, but the work behind it wasn't saved.",
+      "Files it names or changed may not have been kept.",
+    ],
+    [
+      "ja",
+      "回答は出ましたが、作業の記録を保存できませんでした。",
+      "この回答で触れたファイルや変更したファイルは残っていない場合があります。",
+    ],
+  ] as const)(
+    "the line of a turn cut off once it had answered says in %s that its work was not saved, not that it was cut off",
+    (locale, said, files) => {
+      for (const reason of ["worker_gone", "storage_unavailable"]) {
+        const cut: TurnSummary = {
+          ...stopped(reason),
+          status: "failed",
+          answer_not_saved: true,
+          notices: [{ name: "cut_off", standing: "went_on" }],
+        };
+        const view = show(locale, [], { turns: [cut] });
+        const line = view.container.querySelector("[data-slot=session-cut]");
+        expect(line?.textContent).toContain(said);
+        expect(line?.textContent).toContain(files);
+        view.unmount();
+      }
     },
   );
 

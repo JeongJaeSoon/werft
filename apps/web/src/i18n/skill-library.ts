@@ -22,7 +22,7 @@ export const skillLibraryKo = {
   "skills.tabs.label": "스킬 화면",
   "skills.tabs.library": "라이브러리",
   "skills.tabs.repositories": "저장소",
-  "skills.archived": "보관됨",
+  "skills.archived": "사용 종료",
   "skills.uploadDialog.title": "스킬 업로드",
   "skills.uploadDialog.description":
     "SKILL.md가 든 디렉터리 하나를 고릅니다. 128 KiB까지 받습니다. 올린 버전은 승인 대기로 들어갑니다.",
@@ -69,7 +69,7 @@ export const skillLibraryEn = {
   "skills.tabs.label": "Skill pages",
   "skills.tabs.library": "Library",
   "skills.tabs.repositories": "Repositories",
-  "skills.archived": "Archived",
+  "skills.archived": "Retired",
   "skills.uploadDialog.title": "Upload a skill",
   "skills.uploadDialog.description":
     "Pick one directory holding SKILL.md, up to 128 KiB. The uploaded version awaits review.",
@@ -117,7 +117,7 @@ export const skillLibraryJa = {
   "skills.tabs.label": "スキルの画面",
   "skills.tabs.library": "ライブラリ",
   "skills.tabs.repositories": "リポジトリ",
-  "skills.archived": "アーカイブ済み",
+  "skills.archived": "利用終了",
   "skills.uploadDialog.title": "スキルをアップロード",
   "skills.uploadDialog.description":
     "SKILL.md を含むディレクトリを 1 つ選びます。128 KiB まで受け付けます。アップロードしたバージョンは承認待ちになります。",

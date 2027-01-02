@@ -42,6 +42,7 @@ import type {
   StoredLaunchIntent,
 } from "./ports/scheduler-store.ts";
 import { replace, teardown } from "./replace.ts";
+import { unclaimedExit } from "./unclaimed-exit.ts";
 import { markGiven } from "./warm-pass.ts";
 
 // The worker's error line for a claim answered with a refusal that is not the
@@ -435,7 +436,7 @@ async function reconcile(
     const outcome = await launchFailed(
       ctx,
       execution,
-      `resource exited before a worker claimed it (exit code ${observed.exitCode ?? "unknown"}${observed.terminationReason === undefined ? "" : `, ${observed.terminationReason}`})${refusal === undefined ? "" : `: ${refusal}`}`,
+      `${unclaimedExit(observed)}${refusal === undefined ? "" : `: ${refusal}`}`,
       builtWith,
     );
     if (outcome === "quarantined") return;

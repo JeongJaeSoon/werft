@@ -1173,6 +1173,7 @@ export function createRoutineService(deps: {
           paused_for_tokens: run.pausedForTokens,
           paused_for_input: run.pausedForInput,
           refused_unanswered: run.unansweredCalls,
+          answer_not_saved: run.answerNotSaved,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
           update_under_way: run.underWay && {
             by: run.underWay.by,

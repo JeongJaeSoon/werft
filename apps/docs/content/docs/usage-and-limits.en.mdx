@@ -56,7 +56,7 @@ A channel shared with another organization is told only that it was not done.
 
 ## Configure session rules [#configure-session-rules]
 
-They apply to every workspace of the installation, and only owners can open them. Only the primary owner changes **Delete unused sessions**.
+They apply to every workspace of the installation, and only owners can open them. **How long output files are kept** applies to this workspace alone. Only the primary owner changes it and **Delete unused sessions**.
 
 1. Open **Workspace settings > Runtime > Session rules** in the sidebar.
 2. Click **Change** on a row, then enter a value or choose **Use the default**.
@@ -68,6 +68,7 @@ They apply to every workspace of the installation, and only owners can open them
 | Max cost per session | Model cost cap (USD) for one session |
 | Max tokens per session | Model token cap for one session (`0` disables the token cap) |
 | Delete unused sessions | Deletes sessions nobody used for the period you set. That can be cancelled within 7 days (off at first) |
+| How long output files are kept | How long files a session left in `out/` can be downloaded. [Those past it are deleted](/run-server/self-hosting/reference/storage#결과물-보존-기간) (not deleted at first) |
 
 The rest are under **Advanced** at the foot of the screen.
 

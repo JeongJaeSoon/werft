@@ -51,9 +51,10 @@ export const sessionEgressAccessSchema = egressAccessLineSchema.extend({
   last_at: timestampSchema,
   /**
    * What opened a `forward` address other than a row for its exact host: the
-   * wildcard row's host (`*.example.com`), or `public:web_read` when no row
-   * listed it and public web read opened it. Absent otherwise, and from an
-   * api before the field.
+   * wildcard row's host (`*.example.com`), `public:web_read` when no row
+   * listed it and public web read opened it, or the registry's host when a
+   * secret for it opened the address its downloads come from. Absent
+   * otherwise, and from an api before the field.
    */
   allowed_by: z.string().min(1).optional(),
 });

@@ -8,6 +8,7 @@ import {
 } from "@werft-ai/contracts";
 import { defineApi } from "../define.ts";
 import {
+  ADDRESSES_TO_MEMBERS,
   EXAMPLE_AGENT_ID,
   EXAMPLE_SESSION_ID,
   SINCE_PRESENT_TEAM,
@@ -124,7 +125,7 @@ export const egressLogApi = defineApi({
     tag: "Agents",
     summary:
       "Network access: the addresses the agent's sessions reached and were refused",
-    description: `The agent's lines, as GET /v1/workspace/egress-log lists them. ${EGRESS_LOG_LINES} ${SINCE_PRESENT_TEAM} Owners, the agent's managers and its teams' members (\`egress_access.read\` and \`egress_denial.read\` on the agent; with \`result\`, the one it asks for); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    description: `The agent's lines, as GET /v1/workspace/egress-log lists them. ${EGRESS_LOG_LINES} ${SINCE_PRESENT_TEAM} Owners, the agent's managers and its teams' members (\`egress_access.read\` and \`egress_denial.read\` on the agent; with \`result\`, the one it asks for); anyone else is 403. ${ADDRESSES_TO_MEMBERS} API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
     auth: "session",
     query: listAgentEgressLogQuerySchema,
     success: {

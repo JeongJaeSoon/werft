@@ -2682,8 +2682,9 @@ describe("Slack management", () => {
     // The warning surface the status card's callout had.
     expect(lock.getAttribute("data-slot")).toBe("alert");
     expect(lock.getAttribute("data-variant")).toBe("amber");
+    // What whoever installed it can do comes first.
     expect(lock.textContent).toContain(
-      "초대·멘션·DM·채널 이벤트가 오지 않습니다",
+      "먼저 Slack에서 이 앱을 열어 보세요. Slack이 이벤트를 하나라도 보내면 바로 확인되고",
     );
     // Slack need not check an unchanged URL again, so the banner does not
     // promise that a recheck gets it checked.
@@ -2691,7 +2692,7 @@ describe("Slack management", () => {
       "'다시 확인'은 지금 주소를 Slack에 다시 보낼 뿐이고, 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다",
     );
     expect(lock.textContent).toContain(
-      "확인 대기가 이어지면 앱 설정의 Event Subscriptions에서 Verify(또는 Retry)를 누르세요",
+      "그래도 그대로면 이 앱의 Slack 설정을 열 수 있는 사람이 Event Subscriptions에서 Verify(또는 Retry)를 눌러야 합니다",
     );
     expect(lock.textContent).toContain("저절로 사라집니다");
     // The card is the only notice: none in the head or above the sections.
@@ -2842,7 +2843,7 @@ describe("Slack management", () => {
     fail = false;
     await user.click(recheck);
     const sent = await within(app).findByText(
-      "Request URL을 Slack에 다시 보냈습니다. 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 앱 설정의 Event Subscriptions에서 Retry를 누르세요.",
+      "Request URL을 Slack에 다시 보냈습니다. 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 Slack에서 이 앱을 열어 보세요.",
     );
     await waitFor(() => expect(document.activeElement === sent).toBe(true));
     expect(channels.textContent).not.toContain("다시 보냈습니다");
@@ -3255,7 +3256,7 @@ describe("Slack management", () => {
     expect(within(lock).queryByRole("alert")).toBeNull();
     release();
     const sent = await within(channels).findByText(
-      "Request URL을 Slack에 다시 보냈습니다. 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 앱 설정의 Event Subscriptions에서 Retry를 누르세요.",
+      "Request URL을 Slack에 다시 보냈습니다. 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 Slack에서 이 앱을 열어 보세요.",
     );
     await waitFor(() => expect(document.activeElement === sent).toBe(true));
     expect(app.textContent).not.toContain("다시 보냈습니다");
@@ -5939,8 +5940,12 @@ describe("Slack emergency stop", () => {
     expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
 
-  test("a stopped channel's menu lifts the stop through the same dialog as its switch", async () => {
-    renderAt(DETAIL, {
+  test("a stopped channel's menu lifts the stop through the same dialog as its switch, naming the stop it shows, and an older server none", async () => {
+    const { api } = renderAt(DETAIL, {
+      [`PATCH ${PATH}/slack-bindings`]: async (request: Request) =>
+        "emergency_stopped_at" in (await request.json())
+          ? apiError(400, "INVALID_REQUEST", "Unrecognized key")
+          : json(200, { slack_binding: BINDING, receipt_id: ID }),
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, {
@@ -5968,6 +5973,16 @@ describe("Slack emergency stop", () => {
       name: "이 채널 긴급 정지 풀기: #general",
     });
     expect(dialog.textContent).toContain("이유: 유출 의심");
+
+    await user.type(within(dialog).getByLabelText("이유"), "확인함");
+    await user.click(within(dialog).getByRole("button", { name: "풀기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const edit = { channel_id: "C123", mode: "on", reason: "확인함" };
+    expect(
+      api.calls
+        .filter((call) => call.method === "PATCH")
+        .map((call) => call.body),
+    ).toEqual([{ ...edit, emergency_stopped_at: AT }, edit]);
   });
 
   test("with no home yet and no channel but one waiting for approval, it is still listed beside the home step", async () => {
@@ -6088,6 +6103,7 @@ describe("Slack emergency stop", () => {
       channel_id: "C123",
       mode: "on",
       reason: "확인 끝",
+      emergency_stopped_at: AT,
     });
     await waitFor(() => expect(screen.queryByText("긴급 정지됨")).toBeNull());
   });

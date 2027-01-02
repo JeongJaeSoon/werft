@@ -12,7 +12,12 @@ import type { WorkerFence } from "../../workers/ports/worker-unit-of-work.ts";
 import type { ManifestVerdict } from "../checkpoint-service.ts";
 import type { CheckpointFence } from "./checkpoint-store.ts";
 
-export type CheckpointOutputObject = { key: string; bytes: number };
+export type CheckpointOutputObject = {
+  key: string;
+  bytes: number;
+  /** Every path the manifest lists it at. */
+  paths: readonly string[];
+};
 
 export type CheckpointFileChangeRecord = {
   readonly additions: number | null;
@@ -41,9 +46,11 @@ export type CheckpointChanges = {
 export function checkpointOutputObjects(
   outputs: readonly CheckpointOutput[] | undefined,
 ): CheckpointOutputObject[] {
-  const byKey = new Map<string, number>();
-  for (const { key, bytes } of storedOutputs(outputs)) byKey.set(key, bytes);
-  return [...byKey].map(([key, bytes]) => ({ key, bytes }));
+  const byKey = new Map<string, { bytes: number; paths: string[] }>();
+  for (const { key, bytes, path } of storedOutputs(outputs)) {
+    byKey.set(key, { bytes, paths: [...(byKey.get(key)?.paths ?? []), path] });
+  }
+  return [...byKey].map(([key, object]) => ({ key, ...object }));
 }
 
 const outputLine = (output: CheckpointOutput) =>

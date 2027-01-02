@@ -1,23 +1,23 @@
 import { CodedError, type ExecutionRef } from "@werft-ai/platform";
 import { LABELS, NetworkIsolationError, networkNameFor } from "./backend.ts";
-import type {
-  ContainerInspect,
-  ContainerSummary,
-  DockerClient,
-  NetworkInspect,
+import {
+  type ContainerInspect,
+  type ContainerSummary,
+  type DockerClient,
+  MIN_DOCKER_API,
+  type NetworkInspect,
 } from "./docker-client.ts";
 
 /**
  * Without it even an internal bridge holds an address for the host (the
  * IPAM gateway), and whatever the host serves on that address or on a
  * wildcard is one hop from the worker, proxy or not. `isolated` leaves the
- * host no address on the network at all. Docker 28 (API 1.48) is the first
- * to know the mode.
+ * host no address on the network at all. `MIN_DOCKER_API` is the first to
+ * know the mode.
  */
 export const GATEWAY_MODE_OPTION =
   "com.docker.network.bridge.gateway_mode_ipv4";
 export const GATEWAY_MODE = "isolated";
-export const GATEWAY_MODE_MIN_API = [1, 48] as const;
 
 /**
  * The daemon predates the gateway mode that keeps the host off a worker's
@@ -31,7 +31,7 @@ export class GatewayModeUnsupportedError extends CodedError {
     super(
       "EXECUTION_UNSUPPORTED",
       `Docker API ${apiVersion} cannot give a worker network ${GATEWAY_MODE_OPTION}=${GATEWAY_MODE}; ` +
-        `Docker 28 (API ${GATEWAY_MODE_MIN_API.join(".")}) or later is required`,
+        `Docker 28 (API ${MIN_DOCKER_API.join(".")}) or later is required`,
     );
   }
 }

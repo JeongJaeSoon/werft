@@ -679,7 +679,7 @@ describe("the requests to API connections' addresses", () => {
     },
   );
 
-  test("[보안] a session closed to guests is no line to a guest who administers, only a total", async () => {
+  test("[보안] a session closed to guests is no line to an owner who is one, only a total, and an agent's manager who is one reads none", async () => {
     await pool.query(
       "UPDATE sessions SET closed_to_guests = true WHERE id = $1",
       [sessionsOf.a1First],
@@ -688,12 +688,11 @@ describe("the requests to API connections' addresses", () => {
       expect((await listed(reader)).lines).toEqual([at(2), at(1)]);
     }
     linkedKind = "guest";
-    for (const reader of [admin(), agentAdmin()]) {
-      expect(await listed(reader)).toEqual({
-        lines: [at(2)],
-        unseen: [[connection, 1]],
-      });
-    }
+    expect(await listed(admin())).toEqual({
+      lines: [at(2)],
+      unseen: [[connection, 1]],
+    });
+    expect(await refusal(listed(agentAdmin()))).toBe("FORBIDDEN");
   });
 
   test("a row that names no connection is listed and totalled", async () => {
@@ -1855,12 +1854,20 @@ describe("the access log", () => {
     };
     const registry = "registry.npmjs.org";
     const model = "model.example.com";
-    const github = "npm.pkg.github.com";
+    const git = "git.example.com";
     await refused(
       sessionsOf.a1First,
       { minute: 4 },
-      ...[registry, model, github].map((host) => ({ minute: 5, host })),
+      ...[registry, model, git].map((host) => ({ minute: 5, host })),
     );
+    await db.insert(schema.catalogRepositories).values({
+      id: "log-repository",
+      owner: "acme",
+      name: "app",
+      url: `https://${git}/acme/app.git`,
+      branch: "main",
+      source: "seed",
+    });
     await db.insert(schema.providerConnections).values({
       id: "log-model",
       definition: {
@@ -1876,7 +1883,7 @@ describe("the access log", () => {
       [agentAdmin(), "request"],
     ] as const) {
       expect(await now(registry, reader)).toEqual(["packages_route", null]);
-      expect(await now(github, reader)).toEqual(["credential_route", null]);
+      expect(await now(git, reader)).toEqual(["credential_route", null]);
       expect(await now(model, reader)).toEqual([null, offered]);
       expect(await now(HOST, reader)).toEqual([null, offered]);
     }

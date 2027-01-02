@@ -273,6 +273,8 @@ export class PendingRequestRegistry {
   private sendsFolder = true;
   // As the folder, for how many calls auto mode refused.
   private sendsLimit = true;
+  // And for the subagent that made the call.
+  private sendsSubagent = true;
   // The turn whose boundary stop this worker declined, until a poll says so.
   private stopDeclined: string | undefined;
 
@@ -759,6 +761,8 @@ export class PendingRequestRegistry {
     const folder = request.kind === "permission" ? request.folder : undefined;
     const limit =
       request.kind === "permission" ? request.classifierLimit : undefined;
+    const subagent =
+      request.kind === "permission" ? request.subagent : undefined;
     const turnId = this.options.scope().turn_id;
     if (turnId === null) {
       this.close(requestId, {
@@ -794,6 +798,10 @@ export class PendingRequestRegistry {
         body.kind === "permission" && folder !== undefined && this.sendsFolder;
       const counted =
         body.kind === "permission" && limit !== undefined && this.sendsLimit;
+      const named =
+        body.kind === "permission" &&
+        subagent !== undefined &&
+        this.sendsSubagent;
       try {
         const response = await this.options.gateway.registerPending({
           ...this.options.scope(),
@@ -804,6 +812,7 @@ export class PendingRequestRegistry {
             ...body,
             ...(placed ? { folder } : {}),
             ...(counted ? { classifier_limit: limit } : {}),
+            ...(named ? { subagent } : {}),
           } as RegisterPendingRequest["request"],
           // Hands the question event to the gateway, so it needs one that
           // reads `announce`: the API ships before the worker image that
@@ -852,15 +861,16 @@ export class PendingRequestRegistry {
           on.refused();
           continue;
         }
-        // A server older than `classifier_limit`, `folder` or `timed_park`
-        // refuses the strict body and wrote nothing: this worker asks without it from now on, the
-        // newer field first.
+        // A server older than `subagent`, `classifier_limit`, `folder` or
+        // `timed_park` refuses the strict body and wrote nothing: this worker
+        // asks without it from now on, the newer field first.
         if (
-          (counted || placed || timedPark) &&
+          (named || counted || placed || timedPark) &&
           error instanceof WorkerGatewayRequestError &&
           error.status === 400
         ) {
-          if (counted) this.sendsLimit = false;
+          if (named) this.sendsSubagent = false;
+          else if (counted) this.sendsLimit = false;
           else if (placed) this.sendsFolder = false;
           else this.offersTimedPark = false;
           continue;

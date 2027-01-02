@@ -9,18 +9,19 @@ import {
   providerBusy,
   ReadAnswer,
   tooLargeIfMinuteFree,
-  uncachedTextBytes,
   undecidedOf,
   withErrorType,
 } from "./provider-line-hold.ts";
+import { requestFacts } from "./request-facts.ts";
 
 type Answer =
   | { kind: "granted" }
   | { kind: "refused"; status: number }
   | { kind: "undecided"; reasonCode?: string; askAgainMs?: number };
 
-const bytesOf = (value: unknown) =>
-  uncachedTextBytes(new TextEncoder().encode(JSON.stringify(value)));
+const uncachedTextBytes = (body: string) =>
+  requestFacts(new TextEncoder().encode(body)).uncachedTextBytes;
+const bytesOf = (value: unknown) => uncachedTextBytes(JSON.stringify(value));
 
 describe("uncachedTextBytes", () => {
   test("counts the characters of every string, keys left out", () => {
@@ -62,7 +63,7 @@ describe("uncachedTextBytes", () => {
     expect(
       bytesOf({ cache_control: { type: "ephemeral" }, messages: [] }),
     ).toBeNull();
-    expect(uncachedTextBytes(new TextEncoder().encode("{not json"))).toBeNull();
+    expect(uncachedTextBytes("{not json")).toBeNull();
   });
 
   test("reads a body nested as deep as its sender chose", () => {
@@ -75,9 +76,7 @@ describe("uncachedTextBytes", () => {
       // The runtime's own parser gave up first: nothing is told of it.
       parses = false;
     }
-    expect(uncachedTextBytes(new TextEncoder().encode(nested))).toBe(
-      parses ? 1 : null,
-    );
+    expect(uncachedTextBytes(nested)).toBe(parses ? 1 : null);
   });
 });
 

@@ -16,7 +16,7 @@ export const outputsApi = defineApi({
     tag: "Sessions",
     summary: "Files the session left under out/ at its latest checkpoint",
     description:
-      "Lists the files under the workspace's `out/` directory as the session's latest committed checkpoint recorded them: `path` (relative to the workspace, starting with `out/`), `bytes` and `sha256`. A file over the output limits is listed with `omitted: too_large` and `sha256: null`; its bytes were not kept, so it cannot be downloaded. A file written after the latest checkpoint is not listed until the next one commits. A session with no committed checkpoint answers an empty list with `checkpoint_revision: null`. Download a listed file with `GET /v1/sessions/{id}/outputs/{path}`. Reading changes nothing.",
+      "Lists the files under the workspace's `out/` directory as the session's latest committed checkpoint recorded them: `path` (relative to the workspace, starting with `out/`), `bytes` and `sha256`. A file over the output limits is listed with `omitted: too_large` and `sha256: null`; its bytes were not kept, so it cannot be downloaded. A file whose retention period is over (`output_retention_days` of the workspace) is listed with `expired: true` and `sha256: null`, and cannot be downloaded either. A file written after the latest checkpoint is not listed until the next one commits. A session with no committed checkpoint answers an empty list with `checkpoint_revision: null`. Download a listed file with `GET /v1/sessions/{id}/outputs/{path}`. Reading changes nothing.",
     scope: "read",
     success: {
       status: 200,
@@ -59,7 +59,7 @@ export const outputsApi = defineApi({
     tag: "Sessions",
     summary: "Download one file the session left under out/",
     description:
-      "Streams one file that `GET /v1/sessions/{id}/outputs` lists, as `application/octet-stream` with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`. `{path}` is the listed `path` exactly, percent-encoded as one path segment (`out/report.md` is `out%2Freport.md`). The bytes are the ones the checkpoint verified; if the store no longer holds them the transfer ends early with an error rather than completing with other bytes, so check the length (or `sha256`) of what arrived. A path the list does not name, a file listed with `omitted`, or a session with no committed checkpoint answers 404.",
+      "Streams one file that `GET /v1/sessions/{id}/outputs` lists, as `application/octet-stream` with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`. `{path}` is the listed `path` exactly, percent-encoded as one path segment (`out/report.md` is `out%2Freport.md`). The bytes are the ones the checkpoint verified; if the store no longer holds them the transfer ends early with an error rather than completing with other bytes, so check the length (or `sha256`) of what arrived. A path the list does not name, a file listed with `omitted` or `expired`, or a session with no committed checkpoint answers 404.",
     scope: "read",
     success: {
       status: 200,
@@ -70,7 +70,7 @@ export const outputsApi = defineApi({
     errorCodes: { 409: ["CHECKPOINT_UNAVAILABLE"] },
     errorNotes: {
       NOT_FOUND:
-        "Also when the path is not listed, is listed as `omitted`, or the session has no committed checkpoint.",
+        "Also when the path is not listed, is listed as `omitted` or `expired`, or the session has no committed checkpoint.",
       CHECKPOINT_UNAVAILABLE:
         "The latest checkpoint's manifest or this file's stored object is missing, damaged or unreadable; `message` names it.",
     },

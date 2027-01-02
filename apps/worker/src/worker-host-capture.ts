@@ -168,8 +168,12 @@ export class OwedCapture {
     },
   ): Promise<Captured> {
     if (ended.cut) return this.captureCut(run);
-    if (ended.parked !== null) return this.capture(run, ended.parked);
-    return ended.interrupted ? this.captureInterrupted(run) : this.capture(run);
+    if (ended.parked !== null) {
+      return this.captureStopping(run, WORKER_CHANGE_REASON, ended.parked);
+    }
+    return ended.interrupted
+      ? this.captureStopping(run, TURN_INTERRUPT_REASON)
+      : this.capture(run);
   }
 
   /**
@@ -198,17 +202,29 @@ export class OwedCapture {
   }
 
   /**
-   * The capture of an interrupted turn. What it left running goes with it:
-   * nobody is left to wait for that work, and while it runs there is no
-   * checkpoint for the session to go on from.
+   * The capture of a turn someone interrupted, or cut as it waits for an
+   * answer and its worker goes. What it left running goes with it: nobody is left to wait for that
+   * work, and while it runs there is no checkpoint for the session to go on
+   * from.
    */
-  private async captureInterrupted(run: AgentRun): Promise<Captured> {
-    const first = await this.capture(run);
+  private async captureStopping(
+    run: AgentRun,
+    reason: StopAskedFor,
+    workerState?: WorkerCheckpointState,
+  ): Promise<Captured> {
+    const first = await this.capture(run, workerState);
     if (first.refusal?.reason !== "background_writer") return first;
     const below = await this.descendantsNow();
     if (below === undefined) return first;
-    await this.stopBackground(run, below, TURN_INTERRUPT_REASON);
-    return this.capture(run);
+    // The drain this turn is cut for waits for its save.
+    const outer = this.drainCapturing;
+    this.drainCapturing = outer || reason === WORKER_CHANGE_REASON;
+    try {
+      await this.stopBackground(run, below, reason);
+    } finally {
+      this.drainCapturing = outer;
+    }
+    return this.capture(run, workerState);
   }
 
   /**
@@ -848,6 +864,21 @@ export class OwedCapture {
     await Promise.race([this.deps.sleep(pause), this.deps.stopped]);
   }
 
+  /**
+   * The save a pause or a close is refused for, tried again on the idle
+   * exit's times while the refusal stands: storage that comes back ends the
+   * hold with no one having to resume the session.
+   */
+  async retryForPause(run: AgentRun): Promise<void> {
+    const owed = this.owed;
+    if (owed === undefined || this.deps.stopping !== undefined) return;
+    if (owed.idleRetryAt !== undefined) {
+      if (performance.now() < owed.idleRetryAt) return;
+      await this.captureOwed(run, "between_turns");
+    }
+    if (this.owed === owed) this.retryLater(owed);
+  }
+
   private retryLater(owed: OwedCheckpoint): void {
     const { idleRetryMs, idleRetrySpread } = this.outsideTurn;
     const failures = owed.idleFailures ?? 0;
@@ -976,20 +1007,19 @@ export class OwedCapture {
       (naming === undefined ? [] : await this.deps.untilAbandoned(naming)) ??
       [];
     // For a stop someone asked for the thread is told the work was stopped,
-    // so the engine must not then answer it as finished. A subagent is no
-    // process a signal reaches; only a seat handover leaves one be.
+    // so the engine must not then answer it as finished. A subagent is stopped
+    // whatever the reason: it is no process a signal reaches, and while it
+    // runs there is no capture.
     let subagents = 0;
-    if (reason !== undefined) {
-      const told = [run.stopShellTasks?.()];
-      if (reason !== SEAT_HANDOVER_REASON) {
-        told.push(
-          run.stopSubagents?.().then((count) => {
-            subagents = count;
-          }),
-        );
-      }
-      await settledWithin(Promise.allSettled(told), config.stopSignalWaitMs);
-    }
+    await settledWithin(
+      Promise.allSettled([
+        reason === undefined ? undefined : run.stopShellTasks?.(),
+        run.stopSubagents?.().then((count) => {
+          subagents = count;
+        }),
+      ]),
+      config.stopSignalWaitMs,
+    );
     if (subagents > 0) commands.push(STOPPED_SUBAGENT);
     // Named again right before each signal: only what is under the run then.
     // Undefined is a scan that did not answer, so nothing is known to be left.
@@ -1118,8 +1148,11 @@ export class OwedCapture {
     const startedAt = performance.now();
     let capturedFrom: number | undefined;
     try {
-      if (below.length > 0) await this.stopBackground(run, below);
-      else await this.untilQuiet(run);
+      if (below.length > 0 || (run.backgroundTasks?.() ?? []).length > 0) {
+        await this.stopBackground(run, below);
+      } else {
+        await this.untilQuiet(run);
+      }
       if (this.halted) return;
       capturedFrom = performance.now();
       this.captureCutInto = false;

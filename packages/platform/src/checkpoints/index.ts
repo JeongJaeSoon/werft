@@ -8,9 +8,10 @@ export {
   UPLOADS_OBJECT_PREFIX,
   type UploadsPurge,
 } from "./checkpoint-collector.ts";
-export type {
-  SessionOutputBodyResult,
-  SessionOutputsResult,
+export {
+  isStored,
+  type SessionOutputBodyResult,
+  type SessionOutputsResult,
 } from "./checkpoint-outputs.ts";
 export type { RestorePlanResult } from "./checkpoint-restore.ts";
 export type {

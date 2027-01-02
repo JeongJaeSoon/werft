@@ -80,7 +80,14 @@ integration("installation output usage on PostgreSQL", () => {
         now: new Date(),
         sessionId,
         turnId: null,
-        ...(outputs === undefined ? {} : { outputs }),
+        ...(outputs === undefined
+          ? {}
+          : {
+              outputs: outputs.map((output) => ({
+                ...output,
+                paths: [`out/${output.key}`],
+              })),
+            }),
       });
       expect(result).toEqual({ outcome: "committed", revision });
     };

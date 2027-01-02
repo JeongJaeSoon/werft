@@ -1132,6 +1132,48 @@ describe("a repository's own GitHub App key", () => {
     ],
   };
 
+  test("an owner sees those in use with the key's last four, and no one else does", async () => {
+    const [own, ...others] = rows.repository;
+    if (own === undefined) throw new Error("no row");
+    const { settings } = service({
+      rows: {
+        repository: [
+          { ...own, id: "unset", last4: null },
+          own,
+          { ...own, id: "gone", disabledAt: AT },
+          ...others,
+        ],
+      },
+    });
+    const app = {
+      url: "https://github.example/acme/app",
+      app_id: 7,
+      installation_id: 8,
+      created_at: AT.toISOString(),
+    };
+    expect(await settings.listRepositories(caller("owner"))).toEqual({
+      items: [
+        {
+          ...app,
+          id: "platform-app",
+          state: "active",
+          credential: { source: "stored", last4: "----" },
+        },
+        {
+          ...app,
+          id: "unset",
+          state: "needs_value",
+          credential: { source: "stored", last4: null },
+        },
+      ],
+    });
+    for (const who of [caller("member"), apiKey]) {
+      expect((await refusal(settings.listRepositories(who))).code).toBe(
+        "FORBIDDEN",
+      );
+    }
+  });
+
   test("an owner replaces it with an RSA private key, which reaches the store and not the answer", async () => {
     const { settings, writes } = service({ rows });
     const changed = await settings.setCredential(

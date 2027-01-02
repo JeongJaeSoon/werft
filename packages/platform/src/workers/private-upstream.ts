@@ -16,13 +16,16 @@ export type PrivateUpstreamGate = {
 /**
  * What judging a registered public upstream at use takes from the host: its
  * name resolved now and every address weighed against the installation's
- * own hosts. `public` when it may be reached; `address_not_allowed` when an
+ * own hosts. A `deny` when it may be reached: the hosts it was weighed
+ * against, for its grant to carry; `address_not_allowed` when an
  * answer is one of them (or not public now); `installation_hosts_pending`
  * while they cannot be told, as a public answer may be one of them;
  * `unreachable` when the name does not resolve.
  */
 export type PublicUpstreamGate = {
-  judge: (url: string) => Promise<"public" | PublicUpstreamRefusal>;
+  judge: (
+    url: string,
+  ) => Promise<{ deny: readonly string[] } | PublicUpstreamRefusal>;
   /**
    * Set while the installation's own addresses have gone untold for longer
    * than a restart takes, with what the API saw as the cause; null within
@@ -37,19 +40,25 @@ export type PublicUpstreamRefusal =
   | "unreachable";
 
 /**
- * A registered public upstream judged at use, as at registration: `public`
+ * A registered public upstream judged at use, as at registration: reached
  * only while its name answers public addresses none of the installation's
  * own; while those cannot be told a public answer waits
  * (`installation_hosts_pending`) and an internal-network one is refused, and
  * a name that no longer resolves is `unreachable`. For the grants a session's calls go out under.
  */
 export function publicUpstreamJudge(
-  network: (endpoint: string) => Promise<EndpointNetwork>,
+  network: (
+    endpoint: string,
+    against: (hosts: readonly string[]) => void,
+  ) => Promise<EndpointNetwork>,
 ): PublicUpstreamGate["judge"] {
   return async (url) => {
-    const judged = await network(url);
+    let deny: readonly string[] = [];
+    const judged = await network(url, (hosts) => {
+      deny = hosts;
+    });
     if ("network" in judged) {
-      return judged.network === "public" ? "public" : "address_not_allowed";
+      return judged.network === "public" ? { deny } : "address_not_allowed";
     }
     if (judged.problem === "address_not_allowed") return judged.problem;
     if (judged.problem === "unreachable") return judged.problem;
@@ -169,7 +178,7 @@ export async function registeredUpstream(
  */
 export async function publicDenied(
   upstream: EgressUpstream,
-  asked: Promise<readonly string[] | null> | undefined,
+  asked: Promise<readonly string[] | null> | readonly string[] | undefined,
 ): Promise<EgressUpstream | "installation_hosts_pending"> {
   if (asked === undefined) return upstream;
   const deny = await asked;
@@ -194,21 +203,15 @@ export async function publicRegistry(
 }
 
 /**
- * The installation's own hosts for `publicDenied`, asked now: beside the
- * judgment, which asks them too, not after it, where the two in a row could
- * outlast the authorizer's deadline. Undefined for a proxy that does not
- * read them.
+ * The installation's own hosts for `publicDenied`, asked now, for an upstream
+ * no judgment weighed against them. Undefined for a proxy that does not read
+ * them.
  */
 export function publicDenyAsked(
   proxyReadsDeny: boolean,
   gate: PrivateUpstreamGate | undefined,
 ): Promise<readonly string[] | null> | undefined {
-  if (!proxyReadsDeny || gate === undefined) return undefined;
-  const asked = gate.deny();
-  // Awaited only once the judgment passes; a throw before then is no
-  // unhandled one.
-  asked.catch(() => {});
-  return asked;
+  return proxyReadsDeny ? gate?.deny() : undefined;
 }
 
 type UpstreamSession = { sessionId: string; attemptId: string };
@@ -235,9 +238,6 @@ export function createUpstreamMarking(deps: UpstreamMarkingDeps) {
     proxy: ProxyReads,
     session?: UpstreamSession,
   ): Promise<EgressUpstream> {
-    const asked = judging(network)
-      ? publicDenyAsked(proxy.publicDeny, deps.privateUpstream)
-      : undefined;
     const judged = await judgedPublic(upstream.url, network, session);
     const out = await registeredUpstream(
       upstream,
@@ -245,8 +245,11 @@ export function createUpstreamMarking(deps: UpstreamMarkingDeps) {
       proxy.privateMark,
       deps.privateUpstream,
     );
-    if (judged && typeof out === "object") {
-      const fenced = await publicDenied(out, asked);
+    if (judged !== null && typeof out === "object") {
+      const fenced = await publicDenied(
+        out,
+        proxy.publicDeny ? judged : undefined,
+      );
       if (typeof fenced === "object") return publicMarked(fenced, proxy);
       heldPublic(fenced, session);
     }
@@ -263,21 +266,18 @@ export function createUpstreamMarking(deps: UpstreamMarkingDeps) {
       out,
     );
   }
-  // A row from before the network column, or from the settings file, is
-  // judged public: no operator's list keeps it private any more.
-  function judging(network: ConnectionNetwork | undefined): boolean {
-    return deps.publicUpstream !== undefined && network !== "private";
-  }
-  // True when it was judged public.
+  // The hosts it was weighed against when it was judged public; null when it
+  // is not judged. A row from before the network column, or from the settings
+  // file, is: no operator's list keeps it private any more.
   async function judgedPublic(
     url: string,
     network: ConnectionNetwork | undefined,
     session: UpstreamSession | undefined,
-  ): Promise<boolean> {
+  ): Promise<readonly string[] | null> {
     const gate = deps.publicUpstream;
-    if (gate === undefined || !judging(network)) return false;
+    if (gate === undefined || network === "private") return null;
     const judged = await gate.judge(url);
-    if (judged === "public") return true;
+    if (typeof judged === "object") return judged.deny;
     if (judged === "address_not_allowed") {
       throw new WorkerGatewayError(
         403,

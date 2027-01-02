@@ -6,6 +6,7 @@ import {
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_LIMIT_MS,
   CONVERSATION_TURN_MODEL_CALL_LIMIT,
+  CONVERSATION_TURN_OUTPUT_BLOCKED,
   CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   CONVERSATION_TURN_TEXT_MAX,
   CONVERSATION_TURN_TOOL_CALL_LIMIT,
@@ -155,6 +156,10 @@ export const NO_MEMORY_IN_TALK_INSTRUCTIONS =
 /** For a turn nobody called that may set one more look at its thread. */
 export const UNCALLED_FOLLOW_UP_INSTRUCTIONS = `Nobody called you in this turn. The one thing it can set for later is one more look at this thread, with ${FOLLOW_UP_TOOL}. It cannot set up anything that runs again and again, and neither can a task you propose: when someone here wants that, propose no task for it and ask them in one or two sentences to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of this thread.`;
 
+/** Added for a turn a person waits on. */
+export const ANSWER_EXPECTED_INSTRUCTIONS =
+  "A person wrote this message to you and sees how your turn ends. When it only thanks you, says that they saw your answer or ends the talk, post nothing: call no_reply with that as its `reason`, and they see that you read it. Anything else it says to you gets an answer, also when it thanks you first.";
+
 /** Sent once, in the same turn, when the engine ended it with no decision. */
 export const DECISION_ASKED_AGAIN =
   "No decision tool was called, so nothing reached the person. Call one decision tool now, and no other tool: to answer, put the answer in reply's body.";
@@ -187,6 +192,7 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turn.draft_unclear_tasks === true,
     turn.reply_calls_asker === true,
     turn.tasks_keep_times === true,
+    turn.answer_expected === true,
     turnHandoffTools(turn),
     // Its folders are laid out as it starts, and its engine keeps their index.
     turn.memory_folders?.key,
@@ -267,6 +273,7 @@ export function turnInstructions(turn: ConversationRuntimeTurn) {
         ? FILES_IN_TASKS_INSTRUCTIONS
         : CONVERSATION_TURN_INSTRUCTIONS,
     },
+    ...(turn.answer_expected ? [{ text: ANSWER_EXPECTED_INSTRUCTIONS }] : []),
     ...(later === null ? [] : [{ text: later }]),
     ...(decisions.includes("propose_task") &&
     !decisions.includes("propose_routine")
@@ -406,7 +413,15 @@ export function createConversationTurnRunner(deps: {
   /** The read tools each session's engine calls, held to the running turn. */
   tools: Pick<
     ConversationTools,
-    "hold" | "release" | "server" | "decision" | "readNow" | "askedOfChannel"
+    | "hold"
+    | "release"
+    | "server"
+    | "decision"
+    | "readNow"
+    | "askedOfChannel"
+    | "wrote"
+    | "askAgain"
+    | "unanswered"
   >;
   /** Left out, no turn has spans. */
   telemetry?: Pick<ConversationTelemetry, "beginTurn" | "engineSender">;
@@ -472,7 +487,9 @@ export function createConversationTurnRunner(deps: {
                 : null,
             // Accepted by the control host: nothing is left for the model to
             // say. One it refused leaves none here, and the model decides again.
-            endsTurn: () => deps.tools.decision(permitKey) !== undefined,
+            endsTurn: () =>
+              deps.tools.decision(permitKey) !== undefined ||
+              deps.tools.unanswered(permitKey),
           })
           .start({
             config: {
@@ -651,7 +668,10 @@ export function createConversationTurnRunner(deps: {
             if (kind === "tool_use") continue;
             const neutral = eventCodec.withNeutralFields(event.event);
             const said = (neutral.data as { text?: unknown }).text;
-            if (typeof said === "string") text += said;
+            if (typeof said === "string") {
+              text += said;
+              deps.tools.wrote(session.permitKey, said);
+            }
             continue;
           }
           if (event.type !== "turn.ended") continue;
@@ -661,13 +681,22 @@ export function createConversationTurnRunner(deps: {
             if (engineWord === "error_max_turns") {
               return failed("model_call_limit");
             }
-            return failed("engine_failed", engineWord);
+            return failed(
+              "engine_failed",
+              event.turn.failure?.outputBlocked
+                ? CONVERSATION_TURN_OUTPUT_BLOCKED
+                : engineWord,
+            );
           }
           if (cut !== null) return failed("engine_failed");
           // The one decision the control host accepted and recorded, reported for its log.
           const decision = deps.tools.decision(session.permitKey);
           // Once, on what the session already read: the decision alone.
-          if (decision === undefined && !decisionOnly.has(session.permitKey)) {
+          if (
+            decision === undefined &&
+            !decisionOnly.has(session.permitKey) &&
+            deps.tools.askAgain(session.permitKey)
+          ) {
             decisionOnly.add(session.permitKey);
             awaitingCall = true;
             // The engine skips an id it has seen.
@@ -676,6 +705,12 @@ export function createConversationTurnRunner(deps: {
               uuid: crypto.randomUUID(),
             });
             continue;
+          }
+          if (
+            decision === undefined &&
+            deps.tools.unanswered(session.permitKey)
+          ) {
+            return { outcome: "completed", text: "", unanswered: true };
           }
           return {
             outcome: "completed",

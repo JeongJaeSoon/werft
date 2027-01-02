@@ -93,6 +93,9 @@ export const memberPhotoQuerySchema = z
 export const AUDIT_RETENTION_DEFAULT_DAYS = 90;
 export const AUDIT_RETENTION_MIN_DAYS = VALUES.audit_retention_days.min;
 export const auditRetentionDaysSchema = settingSchema("audit_retention_days");
+/** Null: a session's outputs are never deleted for their age. */
+export const OUTPUT_RETENTION_DEFAULT_DAYS = null;
+export const outputRetentionDaysSchema = settingSchema("output_retention_days");
 
 const JUDGE = VALUES.achievement_judge.fields;
 const achievementJudgeValues = {
@@ -146,6 +149,14 @@ const workspaceSettingsFields = (
   /** The window the audit log lists; no audit row is deleted when it passes. */
   audit_retention_days: auditRetentionDaysSchema.default(
     AUDIT_RETENTION_DEFAULT_DAYS,
+  ),
+  /**
+   * How many days a session's output collected from now on is kept after its
+   * path's last version; null (the default) keeps it. No output collected
+   * before a change is counted by the new value.
+   */
+  output_retention_days: outputRetentionDaysSchema.default(
+    OUTPUT_RETENTION_DEFAULT_DAYS,
   ),
   /**
    * Whether an audit read leaves out what people wrote in Slack. Off (the
@@ -240,6 +251,18 @@ export const auditRetentionRequestSchema = z
   .object({ audit_retention_days: auditRetentionDaysSchema })
   .strict();
 export const auditRetentionResponseSchema = auditRetentionRequestSchema;
+
+export const outputRetentionRequestSchema = z
+  .object({
+    output_retention_days: outputRetentionDaysSchema.meta({
+      description:
+        "Days an output is kept, counted from the last version of its path; null keeps every output.",
+    }),
+  })
+  .strict();
+export const outputRetentionResponseSchema = outputRetentionRequestSchema
+  .extend({ receipt_id: receiptIdSchema })
+  .strict();
 
 export const auditSlackTextRequestSchema = z
   .object({ audit_slack_text_hidden: z.boolean() })
@@ -871,6 +894,9 @@ export const listInvitesResponseSchema = z
   .strict();
 
 export type AuditRetentionRequest = z.infer<typeof auditRetentionRequestSchema>;
+export type OutputRetentionRequest = z.infer<
+  typeof outputRetentionRequestSchema
+>;
 export type WebFetchPreflightRequest = z.infer<
   typeof webFetchPreflightRequestSchema
 >;

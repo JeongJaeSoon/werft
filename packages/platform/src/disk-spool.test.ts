@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSpoolDirectories, spoolBody } from "./disk-spool.ts";
+import { OutsideError } from "@werft-ai/runtime-core";
+import {
+  createSpoolDirectories,
+  localDiskFull,
+  spoolBody,
+} from "./disk-spool.ts";
 
 const MIB = 1024 * 1024;
 let root: string;
@@ -59,6 +64,40 @@ describe("a pack is held on the disk", () => {
     );
     expect((await stat(path)).size).toBe(0);
     expect(state.read).toBe(20);
+  });
+});
+
+describe("a failure is this server's own full disk", () => {
+  const full = (message: string) =>
+    Object.assign(new Error(message), { code: "ENOSPC" });
+
+  test.each([
+    ["a write of ours", full("ENOSPC: no space left on device, write"), true],
+    [
+      "one that caused another",
+      new Error("not verified", { cause: full("ENOSPC") }),
+      true,
+    ],
+    [
+      "git's",
+      new OutsideError(
+        "git",
+        "git index-pack failed: fatal: write error: No space left on device",
+      ),
+      true,
+    ],
+    [
+      "the database's",
+      Object.assign(
+        new Error("could not extend file: No space left on device"),
+        { code: "53100" },
+      ),
+      false,
+    ],
+    ["another failure of git", new OutsideError("git", "timed out"), false],
+    ["nothing thrown", undefined, false],
+  ])("%s", (_, error, expected) => {
+    expect(localDiskFull(error)).toBe(expected);
   });
 });
 

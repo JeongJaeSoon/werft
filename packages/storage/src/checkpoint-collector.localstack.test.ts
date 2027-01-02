@@ -137,6 +137,10 @@ function memoryStore(
       return 0;
     },
     async markPurged() {},
+    async endOutputs() {
+      return new Set();
+    },
+    async outputsPurged() {},
     async listSessionIds({ after }) {
       return after === null ? [sessionId] : [];
     },

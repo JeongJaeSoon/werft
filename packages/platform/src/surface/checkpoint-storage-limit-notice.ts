@@ -21,7 +21,7 @@ export function checkpointStorageLimitDedupeKey(
   return `checkpoint-storage-limit:${workspaceId}:${sessionId}:${pointerRevision}:${sessionLinkId}`;
 }
 
-/** Once per session: a transcript only grows, so its end is told once. */
+/** Once per session: a transcript past its limit ends the session. */
 export function checkpointTranscriptFullDedupeKey(
   workspaceId: string,
   sessionId: string,
@@ -235,11 +235,11 @@ const NEAR_FULL_COPY: Record<
   (value: string, allowed: string) => string
 > = {
   ko: (value, allowed) =>
-    `대화 기록이 ${value}로, 담을 수 있는 ${allowed}의 80%를 넘었어요. 그 크기에 닿으면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '${RECOVERY_LABELS.ko.startFresh}'으로 이어 가 주세요.`,
+    `대화 기록이 ${value}로, 담을 수 있는 ${allowed}의 80%를 넘었어요. 대화가 요약되면 저절로 줄어요. 그 전에 ${allowed}를 넘으면 이 세션은 더 이어갈 수 없으니, 지금 일을 마무리하고 새 세션으로 옮겨 주세요.`,
   ja: (value, allowed) =>
-    `会話の記録が ${value} になり、入る ${allowed} の 80% を超えました。その大きさに達すると、このセッションはこれ以上続けられません。いまの作業を仕上げて新しいセッションに移るか、Web のセッション画面の「${RECOVERY_LABELS.ja.startFresh}」で続けてください。`,
+    `会話の記録が ${value} になり、入る ${allowed} の 80% を超えました。会話が要約されると自動で小さくなります。その前に ${allowed} を超えると、このセッションはこれ以上続けられません。いまの作業を仕上げて、新しいセッションに移ってください。`,
   en: (value, allowed) =>
-    `The conversation's transcript comes to ${value}, past 80% of the ${allowed} it may hold. Once it reaches that size this session cannot go on. Wrap up the work in hand and move to a new session, or carry on with “${RECOVERY_LABELS.en.startFresh}” on the session's web page.`,
+    `The conversation's transcript comes to ${value}, past 80% of the ${allowed} it may hold. It shrinks on its own once the conversation is summarized. If it passes ${allowed} before then, this session cannot go on, so wrap up the work in hand and move to a new session.`,
 };
 
 export function checkpointTranscriptNearFullNoticeText(

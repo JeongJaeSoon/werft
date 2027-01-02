@@ -20,7 +20,7 @@ import {
   emptyPermissionPolicy,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresPermissionStore } from "../access-control/permission-store.ts";
 import {
@@ -47,6 +47,7 @@ import {
   makeFixtureRelease,
   TEST_MODEL,
 } from "../testing/spec-pins.ts";
+import { CARRIED_BY_BOUNDARY_STOP } from "./boundary-stop.ts";
 import {
   type DepartedTurnsSurface,
   stopRequesterTurns,
@@ -670,6 +671,44 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(await open()).toBe(false);
     expect(await rests()).toBe(true);
   });
+
+  test.each([
+    ["the platform cut", false, "cancelled"],
+    ["an answer took on", true, "queued"],
+  ] as const)(
+    "an ended turn that %s and that goes on by itself: theirs to stop only where no one answered",
+    async (_, answered, status) => {
+      await sendInput(db, starter, sessionId, "goes on");
+      await setTurn(1, {
+        status: "interrupted",
+        startedAt: new Date(),
+        endedAt: new Date(),
+      });
+      await setTurn(2, {
+        requesterAuth: sql`${JSON.stringify({
+          carried_from: {
+            turn: "1",
+            reason: answered ? "continuation" : CARRIED_BY_BOUNDARY_STOP,
+          },
+        })}::jsonb`,
+      });
+      if (answered) {
+        const [parked, next] = await db
+          .select({ id: schema.turns.id })
+          .from(schema.turns)
+          .where(eq(schema.turns.sessionId, sessionId))
+          .orderBy(asc(schema.turns.sequence));
+        await db.insert(schema.turnContinuations).values({
+          turnId: next?.id as number,
+          parkedTurnId: parked?.id as number,
+        });
+      }
+      await CONTROLS.interrupt[1](user);
+      expect((await lined())[1]?.status).toBe(status);
+      await CONTROLS.interrupt[1](admin);
+      expect((await lined())[1]?.status).toBe("cancelled");
+    },
+  );
 
   test("leaves what the work waits on: another's question, another's approval and the agent's own wait, of which who controls the session takes back all but the wait", async () => {
     const [turn] = await db

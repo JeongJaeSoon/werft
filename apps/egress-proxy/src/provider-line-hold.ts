@@ -8,6 +8,7 @@
  */
 
 import type { ProxyLogger } from "./logger.ts";
+import { requestFacts } from "./request-facts.ts";
 
 /** On a Messages call's grant question: this proxy holds a call told to wait. */
 export const PROVIDER_LINE_HEADER = "x-werft-provider-line";
@@ -23,7 +24,7 @@ export const LINE_CALLER_WAITS_HEADER = "x-werft-line-caller-waits";
 export const LINE_CALLER_WAITS = "line-caller-waits";
 /**
  * On a waiting call's later questions, of a request with nothing marked for
- * the provider's cache: the bytes of its text (uncachedTextBytes).
+ * the provider's cache: the bytes of its text (request-facts.ts).
  */
 export const UNCACHED_REQUEST_BYTES_HEADER = "x-werft-uncached-request-bytes";
 /** The refusal of a call larger than all its provider gives in a minute. */
@@ -583,44 +584,10 @@ export async function answeredInLine(
   }
 }
 
-/**
- * The bytes of a Messages request's text when nothing in it is marked for
- * the provider's cache; null when something is, or it is not JSON. Counted
- * low on purpose: characters, never more than their bytes, and none of a
- * picture's or document's base64 data, which the provider does not count
- * by its length. A cached part is left out of the provider's count
- * altogether, so a request with a mark is not judged by its size.
- */
-export function uncachedTextBytes(body: Uint8Array): number | null {
-  let root: unknown;
-  try {
-    root = JSON.parse(new TextDecoder().decode(body));
-  } catch {
-    return null;
-  }
-  let bytes = 0;
-  // A stack, not recursion: the worker chose how deep the body nests.
-  const left: unknown[] = [root];
-  while (left.length > 0) {
-    const value = left.pop();
-    if (typeof value === "string") bytes += value.length;
-    if (typeof value !== "object" || value === null) continue;
-    if (Array.isArray(value)) {
-      for (const item of value) left.push(item);
-      continue;
-    }
-    if ("cache_control" in value) return null;
-    const media = (value as { type?: unknown }).type === "base64";
-    for (const [key, held] of Object.entries(value)) {
-      if (!(media && key === "data")) left.push(held);
-    }
-  }
-  return bytes;
-}
-
 /** The headers a waiting call's later questions carry beside the first's. */
 export function waitingHeaders(body: unknown): Record<string, string> {
-  const bytes = body instanceof Uint8Array ? uncachedTextBytes(body) : null;
+  const bytes =
+    body instanceof Uint8Array ? requestFacts(body).uncachedTextBytes : null;
   return {
     [PROVIDER_LINE_HEADER]: "1",
     ...(bytes === null

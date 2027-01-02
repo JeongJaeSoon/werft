@@ -49,6 +49,8 @@ type ShareBody = {
   scope: Choice;
   user_ids?: string[];
   team_ids?: string[];
+  view_only_user_ids?: string[];
+  view_only_team_ids?: string[];
   expected_revision: number;
 };
 
@@ -186,6 +188,18 @@ function ShareChange({
   // Each kept while another choice is looked at.
   const [teamIds, setTeamIds] = useState<readonly string[]>(share.team_ids);
   const [userIds, setUserIds] = useState<readonly string[]>(share.user_ids);
+  // A server from before the choice says nothing of it, and takes none.
+  const offersView = share.view_only_user_ids !== undefined;
+  const sharedToView = [
+    ...(share.view_only_team_ids ?? []),
+    ...(share.view_only_user_ids ?? []),
+  ];
+  const [viewIds, setViewIds] = useState<readonly string[]>(sharedToView);
+  const viewOnly = offersView
+    ? { ids: viewIds, onChange: setViewIds }
+    : undefined;
+  const viewsAmong = (ids: readonly string[]) =>
+    ids.filter((id) => viewIds.includes(id));
   const [added, setAdded] = useState<readonly Person[]>([]);
   const { access, failed } = useShareAccess(
     sessionId,
@@ -268,8 +282,14 @@ function ShareChange({
     if (save.isPending || missing !== undefined) return;
     save.mutate({
       scope: choice,
-      ...(choice === "team" ? { team_ids: [...teamIds] } : {}),
-      ...(choice === "people" ? { user_ids: [...userIds] } : {}),
+      ...(choice === "team" && {
+        team_ids: [...teamIds],
+        ...(offersView && { view_only_team_ids: viewsAmong(teamIds) }),
+      }),
+      ...(choice === "people" && {
+        user_ids: [...userIds],
+        ...(offersView && { view_only_user_ids: viewsAmong(userIds) }),
+      }),
       expected_revision: share.revision,
     });
   };
@@ -284,6 +304,7 @@ function ShareChange({
           setChoice(scope);
           setTeamIds(share.team_ids);
           setUserIds(share.user_ids);
+          setViewIds(sharedToView);
           save.reset();
         }
       }}
@@ -330,7 +351,9 @@ function ShareChange({
                       managing={managing}
                       chosen={teamIds}
                       onChange={setTeamIds}
+                      viewOnly={viewOnly}
                       access={access}
+                      failed={failed}
                       disabled={save.isPending}
                     />
                   ) : null}
@@ -342,7 +365,9 @@ function ShareChange({
                       onAdd={(person) => setAdded((now) => [...now, person])}
                       chosen={userIds}
                       onChange={setUserIds}
+                      viewOnly={viewOnly}
                       access={access}
+                      failed={failed}
                       disabled={save.isPending}
                     />
                   ) : null}
@@ -369,6 +394,13 @@ function ShareChange({
             choice={choice === "team" || choice === "people" ? choice : null}
             managing={managing}
             teamIds={teamIds}
+            viewOnly={
+              choice === "team"
+                ? viewsAmong(teamIds)
+                : choice === "people"
+                  ? viewsAmong(userIds)
+                  : []
+            }
             access={access}
             failed={failed}
           />

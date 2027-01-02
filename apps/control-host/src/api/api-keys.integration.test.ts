@@ -202,7 +202,6 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       {
         version_id: versionId,
         connection_id: TEST_CONNECTION_ID,
-        repository_id: "sample-app",
       },
     );
     expect(released.status).toBe(200);

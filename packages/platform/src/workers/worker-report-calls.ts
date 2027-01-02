@@ -3,6 +3,8 @@ import type {
   AllowRulesResponse,
   AttachedEnvironmentRequest,
   AttachedEnvironmentResponse,
+  HistoryFetchRequest,
+  HistoryFetchResponse,
   ImagePackagesRequest,
   ImagePackagesResponse,
   PrivateRepositoriesRequest,
@@ -37,6 +39,9 @@ export type WorkerReportDeps = {
   ) => Promise<AttachedEnvironmentResponse["repositories"]>;
   // Absent, no repository is known to be private.
   github?: Pick<GitHubGate, "privateRepositories">;
+  // Records whether the attempt's restore is long at fetching history. Absent,
+  // nobody is told of it.
+  historyFetches?: (fence: WorkerFence, fetching: boolean) => Promise<void>;
   // Absent, `/startup` reports are answered and not recorded.
   startups?: WorkerStartupReportDeps;
   // Seals under the fence: the nonce, or null where it is refused. Absent,
@@ -62,6 +67,7 @@ export function workerReportCalls<Principal>(
     allowRules,
     attachedEnvironment,
     github,
+    historyFetches,
     startups,
     workspaceStamps,
   }: WorkerReportDeps,
@@ -88,8 +94,25 @@ export function workerReportCalls<Principal>(
       request: PrivateRepositoriesRequest,
     ): Promise<PrivateRepositoriesResponse> => {
       const { sessionId } = requireScope(principal, request);
-      const known = await github?.privateRepositories?.(sessionId);
-      return { repositories: [...(known?.names ?? [])] };
+      const every = request.every === true;
+      const known = await github?.privateRepositories?.(sessionId, {
+        toAttach: every,
+      });
+      return {
+        repositories: [...(known?.names ?? [])],
+        ...(every ? { every: known?.every === true } : {}),
+      };
+    },
+
+    historyFetch: async (
+      principal: Principal,
+      request: HistoryFetchRequest,
+    ): Promise<HistoryFetchResponse> => {
+      await historyFetches?.(
+        requireScope(principal, request),
+        request.fetching,
+      );
+      return {};
     },
 
     imagePackages: (principal: Principal, request: ImagePackagesRequest) =>

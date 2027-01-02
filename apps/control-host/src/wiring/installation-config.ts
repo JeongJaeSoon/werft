@@ -81,19 +81,12 @@ const seatsOf = (
   longTurnSec: SEAT_RULES.longTurnSec,
 });
 
-function readOf(all: Record<string, unknown>): InstallationConfigRead {
-  return {
-    get(key) {
-      const entry = entryOf(all, key);
-      if (entry.kind === "saved") return entry.value;
-      if (entry.kind === "blocked") {
-        throw new InstallationConfigUnavailableError(key);
-      }
-      return INSTALLATION_CONFIG[key]
-        .default as InstallationConfigValues[typeof key];
-    },
-  };
-}
+const DEFAULTS = Object.fromEntries(
+  INSTALLATION_CONFIG_KEYS.map((key) => [
+    key,
+    INSTALLATION_CONFIG[key].default,
+  ]),
+) as InstallationConfigValues;
 
 /**
  * Installation settings as a role applies them; it only reads. The start
@@ -113,10 +106,23 @@ export function createInstallationConfigSource(options: {
   retryMs?: number;
   maxStaleMs?: number;
   readAtStart?: boolean;
+  /** What applies while nothing is saved, where this process differs. */
+  defaults?: Partial<InstallationConfigValues>;
   now?: () => number;
 }) {
   const deps = { ...INSTALLATION_CONFIG_TIMING, ...options };
   const now = deps.now ?? Date.now;
+  const defaults = { ...DEFAULTS, ...deps.defaults };
+  const readOf = (all: Record<string, unknown>): InstallationConfigRead => ({
+    get(key) {
+      const entry = entryOf(all, key);
+      if (entry.kind === "saved") return entry.value;
+      if (entry.kind === "blocked") {
+        throw new InstallationConfigUnavailableError(key);
+      }
+      return defaults[key];
+    },
+  });
   let cache: { saved: Record<string, unknown>; at: number } | null = null;
   // One read at a time, so a later one always lands after an earlier one.
   // A failed read leaves the cache as it was.
@@ -315,7 +321,7 @@ export function createInstallationConfigSource(options: {
       return Object.fromEntries(
         INSTALLATION_CONFIG_KEYS.map((key) => {
           const entry = entryOf(all, key);
-          const fallback = INSTALLATION_CONFIG[key].default;
+          const fallback = defaults[key];
           return [
             key,
             {

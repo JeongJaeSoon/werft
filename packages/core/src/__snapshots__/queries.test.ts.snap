@@ -1269,6 +1269,9 @@ exports[`query options and the request each query makes 1`] = `
             "path": {
               "id": "id-1",
             },
+            "query": {
+              "limit": 100,
+            },
           },
         },
       ],

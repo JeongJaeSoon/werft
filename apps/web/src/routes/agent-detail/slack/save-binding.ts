@@ -35,6 +35,12 @@ export async function saveBinding(
   try {
     return await unwrap(client.PATCH(bindingsPath, { params, body: edit }));
   } catch (error) {
+    // A server of the release before does not know which stop was seen and
+    // refuses the field as it stands; it ends whichever holds.
+    const { emergency_stopped_at: seen, ...known } = edit;
+    if (seen !== undefined && isApiError(error) && error.status === 400) {
+      return saveBinding(client, agentId, known);
+    }
     // While a new console runs beside a server of the release before, that
     // server has no PATCH and answers the same 404 as a channel that is gone.
     // It takes the whole row, so the rest is what it says right now.

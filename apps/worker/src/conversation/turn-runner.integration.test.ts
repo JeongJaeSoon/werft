@@ -165,9 +165,9 @@ describe("a post a search found, on the real engine", () => {
       engines: () => {
         const watched = new EngineProcesses();
         const spawned = watched.onSpawn.bind(watched);
-        watched.onSpawn = (pid) => {
+        watched.onSpawn = (pid, kill) => {
           engines.push(pid);
-          spawned(pid);
+          spawned(pid, kill);
         };
         return watched;
       },

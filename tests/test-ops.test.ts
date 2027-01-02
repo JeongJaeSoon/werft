@@ -2854,7 +2854,7 @@ exec "${bun}" "$@"
     const result = await run(["start"], env);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
-      `echo '{"services":{"x":{"image":"alpine:3"}},"networks":{"default":{}}}' | docker compose --project-name werft-test-ops -f - down --remove-orphans`,
+      `echo '{"services":{"x":{"image":"alpine:3","networks":["default","postgres"]}},"networks":{"default":{},"postgres":{}}}' | docker compose --project-name werft-test-ops -f - down --remove-orphans`,
     );
     expect(result.stderr).not.toMatch(/ -v( |$)|--volumes/);
   });

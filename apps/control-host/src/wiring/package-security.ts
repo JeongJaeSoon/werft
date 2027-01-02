@@ -30,6 +30,7 @@ import {
 } from "@werft-ai/platform";
 import { unpackAdvisoryList } from "@werft-ai/system/package-advisories";
 import type { ApiRouter } from "../api/app.ts";
+import type { ProxyToken } from "../api/egress/proxy-bearer.ts";
 import { registerPackageSecurityRoutes } from "../api/routes/package-security/package-security.ts";
 import { routePackageSecurity } from "../api/routes/package-security/proxy-reports.ts";
 import {
@@ -131,7 +132,7 @@ export function wirePackageSecurity(
   return {
     /** The authorizer's listener with the proxy's package reports in front. */
     route: (
-      listener: { token: string },
+      listener: { token: ProxyToken },
       rest: (request: Request) => Promise<Response>,
     ) =>
       routePackageSecurity(

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CONVERSATION_LEASE_HEADERS,
+  CONVERSATION_TURN_OUTPUT_BLOCKED,
   CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   type ConversationRuntimeTurn,
   conversationRuntimeIdSchema,
@@ -34,6 +35,7 @@ import { EngineProcesses } from "../engine-processes.ts";
 import { openMemoryFolder } from "../memory-folder.ts";
 import { createConversationTelemetry } from "../telemetry/conversation-turn.ts";
 import { EngineTelemetryRelay } from "../telemetry/engine-relay.ts";
+import { errorOf } from "../testing/agent-errors.ts";
 import { fakeConversationTools } from "../testing/fake-conversation-tools.ts";
 import { fakePermitRelay } from "../testing/fake-permit-relay.ts";
 import {
@@ -43,6 +45,7 @@ import {
 import { TopicDirectories } from "./topic-directories.ts";
 import { TopicSessions } from "./topic-sessions.ts";
 import {
+  ANSWER_EXPECTED_INSTRUCTIONS,
   CONVERSATION_BUILTIN_TOOLS,
   CONVERSATION_TURN_INSTRUCTIONS,
   createConversationTurnRunner,
@@ -1088,6 +1091,24 @@ describe("createConversationTurnRunner", () => {
     });
   });
 
+  test("an answer the provider's content filter stopped is named apart from any other provider error", async () => {
+    const of = async (failure: { reason: string; outputBlocked?: true }) => {
+      const end = ended(true) as Extract<RuntimeEvent, { type: "turn.ended" }>;
+      const { module } = scripted([{ ...end, turn: { ...end.turn, failure } }]);
+      return runnerOf(module).run(turn, live());
+    };
+    expect(await of({ reason: "api_error", outputBlocked: true })).toEqual({
+      outcome: "failed",
+      reason: "engine_failed",
+      detail: CONVERSATION_TURN_OUTPUT_BLOCKED,
+    });
+    expect(await of({ reason: "api_error" })).toEqual({
+      outcome: "failed",
+      reason: "engine_failed",
+      detail: "api_error",
+    });
+  });
+
   test("a stop cuts the turn, which fails as interrupted", async () => {
     const { module, seen } = scripted("hang");
     const stop = new AbortController();
@@ -1236,6 +1257,121 @@ describe("a conversation turn's decision tools", () => {
       outcome: "completed",
       text: "done",
     });
+  });
+});
+
+describe("a turn a person waits on that stays quiet", () => {
+  type Step = string | { tool: string; input: Record<string, unknown> } | null;
+  const quiet = (reason: string) => ({ tool: "no_reply", input: { reason } });
+  const reply = { tool: "reply", input: { body: "At 3.", reason: "asked" } };
+  const DRAFT = "The budget is set per month. ".repeat(10);
+  const THANKS = "Only a thanks: nothing to answer";
+
+  /**
+   * Runs a turn whose engine takes `steps` in order: says a text, calls a
+   * tool, or ends (null), and ends at once when the runtime ends the turn.
+   */
+  async function played(steps: Step[], answer_expected?: true) {
+    const { module, seen } = scripted([]);
+    const created = module.createRuntime;
+    const answers: { text: string; isError: boolean }[] = [];
+    (module as { createRuntime: unknown }).createRuntime = (
+      deps: RuntimeHostDeps,
+    ) => ({
+      start: (start: RuntimeStart) =>
+        Object.assign(created(deps).start(start), {
+          async *events() {
+            for (const step of steps) {
+              if (step === null) yield ended();
+              else if (typeof step === "string") yield said(step);
+              else {
+                const tool = start.bundle.localToolServers?.[0]?.tools.find(
+                  ({ name }) => name === step.tool,
+                );
+                const answer = await tool?.call(live(), step.input);
+                if (answer) answers.push(answer);
+                if (deps.endsTurn?.()) break;
+              }
+            }
+            yield ended();
+          },
+        }),
+    });
+    const tools = fakeConversationTools();
+    relay = fakePermitRelay();
+    const result = await createConversationTurnRunner({
+      runtime: module,
+      sessions: new TopicSessions(new TopicDirectories(root), relay),
+      relay,
+      tools,
+    }).run({ ...turn, answer_expected }, live());
+    return {
+      result,
+      answers,
+      // What the control host was told of it.
+      decisions: tools.decisions.map(({ decision }) => decision),
+      again: seen.sent
+        .slice(1)
+        .map((one) => (one as { message: string }).message),
+    };
+  }
+  const UNANSWERED = { outcome: "completed", text: "", unanswered: true };
+
+  test("one that says why ends as it did, asked nothing", async () => {
+    const { decisions, answers, again } = await played([quiet(THANKS)], true);
+    expect(decisions).toEqual([{ tool: "no_reply", reason: THANKS }]);
+    expect(answers).toMatchObject([{ isError: false }]);
+    expect(again).toEqual([]);
+  });
+
+  test.each(["placeholder", "N/A", "...", " ", "no reply", "없음", "なし"])(
+    "with the reason %p it is asked once more, and its answer then is the turn's",
+    async (reason) => {
+      const { decisions, answers } = await played([quiet(reason), reply], true);
+      expect(decisions).toEqual([{ tool: "reply", ...reply.input } as never]);
+      expect(errorOf(answers[0] as never).code).toBe("answer_expected");
+    },
+  );
+
+  test("with an answer written and not sent it is asked once more; it ends unanswered when it stays quiet again, and the draft goes nowhere", async () => {
+    const { result, decisions, answers } = await played(
+      [DRAFT, quiet("I answered"), quiet("I answered"), reply],
+      true,
+    );
+    expect(result as unknown).toEqual(UNANSWERED);
+    expect(decisions).toEqual([]);
+    expect(JSON.stringify(answers)).not.toContain("budget");
+  });
+
+  test("a remark beside a thanks is asked once more, and may stay quiet then", async () => {
+    const { decisions, answers } = await played(
+      ["They only say thanks.", quiet(THANKS), quiet(THANKS)],
+      true,
+    );
+    expect(answers.map(({ isError }) => isError)).toEqual([true, false]);
+    expect(decisions).toEqual([{ tool: "no_reply", reason: THANKS }]);
+  });
+
+  test("it is asked again once in all, whichever way it was", async () => {
+    const asked = await played([DRAFT, null, quiet("placeholder")], true);
+    expect(asked.again).toEqual([DECISION_ASKED_AGAIN]);
+    expect(asked.result as unknown).toEqual(UNANSWERED);
+    const ends = await played([quiet("placeholder"), DRAFT, null], true);
+    expect(ends.again).toEqual([]);
+    expect(ends.result as unknown).toEqual(UNANSWERED);
+  });
+
+  test("it alone is told that a thanks gets no post and anything else an answer", () => {
+    const told = (answer_expected?: true) =>
+      turnInstructions({ ...turn, answer_expected }).some(
+        ({ text }) => text === ANSWER_EXPECTED_INSTRUCTIONS,
+      );
+    expect([told(true), told()]).toEqual([true, false]);
+  });
+
+  test("one no person waits on stays quiet whatever it says or wrote", async () => {
+    const { decisions } = await played([DRAFT, quiet("placeholder")]);
+    expect(decisions).toEqual([{ tool: "no_reply", reason: "placeholder" }]);
   });
 });
 

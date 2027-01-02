@@ -49,6 +49,7 @@ import {
   InvalidCursorError,
   isKeyServiceAway,
   KeyServiceError,
+  localDiskFull,
   type ResolvedWebSession,
   reasonCodeOf,
   roleHolds,
@@ -554,27 +555,26 @@ async function ingestBody(
     BODY_DEADLINE_MS,
     maxBytes,
   );
-  if (read.kind === "timeout") {
+  if (read.kind !== "read") {
     // The rest of the body may still be on its way; close rather than keep
     // the connection for the next request behind it.
     context.header("Connection", "close");
     // Outside /v1 no deadline middleware follows to shorten the clock.
     setIdleTimeout(CLOSING_IDLE_TIMEOUT_SECONDS);
-    // Nothing has run yet, so sending the same request again is safe.
-    return errorResponse(
-      context,
-      408,
-      "REQUEST_TIMEOUT",
-      "Request body was not received in time",
-    );
-  }
-  if (read.size > maxBytes) {
-    return errorResponse(
-      context,
-      413,
-      "PAYLOAD_TOO_LARGE",
-      "Request body too large",
-    );
+    // Nothing has run yet, so sending a late request again is safe.
+    return read.kind === "timeout"
+      ? errorResponse(
+          context,
+          408,
+          "REQUEST_TIMEOUT",
+          "Request body was not received in time",
+        )
+      : errorResponse(
+          context,
+          413,
+          "PAYLOAD_TOO_LARGE",
+          "Request body too large",
+        );
   }
   // Hono keeps the pending read per body type here (#cachedBody); its
   // declared type is the Body interface, not what it actually stores.
@@ -766,6 +766,13 @@ function useErrorHandlers(
           code: error.code,
           method: context.req.method,
           path: context.req.path,
+          ...(localDiskFull(error.cause)
+            ? {
+                route_template: routeTemplate(context),
+                metric: "local_disk_full_total",
+                value: 1,
+              }
+            : {}),
         });
       }
       if (answer.retryAfterSeconds !== undefined) {

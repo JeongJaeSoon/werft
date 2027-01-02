@@ -1,13 +1,14 @@
 import {
   createDatabaseAgentAuthority,
   createPostgresAgentCallerLimitsStore,
+  createPostgresAgentHistory,
   createPostgresAgentIdentityStore,
   createPostgresAgentUsageStore,
   createPostgresSessionFleet,
-  workspaceRepositoryCeiling,
 } from "@werft-ai/db";
 import {
   createAgentCallerLimitsService,
+  createAgentHistoryService,
   createAgentIdentityService,
   createAgentService,
   createAgentUsageService,
@@ -20,6 +21,7 @@ import { extensionDepsFor } from "../extension-deps.ts";
 import { registerAgentCallerLimitsRoutes } from "../routes/access-control/agent-caller-limits.ts";
 import { registerAgentIdentityRoutes } from "../routes/access-control/agent-identities.ts";
 import { registerAgentUsageRoutes } from "../routes/access-control/agent-usage.ts";
+import { registerAgentHistoryRoutes } from "../routes/agents/agent-history.ts";
 import { registerAgentRoutes } from "../routes/agents/agents.ts";
 import type { Access } from "./access.ts";
 import type { Catalog } from "./catalog.ts";
@@ -48,7 +50,6 @@ export function wireAgents(
     store: agentStore,
     catalog,
     githubSettings: githubSettingsStore,
-    repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
     welcome: slackWelcome,
     ...installedAgentDeps(process.env),
     releaseInstructions: wireReleaseInstructions({
@@ -74,9 +75,14 @@ export function wireAgents(
     authorization,
     store: createPostgresAgentCallerLimitsStore(db),
   });
+  const agentHistory = createAgentHistoryService({
+    authorization,
+    store: createPostgresAgentHistory(db),
+  });
   return {
     extensionDeps,
     agents,
+    agentHistory,
     slackIdentityStore,
     agentIdentities,
     agentUsage,
@@ -88,6 +94,7 @@ export function agentsRoutes(router: ApiRouter, parts: Environment & Agents) {
   const { agents, agentIdentities, logger, agentUsage, agentCallerLimits } =
     parts;
   registerAgentRoutes(router, agents);
+  registerAgentHistoryRoutes(router, parts.agentHistory);
   registerAgentIdentityRoutes(router, { service: agentIdentities, logger });
   registerAgentUsageRoutes(router, agentUsage);
   registerAgentCallerLimitsRoutes(router, agentCallerLimits);

@@ -43,6 +43,7 @@ import {
 } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
+import { answering, saidInTurn } from "../testing/turn-events.ts";
 import { createPostgresRoutineStore } from "./routine-store.ts";
 import { ROUTINE_SKIP_REASON_VALUES } from "./schema.ts";
 
@@ -1175,6 +1176,53 @@ describe("routine store", () => {
     };
     expect(await waiting("routine", "user")).toBe(false);
     expect(await waiting("user", "routine")).toBe(true);
+  });
+
+  test("a run whose last turn answered and was not saved ends well, and its record says so, not a later run's", async () => {
+    const open = await openRun(1_000);
+    const turn = { sessionId: world.sessionId, sequence: 1 };
+    const requester = {
+      requesterKind: "routine",
+      requesterId: open.routineId,
+    } as const;
+    await db
+      .update(schema.turns)
+      .set({
+        ...requester,
+        status: "failed",
+        terminalReason: "worker_gone",
+        attemptId: "attempt-1",
+      })
+      .where(eq(schema.turns.sessionId, world.sessionId));
+    const turnsRead = async () =>
+      (await store.openRuns(10)).find(({ run }) => run.id === open.id)?.turns;
+    // One with no answer failed, as before.
+    expect(await turnsRead()).toEqual(["failed"]);
+    await saidInTurn(db, turn, answering("Four builds failed."));
+    expect(await turnsRead()).toEqual(["completed"]);
+
+    const page = async () =>
+      (
+        await store.runPage(open.routineId, { viewer: RUN_READER, size: 10 })
+      ).runs.map((run) => [run.state, run.reason, run.answerNotSaved]);
+    expect(await page()).toEqual([["open", null, false]]);
+    await store.finishRun(open.id, "ended");
+    expect(await page()).toEqual([["ended", null, true]]);
+    // The session's next run answered well: that is not this one's.
+    await db.insert(schema.turns).values({
+      ...turn,
+      ...requester,
+      sequence: 2,
+      message: "again",
+      status: "completed",
+    });
+    expect(await page()).toEqual([["ended", null, false]]);
+    const later = await openRun(1_000);
+    await client.query(
+      "UPDATE routine_runs SET turn_sequence = 2 WHERE id = $1",
+      [later.id],
+    );
+    expect(await page()).toEqual([["ended", null, true]]);
   });
 
   test("a run page counts the calls refused with no one to ask in the run's own turns, not in a person's nor in another run's", async () => {

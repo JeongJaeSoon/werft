@@ -16,6 +16,7 @@
     "./fakes/account-mcp": "./src/fakes/account-mcp.ts",
     "./fakes/budget-holds": "./src/fakes/budget-holds.ts",
     "./fakes/control-api": "./src/fakes/control-api.ts",
+    "./fakes/cut-answer": "./src/fakes/cut-answer.ts",
     "./fakes/cutting-proxy": "./src/fakes/cutting-proxy.ts",
     "./fakes/drain": "./src/fakes/drain.ts",
     "./fakes/egress-authorizer": "./src/fakes/egress-authorizer.ts",

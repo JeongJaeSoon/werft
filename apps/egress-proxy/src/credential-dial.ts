@@ -254,6 +254,8 @@ export function createDialing({
     addresses: readonly string[],
     known: readonly string[] = [],
   ): PrivateVerdict | null {
+    // No API that answered gave a list: its grants go as they always did.
+    if (denied.length === 0) return null;
     const installation = installationHosts(denied, authorizerHost, [
       ...(authorizerNow() ?? []),
       ...known,

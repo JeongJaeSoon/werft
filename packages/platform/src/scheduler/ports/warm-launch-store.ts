@@ -91,7 +91,7 @@ export type StandingWarmLaunch = StoredWarmLaunch & {
 /** `reserveLaunch`'s input for a worker already up; no slot limit holds it. */
 export type GiveWarmInput = Omit<
   ReserveLaunchInput,
-  "launchPlan" | "runtime" | "slotLimit"
+  "launchPlan" | "runtime" | "slotLimit" | "takesHandedOver"
 > & {
   launchPlan: { installed: InstalledIsolation };
   /**

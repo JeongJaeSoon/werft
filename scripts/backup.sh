@@ -162,6 +162,16 @@ COLLECTED="$(psql_in "$PROJECT" -Atc \
   "SELECT count(*) FROM checkpoints WHERE collected_at > timestamptz '$DUMP_AT' - interval '1 minute'")"
 [ "$COLLECTED" = 0 ] \
   || die "checkpoint GC collected $COLLECTED checkpoint(s) while this backup ran, so db.sql names objects the backup lacks; back up again with checkpoint GC stopped"
+# The same for an output file whose days are over: it is marked deleted, then
+# deleted. Marked after the snapshot, it is missing from objects/ and nothing
+# in db.sql says why. A database of an earlier release has no such table.
+HAS_ENDS="$(psql_in "$PROJECT" -Atc "SELECT to_regclass('checkpoint_output_expiries') IS NOT NULL")"
+if [ "$HAS_ENDS" = t ]; then
+  ENDED="$(psql_in "$PROJECT" -Atc \
+    "SELECT count(DISTINCT (session_id, object_key)) FROM checkpoint_output_expiries WHERE deleted_at > timestamptz '$DUMP_AT' - interval '1 minute'")"
+  [ "$ENDED" = 0 ] \
+    || die "checkpoint GC deleted $ENDED output file(s) whose retention period was over while this backup ran, so db.sql does not say they are gone; back up again with checkpoint GC stopped"
+fi
 OBJECT_COUNT="$(find "$DEST/objects" -type f | wc -l | tr -d ' ')"
 log "backup: objects/ $OBJECT_COUNT objects from ${BUCKET} at ${ENDPOINT:-AWS S3}"
 

@@ -482,7 +482,11 @@ function LimitDialog({
 
   const refused = save.error?.code === "BAD_REQUEST";
   const error = invalid || refused ? invalidText(save.error) : undefined;
-  const turningOff = cleanup && value === 0 && (entry.value as number) > 0;
+  const letsGo =
+    cleanup &&
+    value !== null &&
+    (entry.value as number) > 0 &&
+    (value === 0 || (value as number) > (entry.value as number));
   const title = nameOf(t, id);
   const props = {
     id: `${fieldId}-value`,
@@ -490,7 +494,7 @@ function LimitDialog({
     "aria-invalid": error !== undefined || undefined,
     "aria-describedby": [
       error !== undefined && `${fieldId}-error`,
-      turningOff && `${fieldId}-off`,
+      letsGo && `${fieldId}-lets-go`,
       `${fieldId}-notes`,
     ]
       .filter(Boolean)
@@ -554,10 +558,11 @@ function LimitDialog({
               {t("limits.useDefault")}
             </Button>
           )}
-          {turningOff ? (
-            <CleanupOffNotice
-              id={`${fieldId}-off`}
+          {letsGo ? (
+            <CleanupLetsGoNotice
+              id={`${fieldId}-lets-go`}
               days={entry.value as number}
+              off={value === 0}
             />
           ) : null}
           <Notes
@@ -791,15 +796,18 @@ function CleanupDue({ days }: { readonly days: number }) {
 }
 
 /**
- * Turning it off books no deletion more, and calls none off that is booked:
- * said while 0 is typed over a period.
+ * Which booked deletions a save lets go: said while 0 or a longer period is
+ * typed over `days`, the saved one. How many a longer one lets go is not
+ * counted.
  */
-function CleanupOffNotice({
+function CleanupLetsGoNotice({
   id,
   days,
+  off,
 }: {
   readonly id: string;
   readonly days: number;
+  readonly off: boolean;
 }) {
   const { t, locale } = useI18n();
   const lists = useHasPermission("session.workspace_list");
@@ -808,11 +816,13 @@ function CleanupOffNotice({
   return (
     <Alert variant="amber" role="status">
       <AlertDescription id={id}>
-        {count === undefined
-          ? t("limits.cleanup.offPlain")
-          : t("limits.cleanup.offCount", {
-              count: new Intl.NumberFormat(locale).format(count),
-            })}
+        {!off
+          ? t("limits.cleanup.longer")
+          : count === undefined
+            ? t("limits.cleanup.offPlain")
+            : t("limits.cleanup.offCount", {
+                count: new Intl.NumberFormat(locale).format(count),
+              })}
       </AlertDescription>
       {lists ? (
         <AlertDescription>

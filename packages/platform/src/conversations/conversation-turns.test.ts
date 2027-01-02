@@ -518,6 +518,7 @@ describe("conversation turns over the memory queue", () => {
           draft_unclear_tasks: true,
           reply_calls_asker: true,
           tasks_keep_times: true,
+          answer_expected: true,
           scheduled_work_tools: ["scheduled_work"],
           handoff_tools: [HANDS_ON],
           ...(followUps === undefined
@@ -567,11 +568,13 @@ describe("conversation turns over the memory queue", () => {
       true,
     );
     // Nor that an unclear task is drafted, that its question calls who asked,
-    // or that its tasks keep a time, to a runtime that takes all but it.
+    // that its tasks keep a time, or that a person waits, to a runtime that
+    // takes all but it.
     for (const field of [
       "draft_unclear_tasks",
       "reply_calls_asker",
       "tasks_keep_times",
+      "answer_expected",
     ] as const) {
       expect(
         await taken(
@@ -732,6 +735,46 @@ describe("the limit a conversation turn ended on", () => {
   });
 });
 
+test.each([
+  ["refuses", async () => "requester_not_allowed" as const],
+  [
+    "fails",
+    async () => {
+      throw new Error("the check is down");
+    },
+  ],
+])(
+  "a turn whose check %s as it is picked up ends with that, its topic's session untouched, and the poll takes the next",
+  async (how, refuses) => {
+    const [first, next] = [queued(), queued()];
+    const handedOut: string[] = [];
+    const turns = createConversationRuntimeTurns({
+      queue: createMemoryConversationTurnQueue(),
+      now: () => START,
+      topicSessions: {
+        handOut: async (turn) => {
+          handedOut.push(turn.turn_id);
+          return turn;
+        },
+        ended: () => {},
+      },
+      pickUpCheck: async (turnId) =>
+        turnId === first.turn_id ? refuses() : null,
+    });
+    await turns.queue.enqueue(first, entryAt(START));
+    await turns.queue.enqueue(next, entryAt(START));
+    const turn = await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
+    expect(turn?.turn_id).toBe(next.turn_id);
+    expect(handedOut).toEqual([next.turn_id]);
+    expect(await turns.queue.outcome(first.turn_id, START)).toEqual({
+      outcome: "failed",
+      reason: "engine_failed",
+      detail:
+        how === "refuses" ? "requester_not_allowed" : "requester_unconfirmed",
+    });
+  },
+);
+
 describe("a turn whose getting ready takes long, for a runtime that beats at once", () => {
   const FIRST = CONVERSATION_TURN_FIRST_BEAT_LEASE_MS;
   // Off the server's own beats: the last of them is 1.9 s before its end.
@@ -796,6 +839,9 @@ describe("a turn whose getting ready takes long, for a runtime that beats at onc
       earlierReads: () => ready.then(() => []),
     }),
     "the permit's new end": (ready) => ({ leased: () => ready }),
+    "the check of who asked": (ready) => ({
+      pickUpCheck: () => ready.then(() => null),
+    }),
   };
   for (const [name, slow] of Object.entries(waits)) {
     test(`is held while ${name} is waited for, and its runtime has the whole 10 s from the answer to beat`, async () => {

@@ -22,7 +22,7 @@ import type {
   GitHubSettingsStore,
   GitHubWorkStore,
 } from "@werft-ai/platform";
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { lockManager } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -679,6 +679,8 @@ export function createPostgresGitHubSettingsStore(
           and(
             eq(agents.workspaceId, workspaceId),
             eq(agents.githubEnabled, true),
+            // A paused one works again once resumed.
+            ne(agents.status, "archived"),
           ),
         );
       const policies = rows.map(
@@ -743,6 +745,10 @@ export function createPostgresGitHubSettingsStore(
         }
         const revision = input.revision + 1;
         const { repositoryCeiling } = input;
+        const ceiling = {
+          ...input.ceiling,
+          merge: input.ceiling.merge ?? ceilingOf(held?.ceiling).merge,
+        };
         const reaches =
           repositoryCeiling === undefined ? {} : { repositoryCeiling };
         if (held === undefined) {
@@ -751,7 +757,7 @@ export function createPostgresGitHubSettingsStore(
             .insert(githubWorkspaceSettings)
             .values({
               workspaceId: input.workspaceId,
-              ceiling: storedGitHubFeatures(input.ceiling),
+              ceiling: storedGitHubFeatures(ceiling),
               ...reaches,
               revision,
               updatedBy: input.updatedBy,
@@ -765,7 +771,7 @@ export function createPostgresGitHubSettingsStore(
           await tx
             .update(githubWorkspaceSettings)
             .set({
-              ceiling: storedGitHubFeatures(input.ceiling),
+              ceiling: storedGitHubFeatures(ceiling),
               ...reaches,
               revision,
               updatedBy: input.updatedBy,
@@ -786,7 +792,7 @@ export function createPostgresGitHubSettingsStore(
           status: "succeeded",
           result: {
             before: held === undefined ? null : ceilingOf(held.ceiling),
-            after: input.ceiling,
+            after: ceiling,
             ...(repositoryCeiling === undefined
               ? {}
               : {
@@ -800,7 +806,7 @@ export function createPostgresGitHubSettingsStore(
         });
         return {
           outcome: "stored" as const,
-          settings: { ceiling: input.ceiling, revision },
+          settings: { ceiling, revision },
         };
       });
     },

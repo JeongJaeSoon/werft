@@ -5,7 +5,6 @@ import {
   type AgentGitHub,
   type AgentRelease,
   RETIRED_CATALOG_MCP_MESSAGE,
-  type RepositoryCeiling,
   storedAgentCardSchema,
   storedGitHubFeatures,
 } from "@werft-ai/contracts";
@@ -278,8 +277,21 @@ async function codeOf(promise: Promise<unknown>): Promise<string> {
 const release = {
   version_id: VERSION,
   connection_id: "conn-1",
-  repository_id: "sample-app",
 };
+/** The agent's active release, made while a release still named these. */
+const keeping = (
+  store: AgentStore,
+  active: { repository_id?: string; github?: AgentGitHub },
+): AgentStore => ({
+  ...store,
+  get: async () => ({
+    ...detail,
+    active_settings: {
+      repository_id: active.repository_id ?? null,
+      policy_pins: active.github === undefined ? {} : { github: active.github },
+    } as unknown as AgentRelease,
+  }),
+});
 const PAGE = { limit: 50 };
 
 describe("agent service", () => {
@@ -506,7 +518,7 @@ describe("agent service", () => {
       readers: [] as ReleaseInstructionsReader[],
     };
     const service = serviceOver(
-      memoryStore().store,
+      keeping(memoryStore().store, { repository_id: "sample-app" }),
       CONNECTION,
       branchAt(branch),
     );
@@ -545,10 +557,11 @@ describe("agent service", () => {
       reason: "github_failed",
     });
 
-    const none = await service.createRelease(owner, AGENT, {
-      version_id: VERSION,
-      connection_id: "conn-1",
-    });
+    const none = await serviceOver(
+      memoryStore().store,
+      CONNECTION,
+      branchAt(branch),
+    ).createRelease(owner, AGENT, release);
     expect(none.settings.instructions_snapshot).toEqual({
       kind: "no_repository",
     });
@@ -561,7 +574,7 @@ describe("agent service", () => {
       readers: [] as ReleaseInstructionsReader[],
     };
     const made = await serviceOver(
-      memoryStore().store,
+      keeping(memoryStore().store, { repository_id: "sample-app" }),
       CONNECTION,
       branchAt(branch),
     ).createRelease(owner, AGENT, release);
@@ -627,10 +640,12 @@ describe("agent service", () => {
     expect(made.settings.instructions_snapshot).toBeNull();
   });
 
-  test("a release names the repository its sessions work on, one the catalog holds, or none", async () => {
-    const service = serviceOver(memoryStore().store);
-    const error = await service
-      .createRelease(owner, AGENT, { ...release, repository_id: "missing" })
+  test("a release keeps the active one's repository, one the catalog holds, or has none", async () => {
+    const { store } = memoryStore();
+    const over = (repository_id: string) =>
+      serviceOver(keeping(store, { repository_id }));
+    const error = await over("missing")
+      .createRelease(owner, AGENT, release)
       .then(
         () => null,
         (thrown: unknown) => thrown,
@@ -641,24 +656,25 @@ describe("agent service", () => {
       (error as Error).message,
     ]).toEqual([
       "UNSUPPORTED_CAPABILITY",
-      "repository_id: Repository missing is not in the catalog",
+      "Repository missing is not in the catalog",
     ]);
 
-    const made = await service.createRelease(owner, AGENT, release);
+    const made = await over("sample-app").createRelease(owner, AGENT, release);
     expect(made.settings.repository_id).toBe("sample-app");
     expect(made.settings.connection_id).toBe("conn-1");
-    const none = await service.createRelease(owner, AGENT, {
-      version_id: VERSION,
-      connection_id: "conn-1",
-    });
+    const none = await serviceOver(store).createRelease(owner, AGENT, release);
     expect(none.settings.repository_id).toBeNull();
     // The repository is part of what the id names.
-    const elsewhere = await service.createRelease(owner, AGENT, {
-      ...release,
-      repository_id: "other-app",
-    });
-    expect(elsewhere.settings.id).not.toBe(none.settings.id);
-    expect(elsewhere.settings.repository_id).toBe("other-app");
+    expect(made.settings.id).not.toBe(none.settings.id);
+  });
+
+  test("an agent with a GitHub settings row keeps neither: the row decides", async () => {
+    const made = await serviceOver(
+      keeping(memoryStore(["Read"], true).store, {
+        repository_id: "sample-app",
+      }),
+    ).createRelease(owner, AGENT, release);
+    expect(made.settings.repository_id).toBeNull();
   });
 
   test("a release pins the spec its sessions run, made from its connection and snapshot", async () => {
@@ -718,17 +734,6 @@ describe("agent service", () => {
     const { id: _b, policy_pins: pinsPlain, ...restPlain } = plain;
     expect(restKept).toEqual(restPlain);
     expect(pinsKept.tools).toEqual(pinsPlain.tools);
-
-    // A release with no repository keeps them for the ones it attaches.
-    const repositoryless = await service.createRelease(owner, AGENT, {
-      version_id: VERSION,
-      connection_id: "conn-1",
-    });
-    expect(repositoryless.settings.policy_pins.github).toEqual({
-      ...github,
-      push_approval: false,
-      features: storedGitHubFeatures(github.features),
-    });
   });
 
   test("an unknown connection is UNSUPPORTED_CAPABILITY; a tool the runtime lacks is not read from the card", async () => {
@@ -1092,62 +1097,20 @@ describe("a release's GitHub settings", () => {
     actions_allow: [],
   };
 
-  const INSTALLED: RepositoryCeiling = {
-    repository_ids: [],
-    github_app_repositories: "installed",
-  };
-
-  function service(
-    store: AgentStore = memoryStore().store,
-    ceiling = OFF,
-    repositoryCeiling: RepositoryCeiling | null = INSTALLED,
-  ) {
+  function service(store: AgentStore, ceiling = OFF) {
     return createAgentService({
       authorization: createAuthorizationPolicy(),
       store,
       catalog,
       runtimes: TEST_RUNTIMES,
       githubSettings: { get: async () => ({ ceiling, revision: 1 }) },
-      repositoryCeiling: async () => repositoryCeiling,
     });
   }
 
-  test("a sent repository outside the workspace's repository ceiling is repository_not_allowed", async () => {
-    const listed: RepositoryCeiling = {
-      repository_ids: ["sample-app"],
-      github_app_repositories: "listed",
-    };
-    const error = await service(memoryStore().store, OFF, listed)
-      .createRelease(owner, AGENT, {
-        ...release,
-        github: { ...github, repositories: ["sample-app", "docs-app"] },
-      })
-      .catch((thrown: unknown) => thrown);
-    expect(error).toMatchObject({
-      code: "BAD_REQUEST",
-      details: {
-        field: "github.repositories.1",
-        reason_code: "repository_not_allowed",
-      },
-    });
-    const made = await service(memoryStore().store, OFF, listed).createRelease(
-      owner,
-      AGENT,
-      { ...release, github },
-    );
-    expect(made.settings.policy_pins.github).toEqual({
-      ...github,
-      push_approval: false,
-      features: storedGitHubFeatures(github.features),
-    });
-  });
-
-  async function refusal(
-    body: Record<string, unknown>,
-    ceiling = OFF,
-  ): Promise<unknown> {
-    const error = await service(memoryStore().store, ceiling)
-      .createRelease(owner, AGENT, { ...release, ...body })
+  async function refusal(kept: AgentGitHub, ceiling = OFF): Promise<unknown> {
+    const active = { repository_id: "sample-app", github: kept };
+    const error = await service(keeping(memoryStore().store, active), ceiling)
+      .createRelease(owner, AGENT, release)
       .then(
         () => null,
         (thrown: unknown) => thrown,
@@ -1157,71 +1120,21 @@ describe("a release's GitHub settings", () => {
     return { code, details };
   }
 
-  test("is pinned on the release when it fits the catalog and the ceiling", async () => {
-    const withActions: AgentGitHub = {
-      ...github,
-      repositories: ["sample-app", "docs-app"],
-      features: { ...FEATURES_OFF, actions: true },
-      actions_allow: [{ workflow: "ci.yml" }],
-    };
-    const made = await service(memoryStore().store, {
-      ...OFF,
-      actions: true,
-    }).createRelease(owner, AGENT, { ...release, github: withActions });
-    expect(made.settings.policy_pins.github).toEqual({
-      ...withActions,
-      push_approval: false,
-      features: storedGitHubFeatures(withActions.features),
-    });
-  });
-
   describe("an agent with a settings row", () => {
-    const owned = {
-      code: "ALREADY_EXISTS" as const,
-      details: { field: "github", reason_code: "github_settings_exist" },
-    };
-    const attempt = async (
-      store: AgentStore,
-      body: Record<string, unknown>,
-    ) => {
-      const error = await service(store)
-        .createRelease(owner, AGENT, { ...release, ...body })
-        .then(
-          () => null,
-          (thrown: unknown) => thrown,
-        );
-      if (error === null) return null;
-      const { code, details } = error as SessionServiceError;
-      return { code, details };
-    };
-
-    test("a release request carrying `github` is 409", async () => {
-      const held = memoryStore(["Read"], true);
-      expect(await attempt(held.store, { github })).toEqual(owned);
-      expect(held.releases.size).toBe(0);
-    });
-
-    test("the refusal comes before the other checks", async () => {
-      const held = memoryStore(["Read"], true);
-      // Unknown repository and a connection that does not exist would also fail.
-      expect(
-        await attempt(held.store, {
-          github: { ...github, repositories: ["nowhere"] },
-          connection_id: "nope",
-        }),
-      ).toEqual(owned);
-    });
-
-    test("a first save landing after the read is refused under the lock", async () => {
+    test("a first save landing after the read is refused under the lock, and the same request goes through after it", async () => {
       const racing = memoryStore();
       racing.racing.settingsRow = true;
-      expect(await attempt(racing.store, { github })).toEqual(owned);
+      const over = service(keeping(racing.store, { github }));
+      expect(await codeOf(over.createRelease(owner, AGENT, release))).toBe(
+        "REVISION_CONFLICT",
+      );
       expect(racing.releases.size).toBe(0);
-    });
-
-    test("a release without `github` still goes through, and so does one for an agent without a row", async () => {
-      expect(await attempt(memoryStore(["Read"], true).store, {})).toBeNull();
-      expect(await attempt(memoryStore().store, { github })).toBeNull();
+      const after = service(
+        keeping(memoryStore(["Read"], true).store, { github }),
+      );
+      expect(await codeOf(after.createRelease(owner, AGENT, release))).toBe(
+        "resolved",
+      );
     });
 
     test("a card-edit release does not inherit or re-check the old release's pins", async () => {
@@ -1275,16 +1188,14 @@ describe("a release's GitHub settings", () => {
     });
   });
 
-  test("a release with no repository keeps settings for the repositories it attaches", async () => {
+  test("a pin is kept with no repository of the release's own, for the ones its sessions attach", async () => {
     const attaches: AgentGitHub = {
       ...github,
       repositories: ["sample-app", "docs-app"],
     };
-    const made = await service().createRelease(owner, AGENT, {
-      ...release,
-      repository_id: undefined,
-      github: attaches,
-    });
+    const made = await service(
+      keeping(memoryStore().store, { github: attaches }),
+    ).createRelease(owner, AGENT, release);
     expect(made.settings.repository_id).toBeNull();
     expect(made.settings.policy_pins.github).toEqual({
       ...attaches,
@@ -1294,25 +1205,19 @@ describe("a release's GitHub settings", () => {
   });
 
   test("a repository the catalog does not hold is repository_not_allowed", async () => {
-    for (const id of ["missing"]) {
-      expect(
-        await refusal({
-          github: { ...github, repositories: ["sample-app", id] },
-        }),
-      ).toEqual({
-        code: "BAD_REQUEST",
-        details: {
-          field: "github.repositories.1",
-          reason_code: "repository_not_allowed",
-        },
-      });
-    }
+    expect(
+      await refusal({ ...github, repositories: ["sample-app", "missing"] }),
+    ).toEqual({
+      code: "BAD_REQUEST",
+      details: {
+        field: "github.repositories.1",
+        reason_code: "repository_not_allowed",
+      },
+    });
   });
 
   test("repositories that leave out the release's own are settings_repository_outside", async () => {
-    expect(
-      await refusal({ github: { ...github, repositories: ["docs-app"] } }),
-    ).toEqual({
+    expect(await refusal({ ...github, repositories: ["docs-app"] })).toEqual({
       code: "BAD_REQUEST",
       details: {
         field: "github.repositories",
@@ -1324,7 +1229,7 @@ describe("a release's GitHub settings", () => {
   test("an allow-list without Actions is actions_off", async () => {
     expect(
       await refusal(
-        { github: { ...github, actions_allow: [{ workflow: "ci.yml" }] } },
+        { ...github, actions_allow: [{ workflow: "ci.yml" }] },
         { ...OFF, actions: true },
       ),
     ).toEqual({
@@ -1336,7 +1241,8 @@ describe("a release's GitHub settings", () => {
   test("a feature over the workspace's ceiling is over_workspace_ceiling", async () => {
     expect(
       await refusal({
-        github: { ...github, features: { ...FEATURES_OFF, review: true } },
+        ...github,
+        features: { ...FEATURES_OFF, review: true },
       }),
     ).toEqual({
       code: "BAD_REQUEST",
@@ -1347,36 +1253,6 @@ describe("a release's GitHub settings", () => {
     });
   });
 
-  test("a release without github inherits the active release's, for a repository or none", async () => {
-    const { store } = memoryStore();
-    const first = (
-      await service(store).createRelease(owner, AGENT, { ...release, github })
-    ).settings;
-    const over = service({
-      ...store,
-      get: async () => ({ ...detail, active_settings: first }),
-    });
-    const inherited = (await over.createRelease(owner, AGENT, release))
-      .settings;
-    expect(inherited.policy_pins.github).toEqual({
-      ...github,
-      push_approval: false,
-      features: storedGitHubFeatures(github.features),
-    });
-    const repositoryless = (
-      await over.createRelease(owner, AGENT, {
-        version_id: VERSION,
-        connection_id: "conn-1",
-      })
-    ).settings;
-    expect(repositoryless.repository_id).toBeNull();
-    expect(repositoryless.policy_pins.github).toEqual({
-      ...github,
-      push_approval: false,
-      features: storedGitHubFeatures(github.features),
-    });
-  });
-
   test("a kept pin's actions runs nothing, so a ceiling with direct runs off does not refuse the release that keeps it (94S-2406)", async () => {
     const old: AgentGitHub = {
       ...github,
@@ -1384,34 +1260,20 @@ describe("a release's GitHub settings", () => {
       actions_allow: [{ workflow: "ci.yml" }],
     };
     const { store } = memoryStore();
-    const first = (
-      await service(store, { ...OFF, actions: true }).createRelease(
-        owner,
-        AGENT,
-        { ...release, github: old },
-      )
-    ).settings;
-    const keeping = {
-      ...store,
-      get: async () => ({ ...detail, active_settings: first }),
-    };
-    const kept = (
-      await service(keeping, {
-        ...OFF,
-        workflows: true,
-        checks: true,
-      }).createRelease(owner, AGENT, release)
-    ).settings;
-    expect(kept.policy_pins.github).toEqual({
-      ...old,
-      push_approval: false,
-      features: storedGitHubFeatures(old.features),
-    });
-    // Kept under the ceiling it was made under, and under one with every
-    // switch off: the gate cuts what the ceiling lacks at each token.
-    for (const ceiling of [{ ...OFF, actions: true }, OFF]) {
+    const active = { repository_id: "sample-app", github: old };
+    // Kept under the ceiling it was made under, and under ones with direct
+    // runs off: the gate cuts what the ceiling lacks at each token.
+    for (const ceiling of [
+      { ...OFF, actions: true },
+      { ...OFF, workflows: true, checks: true },
+      OFF,
+    ]) {
       const again = (
-        await service(keeping, ceiling).createRelease(owner, AGENT, release)
+        await service(keeping(store, active), ceiling).createRelease(
+          owner,
+          AGENT,
+          release,
+        )
       ).settings;
       expect(again.policy_pins.github).toEqual({
         ...old,
@@ -1420,54 +1282,17 @@ describe("a release's GitHub settings", () => {
       });
     }
     // A feature it holds itself still answers to the ceiling.
-    const edits: AgentGitHub = {
-      ...old,
-      features: { ...old.features, workflows: true, checks: true },
-    };
-    const withEdits = (
-      await service(store, {
-        ...OFF,
-        actions: true,
-        workflows: true,
-        checks: true,
-      }).createRelease(owner, AGENT, { ...release, github: edits })
-    ).settings;
-    const refusedKeep = await service(
-      {
-        ...store,
-        get: async () => ({ ...detail, active_settings: withEdits }),
-      },
-      OFF,
-    )
-      .createRelease(owner, AGENT, release)
-      .catch((error: unknown) => error);
-    expect(refusedKeep).toMatchObject({
+    expect(
+      await refusal({
+        ...old,
+        features: { ...old.features, workflows: true, checks: true },
+      }),
+    ).toMatchObject({
       code: "BAD_REQUEST",
       details: {
         field: "github.features.workflows",
         reason_code: "over_workspace_ceiling",
       },
-    });
-  });
-
-  test("inherited settings are checked as sent ones: a move to a repository outside them is settings_repository_outside", async () => {
-    const { store } = memoryStore();
-    const first = (
-      await service(store).createRelease(owner, AGENT, { ...release, github })
-    ).settings;
-    const over = service({
-      ...store,
-      get: async () => ({ ...detail, active_settings: first }),
-    });
-    const error = await over
-      .createRelease(owner, AGENT, { ...release, repository_id: "docs-app" })
-      .then(
-        () => null,
-        (thrown: unknown) => thrown,
-      );
-    expect(error).toBeInstanceOf(SessionServiceError);
-    expect((error as SessionServiceError).details).toMatchObject({
-      reason_code: "settings_repository_outside",
     });
   });
 });
@@ -1544,7 +1369,19 @@ describe("activation and the agent's extension bundles", () => {
     expect(memory.activations()).toBe(1);
   });
 
-  test("a release whose tools lack Skill is refused, and nothing is activated", async () => {
+  test("a release whose tools lack Skill is refused before it is stored", async () => {
+    const memory = memoryStore();
+    const error = await overWith(memory.store, ["Read", "Grep"])
+      .createRelease(owner, AGENT, release)
+      .catch((thrown: unknown) => thrown);
+    expect(error).toMatchObject({
+      code: "UNSUPPORTED_CAPABILITY",
+      details: { reason_code: "skill_tool_not_allowed", bundle: "tools" },
+    });
+    expect(memory.releases.size).toBe(0);
+  });
+
+  test("a stored release whose tools lack Skill is refused, and nothing is activated", async () => {
     const memory = memoryStore();
     const { settings: made } = await serviceOver(memory.store).createRelease(
       owner,
@@ -2169,10 +2006,9 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       make,
       answers("insertRelease", { outcome: "github_settings_exist" }),
       error(
-        "ALREADY_EXISTS",
-        "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not with this request",
+        "REVISION_CONFLICT",
+        "The agent's GitHub settings were saved meanwhile; send the request again",
         409,
-        { field: "github", reason_code: "github_settings_exist" },
       ),
     ],
     ...odd("createRelease", make, "insertRelease", CRASH),

@@ -90,6 +90,33 @@ export function checkBeyondRequest(
   return { register: beyondRequest(bundles.register, SKILL_CHECK_LEASE_MS) };
 }
 
+/**
+ * What a check asks of GitHub, each call under a deadline as long as the
+ * check holds the repository, so a check goes on past the request it began in.
+ */
+export function githubBeyondRequest<
+  D extends Pick<
+    SkillRepositoryServiceDeps,
+    "reader" | "installationFor" | "installation"
+  >,
+>({ reader, installationFor, installation }: D) {
+  const own = <A extends unknown[], T>(read: (...args: A) => Promise<T>) =>
+    beyondRequest(read, SKILL_CHECK_LEASE_MS);
+  return {
+    reader: {
+      repository: own(reader.repository),
+      repositoryById: own(reader.repositoryById),
+      resolve: own(reader.resolve),
+      read: own(reader.read),
+      tree: own(reader.tree),
+      blobs: own(reader.blobs),
+      isBranch: own(reader.isBranch),
+    },
+    installationFor: own(installationFor),
+    installation: own(installation),
+  };
+}
+
 export function registerSkillRepositoryRoutes(
   router: ApiRouter,
   service: SkillRepositoryService,

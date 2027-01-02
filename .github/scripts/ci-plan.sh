@@ -183,7 +183,7 @@ is_compose_scenes_path() {
       packages/system/src/upstream-http.ts) return 0 ;;
     apps/worker/* | packages/storage/src/* | packages/*/src/checkpoints/* | \
       packages/runtime-core/src/checkpoint* | packages/runtime-core/src/workspace* | \
-      packages/runtime-core/src/git-* | packages/runtime-core/src/transcript-store.ts | \
+      packages/runtime-core/src/git-* | packages/runtime-core/src/transcript-* | \
       packages/runtime-core/src/restore-refusal.ts | packages/runtime-core/src/worker-gateway-client.ts | \
       packages/system/src/disk-room.ts | packages/system/src/git-process.ts | \
       packages/platform/src/workers/worker-gateway* | packages/platform/src/workers/*checkpoint* | \

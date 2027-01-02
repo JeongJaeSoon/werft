@@ -292,6 +292,18 @@ describe("achievement judge", () => {
     const listedSince = omitted(3);
     await listedSince.judge.runOnce();
     expect(listedSince.finished[0]?.evidenceIds).toEqual(["out/huge.bin"]);
+
+    // One whose days are over has nothing left to count.
+    const expired = judgeOf(
+      { rules, outcomes: [] },
+      {
+        status: "ready",
+        revision: 3,
+        outputs: [{ path: "out/gone.md", bytes: 5, expired: true }],
+      },
+    );
+    await expired.judge.runOnce();
+    expect(expired.finished[0]?.evidenceIds).toEqual([]);
   });
 
   test("a decision model disabled while a batch runs stops the judgments after it", async () => {

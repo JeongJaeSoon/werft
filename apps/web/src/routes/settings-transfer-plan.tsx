@@ -1,6 +1,7 @@
 import {
   Alert,
   AlertDescription,
+  AlertTitle,
   Badge,
   Code,
   Heading,
@@ -19,6 +20,7 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { useI18n } from "../i18n/i18n.tsx";
+import { periodNotes } from "./output-retention.tsx";
 import {
   type PlanAdd,
   type PlanKeep,
@@ -324,6 +326,31 @@ export function KeptLines({
       </div>
     </details>
   );
+}
+
+/** That output files will be deleted once the file is imported. */
+export function OutputPeriod({
+  added,
+}: {
+  readonly added: readonly PlanAdd[];
+}) {
+  const { t } = useI18n();
+  const starts = added.some(
+    ({ kind, id, value }) =>
+      kind === "setting" && id === "output_retention_days" && value !== null,
+  );
+  return starts ? (
+    <Alert variant="amber" role="status">
+      <AlertTitle>{t("setting.output_retention_days.name")}</AlertTitle>
+      <AlertDescription>
+        {[t("setting.output_retention_days.hint"), ...periodNotes(t)].map(
+          (note) => (
+            <p key={note}>{note}</p>
+          ),
+        )}
+      </AlertDescription>
+    </Alert>
+  ) : null;
 }
 
 /** Costs the file sets under a name that calls another model, which are not imported. */

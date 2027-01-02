@@ -358,6 +358,17 @@ export function transcriptWarnBytes(
   return Math.floor(limits.totalBytes * 0.8);
 }
 
+/**
+ * Past this total a checkpoint leaves out what the engine has summarized and
+ * dropped from its own transcript (`TranscriptCapture.shortenTranscripts`).
+ * Half, so that what one turn adds before the next chance still fits.
+ */
+export function transcriptShortenBytes(
+  limits: TranscriptLimits = TRANSCRIPT_LIMITS,
+): number {
+  return Math.floor(limits.totalBytes / 2);
+}
+
 /** Every part of the root transcript and of each subagent's. */
 export function transcriptParts(
   transcripts: CheckpointTranscripts,
@@ -688,7 +699,20 @@ export interface TranscriptMirror {
   resumedEntryIds?(): ReadonlySet<string> | undefined;
   /** The same mirror's answer for the running cost the transcript saved last. */
   resumedSavedCost?(): SavedCost | undefined;
+  /**
+   * Asked before a subagent is woken, for a mirror whose checkpoints may have
+   * left its transcript out (`TranscriptCapture.shortenTranscripts`): has all
+   * of it again in what a capture pins and where the engine reads it. Absent
+   * for a mirror that leaves none out.
+   */
+  recallSubagent?(key: Required<TranscriptKey>): Promise<RecalledSubagent>;
 }
+
+/**
+ * `carried`: the subagent goes on from its whole conversation. `too_long`: no
+ * checkpoint could carry it beside the rest. `unknown`: the session has none.
+ */
+export type RecalledSubagent = "carried" | "too_long" | "unknown";
 
 /**
  * The running cost an engine saved in a transcript, and the session it

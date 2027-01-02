@@ -13,6 +13,7 @@ export const sessionChatKo = {
   "session.chat.workspaceQuotaExceeded":
     "작업 공간이 한도를 넘어 이 요청을 멈췄습니다. 파일을 줄인 뒤 다시 요청해 주세요.",
   "session.chat.continue": "이어서 하기",
+  "session.chat.runAgain": "처음부터 다시 하기",
 } as const;
 
 export const sessionChatEn: Record<keyof typeof sessionChatKo, string> = {
@@ -31,6 +32,7 @@ export const sessionChatEn: Record<keyof typeof sessionChatKo, string> = {
   "session.chat.workspaceQuotaExceeded":
     "The workspace passed its limit, so this request stopped. Remove some files, then ask again.",
   "session.chat.continue": "Continue",
+  "session.chat.runAgain": "Run again",
 };
 
 export const sessionChatJa: Record<keyof typeof sessionChatKo, string> = {
@@ -49,4 +51,5 @@ export const sessionChatJa: Record<keyof typeof sessionChatKo, string> = {
   "session.chat.workspaceQuotaExceeded":
     "作業スペースが上限を超えたため、この依頼を止めました。ファイルを減らしてから、もう一度依頼してください。",
   "session.chat.continue": "続きから進める",
+  "session.chat.runAgain": "最初からやり直す",
 };

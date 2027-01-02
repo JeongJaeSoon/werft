@@ -11,10 +11,12 @@ import {
   pushDecisionOf,
 } from "@werft-ai/contracts";
 import {
+  catalogRepoRef,
   ForgeCredentialError,
   type GitCredential,
   isGitHubCom,
   type RepoRef,
+  RepositoryReplacedError,
   repoKeyOf,
   repoRefOf,
 } from "../../action/ports/forge.ts";
@@ -76,7 +78,10 @@ import {
   mergeAsked,
   onlyItsOwn,
 } from "./late-merge.ts";
-import { privateRepositoriesOf } from "./private-repositories.ts";
+import {
+  knownVisibility,
+  privateRepositoriesOf,
+} from "./private-repositories.ts";
 
 /**
  * How long a run may wait to be sent: its branch is held for a minute, and
@@ -158,6 +163,8 @@ export function createGitHubGate(deps: {
   resolver?: GitHubConnectionResolver;
   /** Absent: every conversation read is unavailable. */
   agents?: GitHubAgentContextReader;
+  /** For how long what GitHub said of a repository's visibility stands. */
+  now?: () => number;
 }): GitHubGate &
   GitHubReleaseReadGate &
   GitHubConversationReadGate &
@@ -172,6 +179,7 @@ export function createGitHubGate(deps: {
     createGitHubConnectionResolver({ connections, pins: null });
   /** Installations that may not read issues, each until it is asked again. */
   const withoutIssues = new Map<string, number>();
+  const isPrivate = knownVisibility(deps.now);
 
   const refuse = (reason: GitHubRefusal): never => {
     throw new GitHubGateError(reason, null);
@@ -193,7 +201,7 @@ export function createGitHubGate(deps: {
     const entry = Object.hasOwn(catalog.repositories, read.repositoryId)
       ? catalog.repositories[read.repositoryId]
       : undefined;
-    const repo = entry === undefined ? null : repoRefOf(entry.url);
+    const repo = entry === undefined ? null : catalogRepoRef(entry);
     if (repo === null) return null;
     const choice = await resolver.resolve(read.repositoryId, "author", repo, {
       pin: false,
@@ -661,7 +669,7 @@ export function createGitHubGate(deps: {
         branchToRun = target.ref;
       }
 
-      const repo = repoRefOf(entry.url);
+      const repo = catalogRepoRef(entry);
       if (repo === null) {
         throw new GitHubUnavailableError("The repository URL names no repo");
       }
@@ -775,6 +783,13 @@ export function createGitHubGate(deps: {
             operation,
           );
           if (work.purpose !== "review") {
+            if (error instanceof RepositoryReplacedError) {
+              throw new RepositoryReplacedError(
+                error.repositories,
+                receiptId,
+                error.ownApp,
+              );
+            }
             throw new ForgeCredentialError(
               error.message,
               receiptId,
@@ -993,7 +1008,7 @@ export function createGitHubGate(deps: {
         const off = ciReadOff(agent, settings);
         if (off !== null) return refuse(off);
       }
-      const repo = repoRefOf(entry.url);
+      const repo = catalogRepoRef(entry);
       if (repo === null) return null;
       // The App a session of the agent would use: the repository's pin.
       const choice = await resolver.resolve(read.repositoryId, "author", repo, {
@@ -1094,26 +1109,30 @@ export function createGitHubGate(deps: {
             .map(({ id }) => id)
             .filter((id) => !held.includes(id))
         : [];
-      if (others.length > TO_ATTACH_ASKED) return { names: [], every: false };
+      const tooMany = others.length > TO_ATTACH_ASKED;
       const workspaceId = context.agent?.workspaceId ?? context.ownerId;
       const own = context.repositoryId;
+      const read = (repositoryId: string) =>
+        held.includes(repositoryId)
+          ? gate.grant({
+              sessionId,
+              repositoryId,
+              purpose: "clone",
+              actor: null,
+              optional: true,
+            })
+          : contentsRead({ workspaceId, repositoryId }, "visibility_read");
       const { names, every } = await privateRepositoriesOf(
-        (repositoryId) =>
-          held.includes(repositoryId)
-            ? gate.grant({
-                sessionId,
-                repositoryId,
-                purpose: "clone",
-                actor: null,
-                optional: true,
-              })
-            : contentsRead({ workspaceId, repositoryId }, "visibility_read"),
-        [...held, ...others].flatMap((id) => {
+        (repository) => isPrivate(sessionId, read, repository),
+        [...held, ...(tooMany ? [] : others)].flatMap((id) => {
           const url = catalog.repositories[id]?.url;
           return url === undefined ? [] : [{ id, url }];
         }),
       );
-      return { names, every: every && (own === null || held.includes(own)) };
+      return {
+        names,
+        every: every && !tooMany && (own === null || held.includes(own)),
+      };
     },
 
     async sessionGrant(
@@ -1185,7 +1204,9 @@ export function createGitHubGate(deps: {
       const chosen = (
         await Promise.all(
           ids.filter(answersThere).flatMap((id) => {
-            const repo = repoRefOf(catalog.repositories[id]?.url ?? "");
+            const repo = catalogRepoRef(
+              catalog.repositories[id] ?? { url: "" },
+            );
             return repo === null
               ? []
               : [
@@ -1256,7 +1277,7 @@ export function createGitHubGate(deps: {
         ),
       );
       const unit = units[chosen.indexOf(target)] ?? null;
-      const covered = chosen.filter(
+      let covered = chosen.filter(
         (one, index) =>
           one === target || (unit !== null && units[index] === unit),
       );
@@ -1265,14 +1286,33 @@ export function createGitHubGate(deps: {
         app_id: connection.appId,
         repository_ids: covered.map(({ id }) => id),
       };
-      const repos = covered.map(({ repo }) => repo) as [RepoRef, ...RepoRef[]];
-      const issue = connection.sessionCredential.bind(connection);
+      const cut = connection.sessionCredential.bind(connection);
+      const issue = (permissions: GitHubPermissions) => {
+        const ask = () =>
+          cut(
+            covered.map(({ repo }) => repo) as [RepoRef, ...RepoRef[]],
+            permissions,
+          );
+        return ask().catch((error: unknown) => {
+          // One whose name is another repository's now is left out as well.
+          const left =
+            error instanceof RepositoryReplacedError
+              ? covered.filter(
+                  ({ repo }) => !error.repositories.includes(repoKeyOf(repo)),
+                )
+              : [];
+          if (!left.includes(target)) throw error;
+          covered = left;
+          named.repository_ids = left.map(({ id }) => id);
+          return ask();
+        });
+      };
       const { issues: _, ...least } = needs.permissions;
       let permissions: GitHubPermissions =
         unit !== null && (withoutIssues.get(unit) ?? 0) > Date.now()
           ? least
           : needs.permissions;
-      const issued = await issue(repos, permissions)
+      const issued = await issue(permissions)
         .catch((error: unknown) => {
           if (
             !(error instanceof GitHubPermissionError) ||
@@ -1284,7 +1324,7 @@ export function createGitHubGate(deps: {
             withoutIssues.set(unit, Date.now() + ISSUES_ASKED_AGAIN_MS);
           }
           permissions = least;
-          return issue(repos, least);
+          return issue(least);
         })
         .catch(async (error: unknown) => {
           if (error instanceof GitHubPermissionError) {

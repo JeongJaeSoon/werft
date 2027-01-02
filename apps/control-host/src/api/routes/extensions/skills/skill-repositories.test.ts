@@ -28,6 +28,7 @@ import { recordRouteErrors } from "../../../route-error-coverage.ts";
 import { bearerFor } from "../../../test-support/bearer.ts";
 import {
   checkBeyondRequest,
+  githubBeyondRequest,
   listingBeyondRequest,
   registerSkillRepositoryRoutes,
 } from "./skill-repositories.ts";
@@ -588,6 +589,37 @@ describe("a listing past its request's deadline", () => {
     );
     expect(left).toBeGreaterThan(REQUEST_DEADLINE_MS);
     expect(left).toBeLessThanOrEqual(SKILL_CHECK_LEASE_MS);
+  });
+
+  test("reads GitHub for a check under a deadline as long as it holds the repository", async () => {
+    const left: Record<string, number> = {};
+    const noting = (name: string) => async () => {
+      left[name] = currentDeadline()?.remainingMs() ?? Number.NaN;
+      return null as never;
+    };
+    const reads = githubBeyondRequest({
+      reader: {
+        repository: noting("repository"),
+        repositoryById: noting("repositoryById"),
+        resolve: noting("resolve"),
+        read: noting("read"),
+        tree: noting("tree"),
+        blobs: noting("blobs"),
+        isBranch: noting("isBranch"),
+      },
+      installationFor: noting("installationFor"),
+      installation: noting("installation"),
+    });
+    const { reader, installationFor, installation } = reads;
+    const calls = [...Object.values(reader), installationFor, installation];
+    await runWithDeadline(new RequestDeadline(performance.now() - 1), () =>
+      Promise.all(calls.map((call) => (call as () => Promise<unknown>)())),
+    );
+    expect(Object.keys(left)).toHaveLength(9);
+    for (const ms of Object.values(left)) {
+      expect(ms).toBeGreaterThan(REQUEST_DEADLINE_MS);
+      expect(ms).toBeLessThanOrEqual(SKILL_CHECK_LEASE_MS);
+    }
   });
 
   test("hands the generation a check was asked under to the store", async () => {

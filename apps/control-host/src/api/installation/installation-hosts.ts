@@ -6,6 +6,7 @@ import {
   REPORTING_COMPONENTS,
 } from "@werft-ai/db/component-addresses";
 import { connectionHost } from "@werft-ai/db/pool";
+import { objectStoreEndpoint } from "@werft-ai/storage";
 import { resolveEveryTime } from "@werft-ai/system";
 import type { Lookup } from "../oidc/provider-http.ts";
 import { addressKey, hostKey } from "../oidc/registered-network.ts";
@@ -58,11 +59,7 @@ export function installationHostNames(
     }
     names.add(host.toLowerCase());
   };
-  for (const variable of [
-    "DATABASE_URL",
-    "WORKER_GATEWAY_URL",
-    "AWS_ENDPOINT_URL",
-  ]) {
+  for (const variable of ["DATABASE_URL", "WORKER_GATEWAY_URL"]) {
     const given = env[variable];
     const value = given?.trim();
     if (variable === "DATABASE_URL" && given) {
@@ -89,16 +86,16 @@ export function installationHostNames(
     if (!value) continue;
     add(variable, URL.parse(value)?.hostname ?? "");
   }
-  // With no endpoint of its own the storage client is the AWS SDK's, which
-  // then reads this one for S3. Not otherwise: a value nothing uses may name
-  // a host that no longer resolves, and every private grant would wait on it.
-  const s3 = env.AWS_ENDPOINT_URL_S3?.trim();
+  // The one the store is reached at, and no other: a value nothing uses may
+  // name a host that no longer resolves, and every private grant would wait
+  // on it.
+  const store = objectStoreEndpoint(env);
   if (
-    s3 &&
-    !env.AWS_ENDPOINT_URL?.trim() &&
-    env.CHECKPOINT_OBJECT_STORE?.trim() !== "disabled"
+    store &&
+    (store.variable === "AWS_ENDPOINT_URL" ||
+      env.CHECKPOINT_OBJECT_STORE?.trim() !== "disabled")
   ) {
-    add("AWS_ENDPOINT_URL_S3", URL.parse(s3)?.hostname ?? "");
+    add(store.variable, URL.parse(store.url)?.hostname ?? "");
   }
   for (const variable of [
     "EGRESS_AUTHORIZER_HOST",

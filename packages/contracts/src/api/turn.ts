@@ -325,11 +325,15 @@ export const turnSummarySchema = z.object({
   }),
   runs_again_turn_id: turnIdSchema.optional().meta({
     description:
-      "The turn this one runs again: its worker was gone before it ended, and the platform started it over by itself. `message` is that turn's, sent once. Absent on any other turn, and from a server before the field.",
+      "The turn this one runs again: its worker was gone before the turn gave its last answer, and the platform started it over by itself. `message` is that turn's, sent once. Absent on any other turn, and from a server before the field.",
   }),
   may_have_reached_outside: z.boolean().optional().meta({
     description:
       "True on a turn that was cut off after its request may have done something outside (a call let out to an allowed address, a push, an accepted MCP tool call), in this turn or in one it went on from. A turn that continues it is told to look first whether that is already done. Absent on any other turn, and from a server before the field.",
+  }),
+  answer_not_saved: z.literal(true).optional().meta({
+    description:
+      "Present on a `failed` turn with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `storage_unavailable` whose agent had given its last answer and ended the turn before the work could be saved. Its answer stands, and the platform does not run it again by itself; files it made or changed may be gone. Continuing it runs the request again from the start. Absent on any other turn, and from a server before the field.",
   }),
   checkpoint_revision: revisionSchema.nullable().meta({
     description:

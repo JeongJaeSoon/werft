@@ -217,19 +217,11 @@ const SPELLED: Record<string, unknown> = {
     repository_ids: ["app"],
     github_app_repositories: "listed",
   },
-  github_packages_allowlist: [
-    {
-      registry: "npm",
-      owner: "acme",
-      name: "ui",
-      agent_id: null,
-      repository_id: "app",
-    },
-  ],
   workspace_enforce: "fail",
   packages_redirect_hosts: ["cdn.example.com:443"],
   budget_time_zone: "Asia/Seoul",
   session_cleanup_after_days: 60,
+  output_retention_days: 30,
   session_archiving: { mode: "move", after_days: 90 },
   parked_request_ttl_sec: 600_000,
 };
@@ -360,7 +352,6 @@ describe("an export", () => {
         { kind: "api_connection", id: `${api?.id}:workspace:1` },
         "api_connection_key",
       ],
-      [{ kind: "workspace" }, "github_packages_token"],
       [{ kind: "workspace" }, "slack_config_token"],
     ] as const;
     const values: string[] = [];
@@ -515,7 +506,6 @@ describe("an import", () => {
     expect(noted("widens_access")).toEqual([
       "egress:allow status.example.com:443 GET,HEAD /api/*",
       "setting:github_ceiling",
-      "setting:github_packages_allowlist",
       "setting:github_repository_ceiling",
       "setting:new_agent_packages",
       "setting:packages_redirect_hosts",
@@ -699,17 +689,23 @@ describe("an import", () => {
   test("a setting only the primary owner changes is left out for an owner", async () => {
     const file = {
       version: 2,
-      settings: { audit_retention_days: 400, channel_history_days: 30 },
+      settings: {
+        audit_retention_days: 400,
+        output_retention_days: 30,
+        channel_history_days: 30,
+      },
     };
     const plan = await planOf(target, target.admin, file);
     expect(names(plan.add)).toEqual(["setting:channel_history_days"]);
-    expect(plan.leave).toEqual([
-      expect.objectContaining({
-        id: "audit_retention_days",
-        reason: "not_allowed",
-        primary_owner: true,
-      }),
-    ]);
+    expect(plan.leave).toEqual(
+      ["audit_retention_days", "output_retention_days"].map((id) =>
+        expect.objectContaining({
+          id,
+          reason: "not_allowed",
+          primary_owner: true,
+        }),
+      ),
+    );
     await imported(target, target.admin, file);
     expect((await exported(target, target.owner)).settings).toEqual({
       channel_history_days: 30,
@@ -805,15 +801,16 @@ describe("an import", () => {
       settings: {
         achievement_judge: SPELLED.achievement_judge,
         github_repository_ceiling: SPELLED.github_repository_ceiling,
-        github_packages_allowlist: SPELLED.github_packages_allowlist,
+        // A file of a release that still had it.
+        github_packages_allowlist: [],
         no_such_setting: true,
       },
     });
     expect(plan.add).toEqual([]);
     expect(plan.leave.map(({ id, reason }) => [id, reason])).toEqual([
       ["achievement_judge", "missing_ref"],
-      ["github_packages_allowlist", "missing_ref"],
       ["github_repository_ceiling", "missing_ref"],
+      ["github_packages_allowlist", "unknown"],
       ["no_such_setting", "unknown"],
     ]);
   });

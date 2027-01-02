@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { repositoryBinding } from "../catalog/bindings.ts";
 import type { CatalogRepositoryRow } from "../catalog/ports/catalog-repository-store.ts";
 import type { SettingsSnapshot } from "../settings/installation-settings.ts";
 import {
@@ -15,7 +16,7 @@ import {
 
 const row = (id: string): CatalogRepositoryRow => ({
   id,
-  github_repository_id: 1,
+  github_repository_id: null,
   owner: "acme",
   name: id,
   url: `https://github.com/acme/${id}.git`,
@@ -89,6 +90,18 @@ describe("withConsoleRepositories", () => {
     expect(merged.ghe?.network).toBe("private");
     expect(merged.app !== undefined && "network" in merged.app).toBe(false);
   });
+
+  test("a console row's GitHub number comes with it and changes no binding", () => {
+    const { app } = withConsoleRepositories([row("app")]);
+    const { app: numbered } = withConsoleRepositories([
+      { ...row("app"), github_repository_id: 11 },
+    ]);
+    if (app === undefined || numbered === undefined) throw new Error("no row");
+    expect([app.githubId, numbered.githubId]).toEqual([undefined, 11]);
+    expect(repositoryBinding("app", numbered)).toBe(
+      repositoryBinding("app", app),
+    );
+  });
 });
 
 describe("the catalog a registry makes", () => {
@@ -100,6 +113,48 @@ describe("the catalog a registry makes", () => {
     await catalog.refresh();
     expect(Object.keys(catalog.connections)).toEqual(["conn-1"]);
     expect(catalog.settings_generation).toBe(3);
+  });
+
+  test("is ready once the first read under way ends, and at once after it", async () => {
+    const held = Promise.withResolvers<SettingsSnapshot>();
+    let reads = 0;
+    const registry = createCatalogRegistry({
+      settings: {
+        read: () => {
+          reads += 1;
+          return held.promise;
+        },
+      },
+    });
+    const catalog = registryCatalog({ repositories: {} }, registry);
+    const first = catalog.refresh();
+    const ready = catalog.ready?.();
+    expect(await Promise.race([ready, Bun.sleep(20).then(() => "waits")])).toBe(
+      "waits",
+    );
+    held.resolve(snapshot(1));
+    await Promise.all([first, ready]);
+    expect(Object.keys(catalog.connections)).toEqual(["conn-1"]);
+    await catalog.ready?.();
+    expect(reads).toBe(1);
+  });
+
+  test("is told as not ready, to be tried again, when the first read fails or takes too long", async () => {
+    for (const read of [
+      async () => {
+        throw new Error("the secret store is down");
+      },
+      () => new Promise<SettingsSnapshot>(() => {}),
+    ]) {
+      const registry = createCatalogRegistry({
+        settings: { read },
+        firstReadWaitMs: 10,
+      });
+      await expect(registry.ready()).rejects.toMatchObject({
+        code: "BACKEND_UNAVAILABLE",
+        retry: { afterSeconds: 5 },
+      });
+    }
   });
 
   test("keeps the same objects while nothing changed, so claim caches hold", async () => {

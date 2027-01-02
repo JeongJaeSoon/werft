@@ -437,6 +437,9 @@ for (const [name, enabled, createBucket] of backends) {
           objects: bucket,
           store: {
             leavesOut: PARTS_NOT_FORKED,
+            async endedOutputs() {
+              return new Map();
+            },
             async nextToCopy() {
               return {
                 id: B,

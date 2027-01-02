@@ -29,6 +29,8 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
+import { installationSettingsApi } from "../../definitions/sessions/installation-settings.ts";
+import { serve } from "../../serve.ts";
 import { mapped, requireParams, requireQuery } from "../errors.ts";
 
 /** A later version's file reads this far, for the refusal to say so. */
@@ -85,6 +87,15 @@ export function registerSettingsConsoleRoutes(
   router: ApiRouter,
   settings: SettingsConsoleService,
 ) {
+  const { listSettingsRepositories } = installationSettingsApi;
+  serve(
+    router,
+    { listSettingsRepositories },
+    {
+      listSettingsRepositories: ({ caller }) =>
+        settings.listRepositories(caller),
+    },
+  );
   apiRoute(router, "listSettingsConnections", async (context) => {
     const listed = await mapped(() =>
       settings.listConnections(context.get("caller")),

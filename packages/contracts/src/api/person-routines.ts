@@ -84,6 +84,10 @@ export const personRoutineSchema = z
           .nullable(),
         missed_count: z.int().min(0),
         session_id: sessionIdSchema.nullable(),
+        answer_not_saved: z.boolean().optional().meta({
+          description:
+            "True on an ended run that gave its answer, after which its work could not be saved: files it made or changed may be gone. Absent from a server older than the field.",
+        }),
       })
       .strict()
       .nullable(),

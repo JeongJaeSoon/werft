@@ -9,7 +9,11 @@ import {
   sessionIdParamsSchema,
 } from "@werft-ai/contracts";
 import { defineApi } from "../define.ts";
-import { EXAMPLE_AGENT_ID, SINCE_PRESENT_TEAM } from "../shared.ts";
+import {
+  ADDRESSES_TO_MEMBERS,
+  EXAMPLE_AGENT_ID,
+  SINCE_PRESENT_TEAM,
+} from "../shared.ts";
 
 const EGRESS_ACCESS_ROUTES_NOTE =
   "`route` is how it went out: `forward` for an address an owner allowed, `repository` for a git clone or fetch (`route_ref` is the repository's catalog id), `packages` for a public package registry (`route_ref` is the registry's name). Pass `route` to read one route alone. `connections` counts the tunnels that stood, or the requests for plain HTTP, git and packages; it and the byte totals are added a few seconds after the access, so a line the proxy has not reported yet reads 0. The host and port are kept, never a path, a query, a header or a body. A host longer than a DNS name may be is kept cut to its first 253 characters. `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400.";
@@ -70,7 +74,7 @@ export const egressAccessesApi = defineApi({
     params: sessionIdParamsSchema,
     tag: "Sessions",
     summary: "Read the addresses the session's engine reached outside",
-    description: `Each address the session's engine was allowed to reach, one line per turn, route and address, oldest first (ties by id). \`turn_id\` is null for a way out outside a turn, such as the clone a session starts with. ${EGRESS_ACCESS_ROUTES_NOTE} The lines stay after the attempt ends. A session the caller may not read is 404; one they may read is 403 unless they are an owner, a manager of the session's agent or among the people in its managing team and additional teams (\`egress_access.read\`). API keys are refused. Reading changes nothing.`,
+    description: `Each address the session's engine was allowed to reach, one line per turn, route and address, oldest first (ties by id). \`turn_id\` is null for a way out outside a turn, such as the clone a session starts with. ${EGRESS_ACCESS_ROUTES_NOTE} The lines stay after the attempt ends. A session the caller may not read is 404; one they may read is 403 unless they are an owner, a manager of the session's agent or among the people in its managing team and additional teams (\`egress_access.read\`). ${ADDRESSES_TO_MEMBERS} API keys are refused. Reading changes nothing.`,
     auth: "session",
     query: listEgressAccessesQuerySchema,
     success: {
@@ -113,7 +117,7 @@ export const egressAccessesApi = defineApi({
     params: agentIdParamsSchema,
     tag: "Agents",
     summary: "Network access: the addresses the agent's sessions reached",
-    description: `The addresses the agent's sessions' engines were allowed to reach, as GET /v1/workspace/egress-accesses lists them for this agent. ${SINCE_PRESENT_TEAM} ${EGRESS_ACCESS_ROUTES_NOTE} Owners, the agent's managers and the people in its managing team and additional teams (\`egress_access.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    description: `The addresses the agent's sessions' engines were allowed to reach, as GET /v1/workspace/egress-accesses lists them for this agent. ${SINCE_PRESENT_TEAM} ${EGRESS_ACCESS_ROUTES_NOTE} Owners, the agent's managers and the people in its managing team and additional teams (\`egress_access.read\` on the agent); anyone else is 403. ${ADDRESSES_TO_MEMBERS} API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
     auth: "session",
     query: listEgressAccessesQuerySchema,
     success: {
@@ -147,7 +151,7 @@ export const egressAccessesApi = defineApi({
     tag: "Agents",
     summary:
       "Network access: the agent's requests to API connections' addresses",
-    description: `The agent's requests, as GET /v1/workspace/egress-requests lists them. ${SINCE_PRESENT_TEAM} Owners, the agent's managers and the people in its managing team and additional teams (\`egress_access.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    description: `The agent's requests, as GET /v1/workspace/egress-requests lists them. ${SINCE_PRESENT_TEAM} Owners, the agent's managers and the people in its managing team and additional teams (\`egress_access.read\` on the agent); anyone else is 403. ${ADDRESSES_TO_MEMBERS} API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
     auth: "session",
     query: listEgressRequestsQuerySchema,
     success: {
@@ -176,7 +180,7 @@ export const egressAccessesApi = defineApi({
     tag: "Agents",
     summary:
       "Network access: download the agent's requests to API connections as CSV",
-    description: `Every line \`GET /v1/agents/{id}/egress-requests\` lists for the same filters, the latest first. ${EGRESS_REQUEST_FILE} Owners, the agent's managers and the people in its managing team and additional teams (\`egress_access.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. It changes nothing.`,
+    description: `Every line \`GET /v1/agents/{id}/egress-requests\` lists for the same filters, the latest first. ${EGRESS_REQUEST_FILE} Owners, the agent's managers and the people in its managing team and additional teams (\`egress_access.read\` on the agent); anyone else is 403. ${ADDRESSES_TO_MEMBERS} API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. It changes nothing.`,
     auth: "session",
     query: egressRequestFileQuerySchema,
     success: { status: 200, download: "text/csv", description: "The file." },

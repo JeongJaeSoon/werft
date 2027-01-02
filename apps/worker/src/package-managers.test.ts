@@ -66,7 +66,7 @@ describe("packageManagerFiles", () => {
   });
 
   test("the session's own modules skip the proxy and the checksum database", () => {
-    const go = packageManagerFiles(RELAY, undefined, [
+    const go = packageManagerFiles(RELAY, [
       "github.com/o/a",
       "github.com/o/b",
     ]).go.split("\n");
@@ -80,10 +80,12 @@ describe("packageManagerFiles", () => {
     );
   });
 
-  test("Yarn 2 and later read npm through the relay, which is no TLS address", () => {
+  test("Yarn 2 and later read npm through the relay, which is no TLS address, and another registry through the session's proxy", () => {
     expect(Bun.YAML.parse(files.yarn)).toEqual({
       npmRegistryServer: "http://127.0.0.1:41000/packages/npm",
       unsafeHttpWhitelist: ["127.0.0.1"],
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: Yarn fills it in.
+      httpsProxy: "${HTTPS_PROXY-}",
     });
   });
 
@@ -145,23 +147,9 @@ describe("packageManagerFiles", () => {
     });
   });
 
-  test("GitHub owners send their scopes and Gemfile sources to the GitHub routes", () => {
-    const github = packageManagerFiles(RELAY, {
-      npm: ["acme", "acme-labs"],
-      rubygems: ["acme"],
-    });
-    expect(github.npm).toBe(
-      [
-        "registry=http://127.0.0.1:41000/packages/npm/",
-        "update-notifier=false",
-        "replace-registry-host=always",
-        "@acme:registry=http://127.0.0.1:41000/packages/github-npm/",
-        "@acme-labs:registry=http://127.0.0.1:41000/packages/github-npm/",
-        "",
-      ].join("\n"),
-    );
-    expect(github.bundler).toContain(
-      'BUNDLE_MIRROR__HTTPS://RUBYGEMS__PKG__GITHUB__COM/ACME/: "http://127.0.0.1:41000/packages/github-rubygems/acme"',
+  test("a session holding a GitHub Packages token signs in to npm's registry there with the variable, its value in no file", () => {
+    expect(packageManagerFiles(RELAY, [], true).npm).toBe(
+      `${files.npm}//npm.pkg.github.com/:_authToken=\${NODE_AUTH_TOKEN}\n`,
     );
   });
 });

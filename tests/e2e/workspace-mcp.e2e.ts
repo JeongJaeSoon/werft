@@ -442,7 +442,6 @@ beforeAll(async () => {
     {
       version_id: created.body.versions[0]?.id,
       connection_id: "fake-messages",
-      repository_id: REPOSITORY_ID,
     },
   );
   expect(saved.status).toBe(200);

@@ -4,7 +4,6 @@ import {
   type GitHubAppRole,
   type GitHubCeiling,
   type GitHubFeatures,
-  type GitHubPackagesAllowEntry,
   type GitHubWebhookFailure,
 } from "@werft-ai/contracts";
 import {
@@ -324,14 +323,15 @@ export const catalogRepositoryGitHubApps = pgTable(
   ],
 );
 
-// The GitHub Packages bot token's facts (the value is in `secret_values`)
-// and the packages sessions may fetch with it. No row reads as no token and
-// an empty allowlist.
+/**
+ * Retired: v0.10.0 still reads it. A GitHub Packages token is a secret like
+ * any other now, and the value this told of is gone from `secret_values`.
+ */
 export const githubPackagesSettings = pgTable("github_packages_settings", {
   workspaceId: uuid("workspace_id")
     .primaryKey()
     .references(() => workspaces.id),
-  allowlist: jsonb().$type<GitHubPackagesAllowEntry[]>().notNull(),
+  allowlist: jsonb().notNull(),
   tokenLogin: text("token_login"),
   tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
   revision: integer().notNull().default(1),
@@ -754,9 +754,13 @@ export const catalogRepositories = pgTable(
     network: text().$type<"public" | "private">(),
   },
   (table) => [
-    uniqueIndex("catalog_repositories_github_id_key")
+    // One with a credential of its own keeps its number beside the console
+    // App's row of the same repository.
+    uniqueIndex("catalog_repositories_app_github_id_key")
       .on(table.githubRepositoryId)
-      .where(sql`${table.removedAt} IS NULL`),
+      .where(
+        sql`${table.removedAt} IS NULL AND ${table.authKind} = 'github_app'`,
+      ),
     uniqueIndex("catalog_repositories_full_name_key")
       .on(sql`lower(${table.owner})`, sql`lower(${table.name})`)
       .where(

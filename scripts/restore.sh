@@ -237,7 +237,7 @@ grep -q 'db.migrate.noop' <<<"$MIGRATE_LOG" \
 log "restore: migrate reports noop"
 
 if [ "$OBJECT_STORE" = env ]; then
-  STORE_LINE="objects    bucket $BUCKET at ${AWS_ENDPOINT_URL:-AWS S3}"
+  STORE_LINE="objects    bucket $BUCKET at ${AWS_ENDPOINT_URL:-${AWS_ENDPOINT_URL_S3:-AWS S3}}"
 else
   STORE_LINE="localstack http://127.0.0.1:${RESTORE_LOCALSTACK_PORT}  (bucket $BUCKET)"
 fi

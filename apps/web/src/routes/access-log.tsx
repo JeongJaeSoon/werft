@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
-import { unwrap } from "@werft-ai/client";
+import { isApiError, unwrap } from "@werft-ai/client";
 import type {
   EgressLogDenied,
   EgressLogLine,
@@ -156,6 +156,7 @@ export function AccessLog({ agentId }: { readonly agentId?: string }) {
     goTo(1);
   };
   const title = t("accessLog.title");
+  if (isApiError(lines.error, "FORBIDDEN")) return <AddressesToMembers />;
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <Text variant="sub">
@@ -285,6 +286,15 @@ export function AccessLog({ agentId }: { readonly agentId?: string }) {
       <Elsewhere agentId={agentId ?? (picked || undefined)} />
     </div>
   );
+}
+
+/**
+ * In place of an agent's addresses, for one the server refuses them though
+ * they are on its team: no list, which would read as an agent never stopped.
+ */
+export function AddressesToMembers() {
+  const { t } = useI18n();
+  return <EmptyState framed size="sm" title={t("accessLog.membersOnly")} />;
 }
 
 const keyOf = (line: EgressLogLine) =>

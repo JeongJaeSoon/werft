@@ -4,6 +4,7 @@ import {
   githubWorkflowRunSchema,
   listSessionGitHubRefusalsResponseSchema,
   listSessionOutcomesResponseSchema,
+  paginationQuerySchema,
   pullRequestReviewParamsSchema,
   rerunWorkflowRequestSchema,
   rerunWorkflowResponseSchema,
@@ -24,7 +25,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { actorOf, requireParams } from "../errors.ts";
+import { actorOf, requireParams, requireQuery } from "../errors.ts";
 
 export function registerGitHubWorkRoutes(
   router: ApiRouter,
@@ -106,7 +107,8 @@ export function registerSessionOutcomeRoutes(
 ) {
   apiRoute(router, "listSessionOutcomes", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
-    const listed = await service.list(context.get("caller"), params.id);
+    const query = requireQuery(context, paginationQuerySchema);
+    const listed = await service.list(context.get("caller"), params.id, query);
     return jsonWithSchema(context, listSessionOutcomesResponseSchema, listed);
   });
 

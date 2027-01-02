@@ -1,9 +1,7 @@
-import { randomUUID } from "node:crypto";
 import {
   GITHUB_CEILING_DEFAULT,
   GITHUB_SETTINGS,
   type GitHubCeiling,
-  type GitHubPackagesAllowEntry,
   type RepositoryCeiling,
 } from "@werft-ai/contracts";
 import {
@@ -19,14 +17,9 @@ import {
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { requestAuditOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  catalogRepositories,
-  githubPackagesSettings,
-  githubWorkspaceSettings,
-} from "../schema.ts";
-import { sealedLast4 } from "../sessions/index.ts";
+import { catalogRepositories, githubWorkspaceSettings } from "../schema.ts";
+import { numbersByName, sealedLast4 } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { createPostgresGitHubPackagesStore } from "./github-packages.ts";
 import { createPostgresGitHubSettingsStore } from "./github-settings.ts";
 
 // The repository list as the settings file moves it, and every write of its
@@ -50,6 +43,20 @@ export async function repositoryRowsIn(tx: Database): Promise<RepositoryRow[]> {
   return tx.select().from(catalogRepositories);
 }
 
+/**
+ * Writes the numbers of `numbersByName` on the repositories' own rows. Before
+ * every write that changes which repository the console App's row of a name is,
+ * or adds or removes a row, so that none changes a number once known.
+ */
+export async function keepNumbersByName(tx: Database): Promise<void> {
+  for (const [id, githubId] of await numbersByName(tx)) {
+    await tx
+      .update(catalogRepositories)
+      .set({ githubRepositoryId: githubId })
+      .where(eq(catalogRepositories.id, id));
+  }
+}
+
 export async function insertRepositoryRow(
   tx: Database,
   add: { id: string; entry: CatalogRepositoryConfig },
@@ -62,6 +69,7 @@ export async function insertRepositoryRow(
   const authKind = repositoryAuthKindOf(add.entry);
   const { owner, name } = repositoryNameOf(add.entry);
   const own = authKind !== "github_app";
+  await keepNumbersByName(tx);
   await tx.insert(catalogRepositories).values({
     id: add.id,
     owner,
@@ -104,6 +112,7 @@ export async function removeRepositoryRow(
   id: string,
   removedBy: string,
 ): Promise<void> {
+  await keepNumbersByName(tx);
   const at = sql`now()`;
   await tx
     .update(catalogRepositories)
@@ -200,7 +209,6 @@ export const repositoriesSection: SettingListSection<Database> = {
 
 const FEATURES: string = GITHUB_SETTINGS.github_ceiling.id;
 const REPOSITORIES: string = GITHUB_SETTINGS.github_repository_ceiling.id;
-const PACKAGES: string = GITHUB_SETTINGS.github_packages_allowlist.id;
 
 const ceilingRow = async (tx: Database, workspaceId: string) =>
   (
@@ -250,39 +258,5 @@ export const githubCeilingSection: SettingValueSection<Database> = {
     });
     if (saved.outcome !== "stored") throw settingsStale();
     return [audit.receiptId];
-  },
-};
-
-const packagesRow = async (tx: Database, workspaceId: string) =>
-  (
-    await tx
-      .select({
-        allowlist: githubPackagesSettings.allowlist,
-        revision: githubPackagesSettings.revision,
-      })
-      .from(githubPackagesSettings)
-      .where(eq(githubPackagesSettings.workspaceId, workspaceId))
-  )[0];
-
-export const githubPackagesSection: SettingValueSection<Database> = {
-  values: [PACKAGES],
-  async read(tx, workspaceId) {
-    const row = await packagesRow(tx, workspaceId);
-    return new Map(row === undefined ? [] : [[PACKAGES, row.allowlist]]);
-  },
-  async write(tx, { principal, workspaceId }, values) {
-    const receiptId = randomUUID();
-    // The token is not touched, so no key opens it.
-    const saved = await createPostgresGitHubPackagesStore(
-      tx,
-      null,
-    ).putAllowlist({
-      workspaceId,
-      allowlist: values.get(PACKAGES) as GitHubPackagesAllowEntry[],
-      revision: (await packagesRow(tx, workspaceId))?.revision ?? 0,
-      audit: { principal, receiptId },
-    });
-    if (saved.outcome !== "stored") throw settingsStale();
-    return [receiptId];
   },
 };

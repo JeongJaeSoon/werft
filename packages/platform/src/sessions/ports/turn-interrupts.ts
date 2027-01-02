@@ -38,7 +38,8 @@ export type InterruptTurnResult =
  * An interrupt is bound to its target turn and the attempt running it, and it
  * reaches nothing else. It is settled by the transaction that gives that turn
  * its terminal; one of an ended turn with work still running behind it, once
- * none of that runs.
+ * none of that runs. Of an ended turn that was cut and goes on by itself, the
+ * turn that carries it on is the target: interrupted at work, else cancelled.
  */
 export interface TurnInterrupts {
   interruptAtomic(input: InterruptTurnInput): Promise<InterruptTurnResult>;

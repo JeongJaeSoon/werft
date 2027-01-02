@@ -9,6 +9,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type {
+  AuthorizationReason,
   AuthorizationRequest,
   AuthorizationSurface,
   Principal,
@@ -456,7 +457,7 @@ describe("the decision log", () => {
     expect(await rowsOf(requestId)).toHaveLength(3);
   });
 
-  describe("ordinary allows of a read, counted by the hour", () => {
+  describe("reads, counted by the hour", () => {
     /**
      * One member's ordinary allow of `action` on one session, as often as
      * asked: the same each time but for its decision and its request.
@@ -623,6 +624,16 @@ describe("the decision log", () => {
       ...one,
       decision: { ...one.decision, ...decision },
     });
+    /** `one` refused, as a request that reads unless `reads` is false. */
+    const refusalOf = (
+      one: DecisionEntry,
+      reason: AuthorizationReason = "role",
+      reads = true,
+    ): DecisionEntry => ({
+      ...(reads ? subjectOf(one, { read_only: true }) : one),
+      decision: { ...one.decision, outcome: "deny", reason_code: reason },
+      ordinary: false,
+    });
     const principalOf = (one: DecisionEntry, principal: Partial<Principal>) =>
       subjectOf(one, {
         principal: {
@@ -715,9 +726,8 @@ describe("the decision log", () => {
       ],
       outcome: [(one) => one, (one) => decisionOf(one, { outcome: "redact" })],
       reason_code: [
-        (one) => decisionOf(one, { outcome: "deny", reason_code: "role" }),
-        (one) =>
-          decisionOf(one, { outcome: "deny", reason_code: "agent_private" }),
+        (one) => refusalOf(one),
+        (one) => refusalOf(one, "agent_private"),
       ],
       justification: [
         (one) => one,
@@ -860,30 +870,103 @@ describe("the decision log", () => {
       );
     });
 
-    test("a refused read, and an allowed one kept for its own sake, is a row each time", async () => {
+    test("a refused read asked again within the hour is counted on the hour's one row; another reason, action or target is a row of its own", async () => {
       const log = createPostgresDecisionLog(db);
       const ask = asker();
-      const refused = () => {
-        const one = ask();
-        return {
-          ...one,
-          decision: {
-            ...one.decision,
-            outcome: "deny" as const,
-            reason_code: "role" as const,
-          },
-          ordinary: false,
-        };
-      };
-      const [first, second] = [refused(), refused()];
-      const [third, fourth] = [
+      const first = refusalOf(ask());
+      for (const one of [first, refusalOf(ask()), refusalOf(ask())]) {
+        await log.record(one);
+      }
+      const reason = refusalOf(ask(), "agent_private");
+      const elsewhere = refusalOf(ask({ sessionId: randomUUID() }));
+      const settings = refusalOf(ask());
+      settings.request = { ...settings.request, action: "workspace.manage" };
+      const allowed = ask();
+      for (const one of [reason, elsewhere, settings, allowed]) {
+        await log.record(one);
+      }
+      expect(await keptOf(first)).toEqual(
+        byId([
+          counted(first, 3),
+          counted(reason, 1),
+          counted(elsewhere, 1),
+          counted(settings, 1),
+          counted(allowed, 1),
+        ]),
+      );
+    });
+
+    test("one person's refused reads through two keys and a sign-in are three rows, each with its own count", async () => {
+      const log = createPostgresDecisionLog(db);
+      const ask = agentReads();
+      const otherKey = randomUUID();
+      const byKey = () => refusalOf(ask());
+      const byOtherKey = () => refusalOf(ask({ keyId: otherKey }));
+      const signedIn = () =>
+        refusalOf(
+          principalOf(ask({ surface: { kind: "web" } }), {
+            kind: "user",
+            id: "the-person",
+            role: "member",
+          }),
+        );
+      const firsts = [byKey(), byOtherKey(), signedIn()];
+      for (const one of [...firsts, byKey(), byOtherKey(), signedIn()]) {
+        await log.record(one);
+      }
+      expect(await keptOfDecisions(...firsts)).toEqual(
+        byId(firsts.map((first) => counted(first, 2))),
+      );
+    });
+
+    test("a refused request that may have changed something, and an allowed read kept for its own sake, is a row each time", async () => {
+      const log = createPostgresDecisionLog(db);
+      const ask = asker();
+      const entries = [
+        refusalOf(ask(), "role", false),
+        refusalOf(ask(), "role", false),
         { ...ask(), ordinary: false },
         { ...ask(), ordinary: false },
       ];
-      for (const one of [first, second, third, fourth]) await log.record(one);
-      expect(await keptOf(first)).toEqual(
-        byId([alone(first), alone(second), alone(third), alone(fourth)]),
+      for (const one of entries) await log.record(one);
+      expect(await keptOf(ask())).toEqual(byId(entries.map(alone)));
+    });
+
+    test("a poll the policy refuses is one row that says how often; the same person's refused changes are a row each", async () => {
+      const policy = createAuthorizationPolicy({
+        decisions: createPostgresDecisionLog(db),
+      });
+      const principal = { ...member(), scopes: [] };
+      const ask = (
+        action: "session.read" | "session.submit",
+        reads: boolean,
+      ) => {
+        const caller = callerFor(principal, { kind: "api" }, randomUUID());
+        return policy.authorize({
+          subject: {
+            ...caller.subject,
+            ...(reads ? { read_only: true as const } : {}),
+          },
+          action,
+          resource: { kind: "session", id: null, owner_scope: caller.ownerId },
+          request_id: caller.requestId,
+        });
+      };
+      for (let poll = 0; poll < 3; poll += 1) {
+        expect((await ask("session.read", true)).outcome).toBe("deny");
+      }
+      for (let sent = 0; sent < 2; sent += 1) {
+        expect((await ask("session.submit", false)).outcome).toBe("deny");
+      }
+      const { rows } = await client.query(
+        "SELECT d.action, d.outcome, r.count FROM authz_decisions d LEFT JOIN authz_decision_repeats r ON r.decision_id = d.id WHERE d.principal_id = $1 ORDER BY d.action",
+        [principal.id],
       );
+      expect(rows).toEqual([
+        { action: "session.read", outcome: "deny", count: 3 },
+        { action: "session.submit", outcome: "deny", count: null },
+        { action: "session.submit", outcome: "deny", count: null },
+      ]);
     });
 
     test("another member's read, and the same member's read of another session, are rows of their own", async () => {

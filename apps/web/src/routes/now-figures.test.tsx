@@ -55,26 +55,19 @@ const card = async (label: string) => {
 
 describe("the figures of now", () => {
   test("lead to the sessions they count, with the longest wait beside them", async () => {
-    const id = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c50";
-    renderAt("/operations", {
+    const { api } = renderAt("/operations", {
       ...owner,
       [WAITING_SESSIONS]: () =>
-        json(200, { items: [{ ...SESSION, id }], next_cursor: null }),
-      [`GET /v1/sessions/${id}/pending-requests`]: () =>
         json(200, {
-          answerable: true,
-          items: [
-            {
-              kind: "permission",
-              request_id: "req-1",
-              turn_id: "turn-1",
-              attempt_id: "attempt-1",
-              created_at: new Date(Date.now() - 125 * 60_000).toISOString(),
-              expires_at: new Date(Date.now() + 60_000).toISOString(),
-              tool: "Bash",
-              input: { command: "ls" },
+          items: [5, 125, 50].map((minutes, n) => ({
+            ...SESSION,
+            id: `1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5${n}`,
+            input_wait: {
+              state: "waiting",
+              since: new Date(Date.now() - minutes * 60_000).toISOString(),
             },
-          ],
+          })),
+          next_cursor: null,
         }),
     });
     await waitFor(async () =>
@@ -93,6 +86,36 @@ describe("the figures of now", () => {
       ["답변 대기4가장 오래 2시간", "/sessions?status=needs_input"],
       ["쉬는 중14다음 말을 기다리는 세션", "/sessions?status=idle"],
     ]);
+    // However many sessions wait, none is asked about on its own.
+    expect(
+      api.calls.filter(({ path }) => path.startsWith("/v1/sessions/1a2b3c4d")),
+    ).toEqual([]);
+  });
+
+  test("name no longest wait while an older server leaves out since when one waits", async () => {
+    renderAt("/operations", {
+      ...owner,
+      [WAITING_SESSIONS]: () =>
+        json(200, {
+          items: [
+            { ...SESSION, input_wait: { state: "waiting" } },
+            {
+              ...SESSION,
+              id: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c50",
+              input_wait: {
+                state: "waiting",
+                since: new Date(Date.now() - 125 * 60_000).toISOString(),
+              },
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    await waitFor(async () =>
+      expect((await card("답변 대기")).textContent).toBe("답변 대기4"),
+    );
+    await Bun.sleep(50);
+    expect((await card("답변 대기")).textContent).toBe("답변 대기4");
   });
 
   test("are a member's own, and read no installation's limits", async () => {

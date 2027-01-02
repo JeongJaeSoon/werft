@@ -46,6 +46,7 @@ describe("runtime-core contracts", () => {
       finishInput: true,
       holdAdmission: true,
       holdsInput: true,
+      inputWritten: true,
       interrupt: true,
       leaseCheckpoint: true,
       parkable: true,
@@ -59,7 +60,7 @@ describe("runtime-core contracts", () => {
       backgroundTasks: true,
     } satisfies Record<keyof AgentRun, true>;
     expect(Object.keys(runtimeMembers)).toHaveLength(2);
-    expect(Object.keys(runMethods)).toHaveLength(18);
+    expect(Object.keys(runMethods)).toHaveLength(19);
   });
 
   test("a run without pendingWakeups reads as having none; one with it as it says", () => {

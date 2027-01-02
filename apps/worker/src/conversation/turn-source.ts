@@ -228,6 +228,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "draft_unclear_tasks",
           "reply_calls_asker",
           "tasks_keep_times",
+          "answer_expected",
           "instructions_notice",
           "instructions_bytes",
           "beats_at_once",

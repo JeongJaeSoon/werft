@@ -26,11 +26,11 @@ import {
   type ReadyCheckpoint,
   type RejectedCheckpoint,
   type RuntimeFingerprint,
-  type RuntimeModule,
   restoreCwdRefusal,
   type StoredOutput,
   sha256Hex,
   storedOutputs,
+  TRANSCRIPT_ARCHIVE_DIRECTORY,
   TRANSCRIPT_LIMITS,
   TRANSCRIPT_MIRROR_DIRECTORY,
   type TranscriptLimits,
@@ -44,7 +44,6 @@ import {
   transcriptSizeProblem,
   transcriptWarnBytes,
   untrackedFiles,
-  type WorkerGatewayClient,
   WorkerGatewayRequestError,
   type WorkspaceArtifact,
   workingTreeSnapshotMismatch,
@@ -65,7 +64,6 @@ import {
   currentInstructions,
   InstructionsPins,
   instructionsPlan,
-  type RefreshInstructions,
 } from "./branch-instructions.ts";
 import type { SessionHistory } from "./capture-history.ts";
 import type { Refusal } from "./capture-refusal.ts";
@@ -90,17 +88,18 @@ import {
   attachMoved,
   captureGrounds,
   type LeftToRemote,
-  type RemoteBaseOptions,
   type RemoteCommits,
   restoredRemote,
   type storedChain,
 } from "./light-checkpoint.ts";
+import { longHistoryFetch } from "./long-history-fetch.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
   isObjectStoreOutage,
   LONGEST_RETRY_WAIT_MS,
   retryAfterMs,
 } from "./object-store.ts";
+import { mayLackContents } from "./promisor-remotes.ts";
 import {
   causeOfFailure,
   MirrorLost,
@@ -142,6 +141,7 @@ import {
   saveRefusal,
   sessionCapture,
 } from "./session-capture.ts";
+import type { SessionCheckpointsOptions } from "./session-checkpoints-options.ts";
 import { StageTimer } from "./stage-timer.ts";
 import {
   besideTree,
@@ -149,24 +149,18 @@ import {
   workspaceToRestore,
 } from "./stale-volume.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
+import { storableRepositoryUrl, workerScratch } from "./workspace.ts";
 import {
-  storableRepositoryUrl,
-  type WorkspacePreparer,
-  workerScratch,
-} from "./workspace.ts";
-import {
-  type captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type UntrackedCapture,
   type WorkspaceCapture,
-  type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
 } from "./workspace-capture.ts";
 import {
   indexOutputs,
   OUTPUT_DIRECTORY,
   type OutputIndex,
-  type OutputLimits,
+  reusableOutputs,
 } from "./workspace-outputs.ts";
 import { reportReuseDeclined, resumeSealedVolume } from "./workspace-reuse.ts";
 
@@ -179,77 +173,7 @@ const STORE_RETRY_FIRST_MS = 1_000;
 const UNSETTLED =
   "a transcript batch failed to mirror and has not been written since";
 
-export type SessionCheckpointsOptions = {
-  gateway: Pick<WorkerGatewayClient, "requestCheckpoint" | "restorePlan"> &
-    Partial<Pick<WorkerGatewayClient, "protectedCommits">>;
-  /**
-   * The attribution repair tool and the HOME it reads the claim's files
-   * under; absent outside the image, where no repair runs.
-   */
-  repairTool?: string;
-  home?: string;
-  logger: WorkerLogger;
-  /** Whether people may be shown a file's name: false for one with a secret. */
-  mayName?: (path: string) => boolean;
-  /** Scoped to the session: every key it takes starts with `objectPrefix`. */
-  objects: CheckpointObjectStore;
-  /** `sessions/<id>/`; known once the claim is in. */
-  objectPrefix: () => string;
-  /** What this worker runs, recomputed from the claim. */
-  fingerprint: (claim: BootstrapClaimResponse) => RuntimeFingerprint;
-  /**
-   * What an image of each earlier digest scheme this one resumes stamped its
-   * checkpoints with, for one config. Those checkpoints stay restorable; the
-   * ones this run takes carry `fingerprint`.
-   */
-  earlierSchemeFingerprints?: (
-    claim: BootstrapClaimResponse,
-  ) => RuntimeFingerprint[];
-  /** The provisioned root the engine runs in, and the manifest's `cwd`. */
-  workspaceRoot: string;
-  /**
-   * The engine's state directory. Its transcripts are moved onto the workspace
-   * volume and a restore writes the resumed one there; absent, the engine keeps
-   * them where it would and a resume hands it the transcript through the store.
-   */
-  engineStateDir?: string;
-  /**
-   * The engine whose checkpoints these are: its manifest codec, transcript
-   * store and where under its state directory it keeps transcripts.
-   */
-  runtime: Pick<
-    RuntimeModule,
-    "checkpointCodec" | "openTranscriptStore" | "transcriptsDirectory"
-  >;
-  /** The engine's instruction files, in order of preference, a restore reads at the pinned commit. */
-  instructionFiles: readonly string[];
-  /** For a session with nothing to restore; a restore takes the checkpoint's. */
-  instructionsCommit?: WorkspacePreparer["instructionsCommit"];
-  clonedCommit?: WorkspacePreparer["clonedCommit"];
-  refreshInstructions?: RefreshInstructions;
-  /** Absent, a checkpoint that leaves the remote's history out is refused. */
-  remoteBase?: RemoteBaseOptions;
-  /** Swapped in by tests that need a workspace refused or captured slowly. */
-  captureWorkspace?: typeof captureWorkspace;
-  /** Its own unless a test waits less for remotes. */
-  remoteWaits?: RemoteWaits;
-  limits?: WorkspaceCaptureLimits;
-  /** `DEFAULT_OUTPUT_LIMITS` unless a test sets smaller ones. */
-  outputLimits?: OutputLimits;
-  /** `TRANSCRIPT_LIMITS` unless a test sets smaller ones. */
-  transcriptLimits?: TranscriptLimits;
-  /** `OBJECT_UPLOAD_BYTES_IN_FLIGHT`; smaller only in tests. */
-  uploadBytesInFlight?: number;
-  /** How a mirror append's write is sent again, answered and given up. */
-  transcriptWrites?: TranscriptWriteOptions;
-  now?: () => Date;
-  /**
-   * Waits out a restore's or an upload's backoff; resolves early once
-   * `signal` aborts.
-   */
-  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
-  random?: () => number;
-};
+export type { SessionCheckpointsOptions };
 
 export type Bound = {
   claim: BootstrapClaimResponse;
@@ -378,12 +302,15 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       // answer is held to the manifest as ever.
       for (let retries = 0; ; retries += 1) {
         try {
-          return await this.#restore(
+          const plan = await this.#restore(
             claim,
             pointer,
             { runtime, alternates, workspaceOnly },
             signal,
           );
+          if (!claim.workspace.repository?.contents_on_demand) return plan;
+          const at = join(this.#options.workspaceRoot, ".git");
+          return { ...plan, contentsOnDemand: await mayLackContents(at) };
         } catch (caught) {
           if (!signal.aborted && isRestoreOutage(caught)) {
             const retryInMs = Math.min(
@@ -608,7 +535,15 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     // one that refuses or does not answer leaves the workspace as it is.
     const light = manifest.workspace.remoteBase;
     const remote = this.#options.remoteBase;
-    const asked = await basesToFetch(remote, claim, light, signal);
+    const fetchingHistory = longHistoryFetch({
+      gateway: this.#options.gateway,
+      claim,
+      logger: this.#options.logger,
+      afterMs: this.#options.historyFetchToldMs,
+    });
+    const asked = await fetchingHistory(() =>
+      basesToFetch(remote, claim, light, signal),
+    );
     const { gone, own, remotes } = asked;
     // A base commit its repository no longer has: that history cannot be
     // restored, so the session's work goes onto the branch as it is now.
@@ -651,7 +586,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const fetched =
       remotes === undefined || replaced
         ? undefined
-        : await fetchBesideTree(remotes, inRoot(""), signal);
+        : await fetchingHistory(() =>
+            fetchBesideTree(remotes, inRoot(""), signal),
+          );
     const spooled = new Map<string, string>();
     const bases = manifest.workspace.baseBundles ?? [];
     const artifacts = [
@@ -678,9 +615,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     let onto: ReadonlyMap<string, string> = new Map();
     if (replaced && remote && light) {
       if (stale) await download(null);
-      await remote.clone(claim.workspace, signal).catch(notCloned);
-      onto = await attachMoved(remote, claim, light, gone, signal);
-      await fetchRemoteBases(asked.left(), join(workspaceRoot, ".git"), signal);
+      onto = await fetchingHistory(async () => {
+        await remote.clone(claim.workspace, signal).catch(notCloned);
+        const moved = await attachMoved(remote, claim, light, gone, signal);
+        const into = join(workspaceRoot, ".git");
+        await fetchRemoteBases(asked.left(), into, signal);
+        return moved;
+      });
     } else if (!stale) await clearWorkspace(workspaceRoot, signal, fetched);
     signal.throwIfAborted();
     let spool =
@@ -740,7 +681,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               ...(remotes &&
                 fetched === undefined && {
                   prerequisites: (into: string) =>
-                    fetchRemoteBases(remotes, into, signal),
+                    fetchingHistory(() =>
+                      fetchRemoteBases(remotes, into, signal),
+                    ),
                 }),
             }),
           () => clearWorkspace(workspaceRoot, signal, spool),
@@ -971,9 +914,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   #storeSettings(): TranscriptWriteOptions &
-    Pick<TranscriptStoreOptions, "transcriptLimits"> {
+    Pick<TranscriptStoreOptions, "archivePrefix" | "transcriptLimits"> {
     const { transcriptWrites, transcriptLimits } = this.#options;
     return {
+      archivePrefix: `${this.#options.objectPrefix()}${TRANSCRIPT_ARCHIVE_DIRECTORY}`,
       ...(transcriptLimits === undefined ? {} : { transcriptLimits }),
       ...transcriptWrites,
     };
@@ -1021,7 +965,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         return null;
       }
       const limited = await timer
-        .time("limit", () => this.#limitReached(bound, preparation, context))
+        .time("shorten", () => this.#shorten(bound, preparation, context))
+        .then((notShortened) =>
+          timer.time("limit", () =>
+            this.#limitReached(bound, preparation, context, notShortened),
+          ),
+        )
         .catch((error: unknown) => {
           if (isOwnershipLost(error)) reasonCode = "ownership_lost";
           throw error;
@@ -1156,16 +1105,49 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   /**
+   * Leaves the summarized beginning of a long conversation out of this
+   * checkpoint and the ones after it, unless a turn is waiting to go on: the
+   * engine knows that turn's input by the line this could leave out. Answers
+   * with what stopped it: a transcript still within the limits is pinned as it
+   * is, and the next capture tries again.
+   */
+  async #shorten(
+    bound: Bound,
+    { checkpoint }: ReadyCheckpoint,
+    context: CheckpointCaptureContext,
+  ): Promise<{ error: unknown } | undefined> {
+    if ((context.point ?? context.workerState) !== undefined) return undefined;
+    try {
+      const done = await bound.store.shortenTranscripts?.(checkpoint.resume);
+      if (!done) return undefined;
+      this.#options.logger.info("worker.checkpoint.transcript_shortened", {
+        transcript_bytes: done.bytesAfter,
+        transcript_bytes_before: done.bytesBefore,
+      });
+      return undefined;
+    } catch (error) {
+      if (isOwnershipLost(error)) throw error;
+      this.#options.logger.warn("worker.checkpoint.transcript_not_shortened", {
+        reason: describe(error),
+      });
+      return { error };
+    }
+  }
+
+  /**
    * Sizes the transcript before anything is requested or uploaded: one past
    * the limits is reported under its reason and the publish never starts,
    * so a session past them does not pay for a workspace bundle every turn.
    * One past the warning threshold is only logged; finalize warns the
    * session once it commits. Answers the reason when it stopped the publish.
+   * `notShortened` is a failure another capture may not meet, so it is thrown
+   * rather than a limit reported that no later capture lifts.
    */
   async #limitReached(
     bound: Bound,
     preparation: ReadyCheckpoint,
     context: CheckpointCaptureContext,
+    notShortened: { error: unknown } | undefined,
   ): Promise<TranscriptSizeProblem["reason"] | undefined> {
     const log = this.#captureLogger(context);
     let sizes: Array<{ bytes: number; key: string }> | null;
@@ -1190,6 +1172,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       }
       return undefined;
     }
+    if (notShortened !== undefined) throw notShortened.error;
     log.warn("worker.checkpoint.transcript_limit", {
       reason: problem.reason,
       detail: problem.detail,
@@ -1656,11 +1639,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       bound.committed?.revision === request.revision - 1
         ? bound.committed
         : undefined;
-    const earlierOutputs = new Map(
-      parent?.outputs
-        .filter((ref) => ref.version !== undefined)
-        .map((ref) => [ref.sha256, ref]),
-    );
+    const earlierOutputs = reusableOutputs(parent, request.ended_outputs);
     const uploadedOutputs = new Map<string, ObjectRef>();
     let outputsInherited = 0;
     // A workspace without out/ publishes and logs exactly what it did before.

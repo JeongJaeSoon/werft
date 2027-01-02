@@ -338,6 +338,8 @@ export type CatalogRepository = Omit<CatalogRepositoryConfig, "auth"> & {
    * part of what a binding hashes, so writing it moves no session.
    */
   network?: ConnectionNetwork | undefined;
+  /** GitHub's own number of it, hashed into no binding either. */
+  githubId?: number | undefined;
 };
 export type CredentialRef = { stored: string };
 
@@ -412,7 +414,17 @@ export type CatalogConnection = {
  */
 export type ConnectionNetwork = "public" | "private";
 
-export type SessionCatalog = {
+export type CatalogReady = {
+  /**
+   * Waits for the process's first read, before which a catalog is empty: a
+   * refusal for what the catalog lacks comes after it. Rejects with an error
+   * the caller may try again when that read fails or takes too long. Absent
+   * for a catalog that is whole as it is made.
+   */
+  ready?(): Promise<void>;
+};
+
+export type SessionCatalog = CatalogReady & {
   /** The enabled connections whose credential resolves, by id. */
   connections: Record<string, CatalogConnection>;
   repositories: Record<string, CatalogRepository>;
@@ -455,7 +467,7 @@ export type CatalogRepositoryView = Omit<CatalogRepository, "auth"> & {
  * The catalog without credential values: what creating a session and
  * appending to one read. A `SessionCatalog` is one.
  */
-export type SessionCatalogView = {
+export type SessionCatalogView = CatalogReady & {
   connections: Readonly<Record<string, CatalogConnectionView>>;
   repositories: Readonly<Record<string, CatalogRepositoryView>>;
   runtime_versions?: RuntimeVersions | undefined;

@@ -78,6 +78,12 @@ spec:
             - name: API_MAX_REPLICAS
               value: {{ ternary .Values.api.autoscaling.maxReplicas .Values.api.replicas .Values.api.autoscaling.enabled | int | quote }}
             {{- include "ap.secretEnv" (dict "root" . "key" "EGRESS_AUTHORIZER_TOKEN") | nindent 12 }}
+            - name: EGRESS_AUTHORIZER_TOKEN_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.name }}
+                  key: EGRESS_AUTHORIZER_TOKEN_PREVIOUS
+                  optional: true
             - name: PLATFORM_SECRET_KEY
               valueFrom:
                 secretKeyRef:
@@ -86,6 +92,12 @@ spec:
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             {{- with include "ap.workerRuntimeClassEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             {{- with include "ap.isolationResultsEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
+            # Which Pods are this installation's workers: the scheduler names
+            # them by the first and makes them in the second. Not values.
+            - name: EXECUTION_INSTALLATION_ID
+              value: {{ include "ap.installationId" . | quote }}
+            - name: EXECUTION_K8S_WORKER_NAMESPACES
+              value: {{ include "ap.workerPodNamespaces" . | quote }}
             # Read only as the API starts, to keep what it names as private;
             # handed one release more for that.
             - name: EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST
@@ -164,8 +176,12 @@ spec:
             {{- include "ap.tmpMount" . | nindent 12 }}
             - name: push-scratch
               mountPath: /var/tmp
+            # Where the api finds who it is, to tell its own workers' Pod tokens from others'.
+            - name: own-account
+              mountPath: /var/run/secrets/werft/api-account
+              readOnly: true
             {{- if include "ap.conversationRuntimeOn" . }}
-            # Where the api finds who it is, to tell its own runtime's token from another's.
+            # The same, for its own runtime's. There only with the runtime: it is how the api knows the runtime is on.
             - name: own-account
               mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               readOnly: true
@@ -178,11 +194,11 @@ spec:
         - name: push-scratch
           emptyDir:
             sizeLimit: 16Gi
-        {{- if include "ap.conversationRuntimeOn" . }}
         # The api's own account token and the cluster's CA, as the default
         # mount would give them while the Pod keeps its default mount off.
         # The api reads the cluster's signing keys with the token and checks
-        # the conversation runtime's Pod token against them.
+        # the Pod tokens of the workers and the conversation runtime against
+        # them. The account is given no permission.
         - name: own-account
           projected:
             sources:
@@ -193,7 +209,6 @@ spec:
                   name: kube-root-ca.crt
                   items:
                     - {key: ca.crt, path: ca.crt}
-        {{- end }}
       {{- with .Values.api.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
