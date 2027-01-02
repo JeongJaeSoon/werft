@@ -574,7 +574,13 @@ export class TurnLedger {
     }
     const lease = this.leaseRefusal();
     if (lease !== undefined) return lease;
-    if (tools > 0) {
+    // With no answer open, a call that runs is a background subagent's: the
+    // same work as the subagent between two calls, so the same reason.
+    const ofSubagent =
+      !this.unprompted &&
+      this.asking.length === 0 &&
+      this.backgroundTasks.some((task) => !task.shell);
+    if (tools > 0 && !ofSubagent) {
       return {
         status: "rejected",
         reason: "tool_in_flight",
