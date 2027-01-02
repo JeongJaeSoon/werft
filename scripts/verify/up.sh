@@ -2,7 +2,8 @@
 # Start a verification stack of its own: scripts/local.sh up --fake-model
 # under a fresh compose project, with every host port ephemeral (loopback)
 # and the first owner's setup link. Prints the run directory on stdout
-# and the run id on stderr; every later step names that run.
+# and the run id on stderr; every later step names that run. Run it by its
+# path, so that bash reads it, not as `zsh up.sh` or `sh up.sh`.
 #
 #   up.sh                      new project verify-ap-<run id>
 #   up.sh infra/compose.x.yml  the same, with opt-in overlays on top
