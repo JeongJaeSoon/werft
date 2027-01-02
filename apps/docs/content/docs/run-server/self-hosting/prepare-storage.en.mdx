@@ -164,7 +164,7 @@ kubectl -n werft scale deploy/werft-scheduler --replicas=<scheduler-replicas>
 | `The checkpoint bucket is …, not …` | The name you passed is not the configured bucket, so nothing was changed. Find out which is right |
 | `still holds object versions` | The bucket still holds objects, so nothing was changed. Check the settings and permissions. Objects written after the bucket was lost give the same answer, and the API starts |
 
-When you know the bucket is lost, take the API and the scheduler down together. Once new objects are written to it, this command can no longer give the checkpoints up. If it refuses with `still holds object versions`, do not delete the objects that are left.
+Take the API and the scheduler down together as soon as you know the bucket is lost. Once new objects are written to it, this command can no longer give the checkpoints up. If it refuses with `still holds object versions`, do not delete the objects that are left.
 
 If you split the roles, give the reconciler `s3:ListBucketVersions` only while you run this command.
 
