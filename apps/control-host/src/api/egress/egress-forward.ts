@@ -20,6 +20,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   createApiConnectionRequestService,
   createEgressForwardService,
+  createSecretPlaces,
   type EgressForwardService,
   type EgressMarkedBy,
   type EgressMarkRefusal,
@@ -406,6 +407,14 @@ export function routeEgressReports(
     credentialRoute: credential.route,
     credentialHosts: credential.hosts,
     modelEndpoint: credential.modelEndpoint,
+    takesSecret: createSecretPlaces({
+      store: createPostgresApiConnectionRequests(
+        db,
+        () => deps.secretKey,
+        logger,
+      ),
+      tools: deps.tools,
+    }),
     installationHosts: deps.installationHosts,
     recordDenial: record,
     recordFailed: (error) =>

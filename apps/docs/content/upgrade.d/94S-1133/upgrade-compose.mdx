@@ -10,8 +10,8 @@ SELECT count(*) FROM secret_values WHERE purpose = 'github_packages_token';
 
 **올린 뒤에** 아래를 차례로 한다.
 
-1. **워크스페이스 설정 > 실행 환경 > 외부 사이트 접속**의 "패키지 파일 추가 주소"에서 `pkg-npm.githubusercontent.com:443`과 `rubygemsregistryv2prod.blob.core.windows.net:443`을 뺀다. 거기에 있으면 허용 주소에 넣을 수 없다.
-2. [GitHub Packages 쓰기](/agents/secrets#github-packages)를 따라 토큰을 비밀 값으로 등록하고, 두 주소 가운데 쓰는 것을 허용 주소에 읽기로 넣는다. npm과 RubyGems를 모두 쓰면 토큰을 한 번씩 등록한다.
+1. **워크스페이스 설정 > 실행 환경 > 외부 사이트 접속**의 "패키지 파일 추가 주소"에서 `pkg-npm.githubusercontent.com:443`과 `rubygemsregistryv2prod.blob.core.windows.net:443`을 뺀다. 이제 쓰지 않는다.
+2. [GitHub Packages 쓰기](/agents/secrets#github-packages)를 따라 토큰을 비밀 값으로 등록한다. 파일을 내려받는 두 주소는 그때 함께 열리므로 허용 주소에 넣지 않는다. npm과 RubyGems를 모두 쓰면 토큰을 한 번씩 등록한다.
 3. 전에는 저장소의 `.npmrc`에서 `@<owner>:registry` 줄을 지우라고 안내했다. 같은 글에 나온 `.npmrc`, `.yarnrc.yml`, `Gemfile`의 줄을 저장소에 다시 넣는다.
 
 달라지는 것이 더 있다.

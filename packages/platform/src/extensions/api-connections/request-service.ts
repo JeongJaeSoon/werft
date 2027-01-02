@@ -295,6 +295,51 @@ function keyWriter(
   return sent === standIn ? (key) => key : null;
 }
 
+type KeyPlaces = {
+  store: Pick<ApiConnectionRequestStore, "caller">;
+  tools: SessionToolsGate;
+};
+
+/**
+ * Whether a request may carry a key: not where a guest takes part, or where
+ * the session's channel keeps it from connected tools. In a channel another
+ * organization shares, only the workspace's own key goes.
+ */
+const keyPlaces =
+  ({ store, tools: toolsOf }: KeyPlaces) =>
+  async (
+    tokenHash: Uint8Array,
+    { sessionId }: ApiConnectionCaller,
+    level: ApiConnectionKeyLevel,
+  ): Promise<boolean> => {
+    const tools = await toolsOf({ sessionId });
+    if (tools.refused !== null || (tools.shared && level === "agent")) {
+      return false;
+    }
+    // Read again: a guest's turn may have started while Slack was asked.
+    const now = await store.caller(tokenHash);
+    return (
+      now !== null &&
+      attemptRequesterRefusal(now, { connecting: false }) === null
+    );
+  };
+
+/** Whether a request of the token's session may carry a key of any of the levels. */
+export function createSecretPlaces(deps: KeyPlaces) {
+  const takesKey = keyPlaces(deps);
+  return async (
+    tokenHash: Uint8Array,
+    levels: readonly ApiConnectionKeyLevel[],
+  ): Promise<boolean> => {
+    const caller = await deps.store.caller(tokenHash);
+    if (caller === null || caller.readOnly) return false;
+    for (const level of levels) {
+      if (await takesKey(tokenHash, caller, level)) return true;
+    }
+    return false;
+  };
+}
+
 export function createApiConnectionRequestService(deps: {
   store: ApiConnectionRequestStore;
   tools: SessionToolsGate;
@@ -316,28 +361,7 @@ export function createApiConnectionRequestService(deps: {
     decision: "deny",
     reason,
   });
-
-  /**
-   * Whether a request may carry a key: not where a guest takes part, or where
-   * the session's channel keeps it from connected tools. In a channel another
-   * organization shares, only the workspace's own key goes.
-   */
-  const takesKey = async (
-    tokenHash: Uint8Array,
-    { sessionId }: ApiConnectionCaller,
-    level: ApiConnectionKeyLevel,
-  ): Promise<boolean> => {
-    const tools = await deps.tools({ sessionId });
-    if (tools.refused !== null || (tools.shared && level === "agent")) {
-      return false;
-    }
-    // Read again: a guest's turn may have started while Slack was asked.
-    const now = await deps.store.caller(tokenHash);
-    return (
-      now !== null &&
-      attemptRequesterRefusal(now, { connecting: false }) === null
-    );
-  };
+  const takesKey = keyPlaces(deps);
 
   /**
    * A request to GitHub's API that names no connection. Its stand-in becomes

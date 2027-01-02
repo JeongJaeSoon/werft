@@ -10,7 +10,8 @@ export const secretsKo = {
   "secrets.workspaceValues.go": "워크스페이스 비밀 값",
   "secrets.column.name": "이름",
   "secrets.column.address": "주소",
-  "secrets.requestsFor": "사용되는 요청",
+  "secrets.requestsFor": "붙는 요청",
+  "secrets.requestsFor.own": "지금 제한 그대로",
   "secrets.requestsFor.readOnlyHint":
     '가져오는 요청(GET, HEAD, OPTIONS)에만 붙습니다. "{menu.network}"에서 이 주소를 더 넓게 허용했다면 그 요청에도 붙습니다.',
   "secrets.requestsFor.allHint": "보내거나 바꾸는 요청(POST 등)에도 붙습니다.",
@@ -58,31 +59,25 @@ export const secretsKo = {
   "secrets.add": "비밀 값 추가",
   "secrets.add.workspace": "모든 에이전트가 씁니다.",
   "secrets.add.agent": "{agent}만 씁니다.",
-  "secrets.form.kind": "종류",
-  "secrets.form.kind.other": "직접 입력",
-  "secrets.form.kind.githubNpm": "GitHub Packages (npm)",
-  "secrets.form.kind.githubRubygems": "GitHub Packages (RubyGems)",
-  "secrets.form.packages":
-    "GitHub에서 패키지 읽기 권한(read:packages)만 준 토큰을 넣으세요. npm과 RubyGems를 모두 쓰면 같은 토큰을 종류마다 한 번씩 등록합니다.",
-  "secrets.form.packagesFile":
-    "저장소의 {file}에 넣을 내용입니다. OWNER는 GitHub의 회사(조직) 이름으로 바꾸고 소문자로 적으세요.",
   "secrets.form.basicHint":
     "이 값이 Basic 인증의 비밀번호 자리에 들어갑니다. 사용자 이름은 세션이 보낸 그대로 갑니다.",
   "secrets.form.name": "이름",
-  "secrets.form.nameHint":
-    "세션에서 이 이름의 환경 변수로 씁니다. 대문자, 숫자, 밑줄만 됩니다.",
+  "secrets.form.nameHint": "에이전트가 쓰는 환경 변수 이름입니다.",
   "secrets.form.value": "값",
-  "secrets.form.valueHint": "저장한 뒤에는 아무도 다시 볼 수 없습니다.",
-  "secrets.form.address": "주소",
-  "secrets.form.addressHint":
-    "https만 됩니다. 443이 아니면 뒤에 포트를 적습니다.",
+  "secrets.form.valueHint": "저장한 뒤에는 다시 볼 수 없습니다.",
+  "secrets.form.address": "보낼 주소",
+  "secrets.form.addressHint": "이 주소로 보낼 때만 진짜 값을 붙입니다.",
+  "secrets.form.packageFiles":
+    "패키지를 내려받는 주소도 함께 열립니다. 그 주소로는 값을 보내지 않습니다.",
   "secrets.form.placement": "넣는 위치",
-  "secrets.form.otherHeader": "다른 요청 머리",
+  "secrets.form.bearer": "Bearer 인증",
+  "secrets.form.basic": "Basic 인증의 비밀번호",
+  "secrets.form.otherHeader": "다른 요청 헤더",
+  "secrets.form.headerOf": "{header} 헤더",
   "secrets.form.header": "헤더 이름",
+  "secrets.form.way": "붙는 방식",
   "secrets.form.overrides":
     "워크스페이스에도 있는 이름입니다. 이 에이전트는 여기 넣은 값과 주소를 씁니다.",
-  "secrets.form.opens":
-    "저장하면 이 주소가 열립니다. 이 값을 붙인 요청에만 열립니다.",
   "secrets.form.staysBlocked":
     "아직 막힌 주소입니다. 저장해도 오너가 허용해야 값이 붙습니다.",
   "secrets.form.save": "저장",
@@ -98,8 +93,8 @@ export const secretsKo = {
   "secrets.error.value":
     "8자에서 4096자까지, 빈칸 없이 영문·숫자·기호로 넣으세요.",
   "secrets.error.address":
-    "https 주소를 경로 없이 적으세요. 예: api.example.com",
-  "secrets.error.header": "요청 머리 이름을 적으세요. 예: X-Api-Key",
+    "값을 보낼 서버의 주소를 적으세요. 예: api.example.com",
+  "secrets.error.header": "헤더 이름을 적으세요. 예: X-API-Key",
   "secrets.error.refused":
     "저장하지 못했습니다. 이름, 값, 주소, 붙이는 자리를 확인하세요.",
   "secrets.error.gone":
@@ -112,7 +107,6 @@ export const secretsKo = {
     "아직 값이 없습니다. 저장하면 다음 요청부터 이 값이 붙습니다.",
   "secrets.replace.fixed":
     "이름, 주소, 붙이는 자리를 바꾸려면 삭제하고 다시 추가하세요.",
-  "secrets.replace.submit": "새 값 저장",
   "secrets.replace.workspace":
     "바꾼 것은 다음 요청부터 적용됩니다. 지금 값은 볼 수 없습니다.",
   "secrets.replace.keepHint": "비워 두면 지금 값을 그대로 씁니다.",
@@ -195,7 +189,8 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.workspaceValues.go": "Workspace secrets",
   "secrets.column.name": "Name",
   "secrets.column.address": "Address",
-  "secrets.requestsFor": "Used in",
+  "secrets.requestsFor": "Attached to",
+  "secrets.requestsFor.own": "Keep its own limits",
   "secrets.requestsFor.readOnlyHint":
     "Attached only to requests that read (GET, HEAD, OPTIONS). If {menu.network} allows more for this address, it is attached to those requests too.",
   "secrets.requestsFor.allHint":
@@ -245,30 +240,26 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.add": "Add a secret",
   "secrets.add.workspace": "Every agent uses it.",
   "secrets.add.agent": "Only {agent} uses it.",
-  "secrets.form.kind": "Type",
-  "secrets.form.kind.other": "Enter it yourself",
-  "secrets.form.kind.githubNpm": "GitHub Packages (npm)",
-  "secrets.form.kind.githubRubygems": "GitHub Packages (RubyGems)",
-  "secrets.form.packages":
-    "Enter a GitHub token that may only read packages (read:packages). If you use both npm and RubyGems, register the same token once for each type.",
-  "secrets.form.packagesFile":
-    "Put this in the repository's {file}. Replace OWNER with your company's (organization's) name on GitHub, in lowercase.",
   "secrets.form.basicHint":
     "The value goes in as the password of Basic authentication. The user name goes out as the session sent it.",
   "secrets.form.name": "Name",
-  "secrets.form.nameHint":
-    "Sessions read it as an environment variable of this name. Capitals, digits and underscores only.",
+  "secrets.form.nameHint": "The environment variable the agent uses.",
   "secrets.form.value": "Value",
-  "secrets.form.valueHint": "Nobody can see it again once saved.",
-  "secrets.form.address": "Address",
-  "secrets.form.addressHint": "https only. Add the port if it is not 443.",
+  "secrets.form.valueHint": "It cannot be seen again once saved.",
+  "secrets.form.address": "Address to send to",
+  "secrets.form.addressHint":
+    "The real value is attached only on requests to this address.",
+  "secrets.form.packageFiles":
+    "The address packages are downloaded from opens too. The value is not sent there.",
   "secrets.form.placement": "Placement",
+  "secrets.form.bearer": "Bearer authentication",
+  "secrets.form.basic": "Password of Basic authentication",
   "secrets.form.otherHeader": "Another request header",
+  "secrets.form.headerOf": "{header} header",
   "secrets.form.header": "Header name",
+  "secrets.form.way": "How it is attached",
   "secrets.form.overrides":
     "The workspace has this name too. This agent will use the value and address entered here.",
-  "secrets.form.opens":
-    "Saving opens this address, only for requests that carry this value.",
   "secrets.form.staysBlocked":
     "This address is still blocked. Even after you save, the value is attached only once an owner allows the address.",
   "secrets.form.save": "Save",
@@ -284,8 +275,8 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.error.value":
     "Enter 8 to 4096 letters, digits and symbols, without spaces.",
   "secrets.error.address":
-    "Enter an https address without a path, such as api.example.com",
-  "secrets.error.header": "Enter a header name, such as X-Api-Key",
+    "Enter the address of the server it is sent to, such as api.example.com",
+  "secrets.error.header": "Enter a header name, such as X-API-Key",
   "secrets.error.refused":
     "Could not save. Check the name, the value, the address and how it is attached.",
   "secrets.error.gone":
@@ -298,7 +289,6 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "It has no value yet. Once saved, this value is attached from the next request.",
   "secrets.replace.fixed":
     "To change the name, address or how it is attached, delete it and add it again.",
-  "secrets.replace.submit": "Save the new value",
   "secrets.replace.workspace":
     "Changes apply from the next request. The current value cannot be shown.",
   "secrets.replace.keepHint": "Leave empty to keep the current value.",
@@ -381,7 +371,8 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.workspaceValues.go": "ワークスペースのシークレット",
   "secrets.column.name": "名前",
   "secrets.column.address": "接続先",
-  "secrets.requestsFor": "使用するリクエスト",
+  "secrets.requestsFor": "付くリクエスト",
+  "secrets.requestsFor.own": "今の制限のまま",
   "secrets.requestsFor.readOnlyHint":
     "読み取りのリクエスト（GET、HEAD、OPTIONS）だけに付きます。「{menu.network}」でこの接続先をより広く許可している場合は、そのリクエストにも付きます。",
   "secrets.requestsFor.allHint":
@@ -430,30 +421,26 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.add": "シークレットを追加",
   "secrets.add.workspace": "すべてのエージェントが使います。",
   "secrets.add.agent": "{agent} だけが使います。",
-  "secrets.form.kind": "種類",
-  "secrets.form.kind.other": "直接入力",
-  "secrets.form.kind.githubNpm": "GitHub Packages (npm)",
-  "secrets.form.kind.githubRubygems": "GitHub Packages (RubyGems)",
-  "secrets.form.packages":
-    "パッケージの読み取り権限（read:packages）だけを付けた GitHub のトークンを入力してください。npm と RubyGems の両方を使う場合は、同じトークンを種類ごとに 1 回ずつ登録します。",
-  "secrets.form.packagesFile":
-    "リポジトリの {file} に入れる内容です。OWNER は GitHub の会社（組織）名に替え、小文字で書いてください。",
   "secrets.form.basicHint":
     "この値は Basic 認証のパスワードとして入ります。ユーザー名はセッションが送ったまま送られます。",
   "secrets.form.name": "名前",
-  "secrets.form.nameHint":
-    "セッションではこの名前の環境変数として使います。大文字・数字・アンダースコアのみ使えます。",
+  "secrets.form.nameHint": "エージェントが使う環境変数の名前です。",
   "secrets.form.value": "値",
-  "secrets.form.valueHint": "保存後は誰も再表示できません。",
-  "secrets.form.address": "接続先",
-  "secrets.form.addressHint": "https のみです。443 以外はポートを付けます。",
+  "secrets.form.valueHint": "保存後は再表示できません。",
+  "secrets.form.address": "送信先",
+  "secrets.form.addressHint":
+    "この送信先へのリクエストにだけ本物の値が付きます。",
+  "secrets.form.packageFiles":
+    "パッケージをダウンロードする接続先も一緒に開きます。そこには値を送りません。",
   "secrets.form.placement": "挿入位置",
+  "secrets.form.bearer": "Bearer 認証",
+  "secrets.form.basic": "Basic 認証のパスワード",
   "secrets.form.otherHeader": "別のリクエストヘッダー",
+  "secrets.form.headerOf": "{header} ヘッダー",
   "secrets.form.header": "ヘッダー名",
+  "secrets.form.way": "付け方",
   "secrets.form.overrides":
     "ワークスペースにもある名前です。このエージェントはここで登録した値と接続先を使います。",
-  "secrets.form.opens":
-    "保存するとこの接続先が開きます。この値を付けたリクエストに限ります。",
   "secrets.form.staysBlocked":
     "まだブロックされている接続先です。保存しても、オーナーが許可するまで値は付きません。",
   "secrets.form.save": "保存",
@@ -469,8 +456,8 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.error.value":
     "8〜4096文字の英数字と記号を、空白なしで入力してください。",
   "secrets.error.address":
-    "https の接続先をパスなしで入力してください。例: api.example.com",
-  "secrets.error.header": "ヘッダー名を入力してください。例: X-Api-Key",
+    "値を送るサーバーのアドレスを入力してください。例: api.example.com",
+  "secrets.error.header": "ヘッダー名を入力してください。例: X-API-Key",
   "secrets.error.refused":
     "保存できませんでした。名前・値・接続先・付ける場所を確認してください。",
   "secrets.error.gone":
@@ -483,7 +470,6 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "まだ値がありません。保存すると次のリクエストからこの値が付きます。",
   "secrets.replace.fixed":
     "名前・接続先・付ける場所を変えるには、削除して追加し直してください。",
-  "secrets.replace.submit": "新しい値を保存",
   "secrets.replace.workspace":
     "変更は次のリクエストから適用されます。今の値は表示できません。",
   "secrets.replace.keepHint": "空のままにすると、今の値をそのまま使います。",

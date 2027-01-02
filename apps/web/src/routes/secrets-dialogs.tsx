@@ -1,24 +1,22 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type { EgressDestination, EgressEntryMethod } from "@werft-ai/contracts";
+import { keptAddress, PACKAGE_FILE_HOSTS } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
   Code,
-  CodeBlock,
+  Combobox,
   ConfirmDialog,
   Field,
   FieldDescription,
   FieldError,
   FieldLabel,
-  FieldLegend,
-  FieldSet,
   formatTableDateTime,
   Input,
   KeyValueList,
   NativeSelect,
   NativeSelectOption,
-  RadioGroup,
   RefusalNote,
   Text,
 } from "@werft-ai/ui";
@@ -42,16 +40,10 @@ import {
 } from "../i18n/i18n.tsx";
 import {
   blockedOver,
-  Choice,
   ENTRY_METHODS,
   narrowedRow,
   READ_ONLY,
 } from "./network-access-rules.tsx";
-import {
-  type Placement,
-  SECRET_KINDS,
-  type SecretKind,
-} from "./secret-kinds.ts";
 import {
   covers,
   names,
@@ -68,6 +60,11 @@ import {
   withoutValue,
   workspaceSecretsQuery,
 } from "./secrets-data.ts";
+import {
+  KNOWN_ADDRESSES,
+  type Placement,
+  suggestedFor,
+} from "./secrets-known.ts";
 import { FormDialog } from "./settings-entries.tsx";
 
 /** Where the secrets are kept: null for the workspace. */
@@ -200,23 +197,29 @@ function AttachedTo({
   readonly children?: ReactNode;
 }) {
   const { t } = useI18n();
-  const legendId = useId();
   return (
-    <FieldSet>
-      <FieldLegend id={legendId} variant="label">
-        {t("secrets.requestsFor")}
-      </FieldLegend>
-      {children}
-      <RadioGroup
-        aria-labelledby={legendId}
+    <Field>
+      <FieldLabel>{t("secrets.requestsFor")}</FieldLabel>
+      <NativeSelect
         value={choice ?? ""}
-        onValueChange={(value) => onChange(value as Attached)}
+        onChange={(event) => onChange(event.currentTarget.value as Attached)}
       >
+        {choice === null ? (
+          <NativeSelectOption value="">
+            {t("secrets.requestsFor.own")}
+          </NativeSelectOption>
+        ) : null}
         {(Object.keys(ATTACHED_HINTS) as Attached[]).map((one) => (
-          <Choice key={one} choice={one} hint={ATTACHED_HINTS[one]} />
+          <NativeSelectOption key={one} value={one}>
+            {t(`networkAccess.rules.${one}`)}
+          </NativeSelectOption>
         ))}
-      </RadioGroup>
-    </FieldSet>
+      </NativeSelect>
+      {choice === null ? null : (
+        <FieldDescription>{t(ATTACHED_HINTS[choice])}</FieldDescription>
+      )}
+      {children}
+    </Field>
   );
 }
 
@@ -284,14 +287,14 @@ const HEADER = /^[a-z0-9][a-z0-9_-]*$/;
 const valueProblem = (value: string): MessageKey | null =>
   VALUE.test(value) ? null : "secrets.error.value";
 
-/** What picking a type filled in, folded: the token is all there is to type. */
-function FilledIn({
+/** What seldom needs a change, folded beside what it is now. */
+function Folded({
   parts,
   open,
   onToggle,
   children,
 }: {
-  /** What is inside. */
+  /** What is chosen inside. */
   readonly parts: readonly string[];
   readonly open: boolean;
   readonly onToggle: () => void;
@@ -353,19 +356,29 @@ function AddSecret({
   const { t } = useI18n();
   const opens = useHasPermission("workspace.manage");
   const { problems, settle, clear } = useProblems();
-  const [name, setName] = useState("");
+  const [typedName, setTypedName] = useState<string | null>(null);
   const [address, setAddress] = useState("");
-  const [placement, setPlacement] = useState<Placement>("bearer");
-  const [kind, setKind] = useState<SecretKind>("other");
-  const picked = SECRET_KINDS[kind];
+  const to = parseAddress(address);
+  const known =
+    to?.port === 443
+      ? KNOWN_ADDRESSES.find((one) => one.address === to.host)
+      : undefined;
+  // What the address fills in, until the reader says otherwise.
+  const name = typedName ?? known?.name ?? "";
+  const [placed, setPlaced] = useState<{
+    readonly placement: Placement;
+    readonly header: string;
+  } | null>(null);
+  const { placement, header: headerName } = placed ?? {
+    placement: known?.placement ?? "bearer",
+    header: known?.header ?? "",
+  };
   const header = placement === "header";
-  const [headerName, setHeaderName] = useState("");
   const [unfolded, setUnfolded] = useState(false);
   const [attached, setAttached] = useState<Attached>(FIRST_ATTACHED);
   const { error, pending, send } = useSecretWrite(
     owner,
     (client, form: FormData) => {
-      const to = parseAddress(address);
       const body = {
         name: name.trim(),
         hosts: to === null ? [] : [to],
@@ -375,11 +388,11 @@ function AddSecret({
             env_name: name.trim(),
             value: String(form.get("value")),
             ...(placement === "header"
-              ? { placement, param_name: headerOf(form) }
+              ? { placement, param_name: headerOf(headerName) }
               : {
                   placement,
-                  ...(placement === "basic_password" && "prefix" in picked
-                    ? { fake_prefix: picked.prefix }
+                  ...(placement === "basic_password" && known?.prefix
+                    ? { fake_prefix: known.prefix }
                     : {}),
                 }),
           },
@@ -402,129 +415,38 @@ function AddSecret({
       onDone(t("secrets.form.saved", { name: name.trim() }));
     },
     undefined,
-    // What is refused may be folded away: the name, the address, the place.
-    ({ code }) => {
-      if (code === "ALREADY_EXISTS" || code === "BAD_REQUEST")
+    // A refusal that is not about what shows may be about what is folded away.
+    (refused) => {
+      const why = reasonCode(refused);
+      if (
+        refused.code === "BAD_REQUEST" &&
+        why !== "env_name_refused" &&
+        why !== "credential_route_host"
+      )
         setUnfolded(true);
     },
   );
   const named = (secret: Secret) =>
     secret.fields.some(({ env_name }) => env_name === name.trim());
-  const to = parseAddress(address);
   const overridden = workspace.find(named);
   const blocked =
     to !== null &&
     blockedOver({ agent_id: owner?.id ?? null, ...to }, addresses ?? []);
-  const open =
-    to !== null &&
-    (addresses?.some((row) => covers(row, to)) ||
-      (overridden?.opens_hosts === true &&
-        !withoutValue(overridden) &&
-        overridden.hosts.some((host) => sameAddress(host, to))));
-  // Said once the addresses are read, unless it is open already.
-  const tells = to !== null && addresses !== undefined && !(open && !blocked);
-  const staysBlocked = tells && (!opens || blocked);
-  const opening = t(
-    staysBlocked ? "secrets.form.staysBlocked" : "secrets.form.opens",
-  );
+  // A workspace's that this one replaces keeps its address open for it.
+  const opened =
+    opens ||
+    (to !== null &&
+      overridden?.opens_hosts === true &&
+      !withoutValue(overridden) &&
+      overridden.hosts.some((host) => sameAddress(host, to)));
+  const allowed = to !== null && addresses?.some((row) => covers(row, to));
+  // Said once the addresses are read.
+  const staysBlocked =
+    to !== null && addresses !== undefined && (blocked || !(opened || allowed));
+  const filesToo =
+    to?.port === 443 && to.host in PACKAGE_FILE_HOSTS && opened && !blocked;
   // Nothing wrong can be folded away, where nobody would find it.
-  const wrong =
-    name.trim() === "" ||
-    address.trim() === "" ||
-    (header && headerName.trim() === "") ||
-    ["name", "address", "header"].some((field) => field in problems);
-  const nameField = (
-    <Field>
-      <FieldLabel>{t("secrets.form.name")}</FieldLabel>
-      <Input
-        name="name"
-        className="font-mono"
-        placeholder="SERVICE_API_KEY"
-        aria-required
-        maxLength={64}
-        autoComplete="off"
-        autoCapitalize="characters"
-        spellCheck={false}
-        value={name}
-        onChange={(event) => setName(event.currentTarget.value)}
-      />
-      <FieldDescription>{t("secrets.form.nameHint")}</FieldDescription>
-      {overridden ? (
-        <FieldDescription role="status">
-          {t("secrets.form.overrides")}
-        </FieldDescription>
-      ) : null}
-      <FieldError>{problems.name && t(problems.name)}</FieldError>
-    </Field>
-  );
-  const whereItGoes = (
-    <>
-      <Field>
-        <FieldLabel>{t("secrets.form.address")}</FieldLabel>
-        <Input
-          name="address"
-          inputMode="url"
-          placeholder="api.example.com"
-          aria-required
-          autoComplete="off"
-          spellCheck={false}
-          value={address}
-          onChange={(event) => setAddress(event.currentTarget.value)}
-        />
-        <FieldDescription>{t("secrets.form.addressHint")}</FieldDescription>
-        {tells ? (
-          // Taken back once refused, with its room kept.
-          <FieldDescription
-            role="status"
-            data-room={error === null ? undefined : opening}
-            className="data-room:after:invisible data-room:after:content-[attr(data-room)]"
-          >
-            {error === null ? opening : null}
-          </FieldDescription>
-        ) : null}
-        <FieldError>{problems.address && t(problems.address)}</FieldError>
-      </Field>
-      <Field>
-        <FieldLabel>{t("secrets.form.placement")}</FieldLabel>
-        <NativeSelect
-          name="placement"
-          value={placement}
-          onChange={(event) =>
-            setPlacement(event.currentTarget.value as Placement)
-          }
-        >
-          <NativeSelectOption value="bearer">{BEARER}</NativeSelectOption>
-          <NativeSelectOption value="basic_password">
-            {BASIC}
-          </NativeSelectOption>
-          <NativeSelectOption value="header">
-            {t("secrets.form.otherHeader")}
-          </NativeSelectOption>
-        </NativeSelect>
-        {placement === "basic_password" ? (
-          <FieldDescription>{t("secrets.form.basicHint")}</FieldDescription>
-        ) : null}
-      </Field>
-      {header ? (
-        <Field>
-          <FieldLabel>{t("secrets.form.header")}</FieldLabel>
-          <Input
-            name="header"
-            placeholder="X-Api-Key"
-            aria-required
-            autoComplete="off"
-            spellCheck={false}
-            value={headerName}
-            onChange={(event) => setHeaderName(event.currentTarget.value)}
-          />
-          <FieldError>{problems.header && t(problems.header)}</FieldError>
-        </Field>
-      ) : null}
-      {owner === null ? (
-        <AttachedTo choice={attached} onChange={setAttached} />
-      ) : null}
-    </>
-  );
+  const wrong = header && (headerName.trim() === "" || "header" in problems);
   return (
     <FormDialog
       open
@@ -541,23 +463,19 @@ function AddSecret({
       submitLabel={t("secrets.form.save")}
       pendingLabel={t("secrets.form.saving")}
       onSubmit={(form) => {
-        const filledIn = {
+        // Sent by Enter, the field was not left.
+        setAddress(keptAddress(address));
+        const wrongHeader = header && !HEADER.test(headerOf(headerName));
+        if (wrongHeader) setUnfolded(true);
+        const right = settle({
           name: !NAME.test(name.trim())
             ? "secrets.error.name"
             : own.some(named)
               ? "secrets.error.taken"
               : null,
-          address: to === null ? "secrets.error.address" : null,
-          header:
-            header && !HEADER.test(headerOf(form))
-              ? "secrets.error.header"
-              : null,
-        } as const;
-        if (Object.values(filledIn).some((problem) => problem !== null))
-          setUnfolded(true);
-        const right = settle({
-          ...filledIn,
           value: valueProblem(String(form.get("value"))),
+          address: to === null ? "secrets.error.address" : null,
+          header: wrongHeader ? "secrets.error.header" : null,
         });
         if (right) send(form);
       }}
@@ -567,85 +485,137 @@ function AddSecret({
         onInput={(event) => clear((event.target as HTMLInputElement).name)}
       >
         <Field>
-          <FieldLabel>{t("secrets.form.kind")}</FieldLabel>
-          <NativeSelect
-            name="kind"
-            value={kind}
-            onChange={(event) => {
-              const next = event.currentTarget.value as SecretKind;
-              const filled = SECRET_KINDS[next];
-              setKind(next);
-              setName(filled.name);
-              setAddress(filled.address);
-              setPlacement(filled.placement);
-              setAttached(FIRST_ATTACHED);
-              setUnfolded(false);
-              clear("name");
-              clear("address");
-            }}
-          >
-            {(Object.keys(SECRET_KINDS) as SecretKind[]).map((one) => (
-              <NativeSelectOption key={one} value={one}>
-                {t(SECRET_KINDS[one].label)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          {"repository" in picked ? (
-            <FieldDescription>{t("secrets.form.packages")}</FieldDescription>
+          <FieldLabel>{t("secrets.form.name")}</FieldLabel>
+          <Input
+            name="name"
+            className="font-mono"
+            placeholder="NOTION_API_KEY"
+            aria-required
+            maxLength={64}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            value={name}
+            onChange={(event) => setTypedName(event.currentTarget.value)}
+          />
+          <FieldDescription>{t("secrets.form.nameHint")}</FieldDescription>
+          {overridden ? (
+            <FieldDescription role="status">
+              {t("secrets.form.overrides")}
+            </FieldDescription>
           ) : null}
+          <FieldError>{problems.name && t(problems.name)}</FieldError>
         </Field>
-        {"repository" in picked ? null : nameField}
         <SecretValue
           name="value"
           label={t("secrets.form.value")}
           hint={t("secrets.form.valueHint")}
           problem={problems.value}
         />
-        {"repository" in picked ? (
-          <>
-            <Field>
-              <FieldDescription>
-                {t("secrets.form.packagesFile", {
-                  file: picked.repository.file,
-                })}
-              </FieldDescription>
-              <CodeBlock dir="ltr" translate="no">
-                {picked.repository.lines}
-              </CodeBlock>
-            </Field>
-            <FilledIn
-              parts={[
-                t("secrets.form.name"),
-                t("secrets.form.address"),
-                t("secrets.form.placement"),
-                ...(owner === null ? [t("secrets.requestsFor")] : []),
-              ]}
-              open={unfolded}
-              onToggle={() => setUnfolded(!unfolded || wrong)}
+        <Field>
+          <FieldLabel>{t("secrets.form.address")}</FieldLabel>
+          <Combobox
+            name="address"
+            inputMode="url"
+            placeholder="api.notion.com"
+            aria-required
+            freeText
+            keep={keptAddress}
+            filter="none"
+            emptyMessage={null}
+            options={suggestedFor(address, name).map((one) => ({
+              value: one.address,
+              label: one.address,
+              end: <Text variant="meta">{one.service}</Text>,
+            }))}
+            inputValue={address}
+            onInputValueChange={(next) => {
+              setAddress(next);
+              clear("address");
+              // An emptied name is filled in again, a typed one never.
+              if (typedName === "") setTypedName(null);
+              if (typedName === null || typedName === "") clear("name");
+            }}
+          />
+          <FieldDescription>
+            {t(
+              filesToo
+                ? "secrets.form.packageFiles"
+                : "secrets.form.addressHint",
+            )}
+          </FieldDescription>
+          {staysBlocked ? (
+            <FieldDescription role="status">
+              {t("secrets.form.staysBlocked")}
+            </FieldDescription>
+          ) : null}
+          <FieldError>{problems.address && t(problems.address)}</FieldError>
+        </Field>
+        <Folded
+          parts={[
+            header && headerName.trim() !== ""
+              ? t("secrets.form.headerOf", { header: headerName.trim() })
+              : t(PLACEMENTS[placement]),
+            ...(owner === null ? [t(`networkAccess.rules.${attached}`)] : []),
+          ]}
+          open={unfolded}
+          onToggle={() => setUnfolded(!unfolded || wrong)}
+        >
+          <Field>
+            <FieldLabel>{t("secrets.form.placement")}</FieldLabel>
+            <NativeSelect
+              name="placement"
+              value={placement}
+              onChange={(event) =>
+                setPlaced({
+                  placement: event.currentTarget.value as Placement,
+                  header: headerName,
+                })
+              }
             >
-              {nameField}
-              {whereItGoes}
-            </FilledIn>
-            {/* Not folded away: what saving opens, or that the token would go
-                nowhere. */}
-            {!unfolded && tells && error === null ? (
-              <Text variant="sub" role="status">
-                {opening} <Code className="wrap-anywhere">{address}</Code>
-              </Text>
+              {(Object.keys(PLACEMENTS) as Placement[]).map((one) => (
+                <NativeSelectOption key={one} value={one}>
+                  {t(PLACEMENTS[one])}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            {placement === "basic_password" ? (
+              <FieldDescription>{t("secrets.form.basicHint")}</FieldDescription>
             ) : null}
-          </>
-        ) : (
-          whereItGoes
-        )}
+          </Field>
+          {header ? (
+            <Field>
+              <FieldLabel>{t("secrets.form.header")}</FieldLabel>
+              <Input
+                name="header"
+                placeholder="X-API-Key"
+                aria-required
+                autoComplete="off"
+                spellCheck={false}
+                value={headerName}
+                onChange={(event) =>
+                  setPlaced({ placement, header: event.currentTarget.value })
+                }
+              />
+              <FieldError>{problems.header && t(problems.header)}</FieldError>
+            </Field>
+          ) : null}
+          {owner === null ? (
+            <AttachedTo choice={attached} onChange={setAttached} />
+          ) : null}
+        </Folded>
       </div>
     </FormDialog>
   );
 }
 
-const headerOf = (form: FormData) =>
-  String(form.get("header") ?? "")
-    .trim()
-    .toLowerCase();
+const PLACEMENTS = {
+  bearer: "secrets.form.bearer",
+  basic_password: "secrets.form.basic",
+  header: "secrets.form.otherHeader",
+} as const satisfies Record<Placement, MessageKey>;
+
+const headerOf = (typed: string) => typed.trim().toLowerCase();
 
 const placementText = ({ placement, param_name }: Secret["fields"][number]) => {
   if (placement === "bearer") return BEARER;
@@ -681,6 +651,8 @@ function ChangeSecret({
   const [seen, setSeen] = useState(rulesOf(secret));
   const saved = attachable ? attachedOf(seen) : null;
   const [attached, setAttached] = useState(saved);
+  // Limits of its own are told inside.
+  const [unfolded, setUnfolded] = useState(attachable && saved === null);
   const [conflict, setConflict] = useState(false);
   const [readAgain, setReadAgain] = useState(false);
   const role = useRole();
@@ -731,7 +703,10 @@ function ChangeSecret({
     () => {
       onDone(t("secrets.form.saved", { name }));
     },
-    () => setConflict(true),
+    () => {
+      setConflict(true);
+      setUnfolded(true);
+    },
   );
   return (
     <FormDialog
@@ -752,9 +727,7 @@ function ChangeSecret({
             )
       }
       error={error}
-      submitLabel={t(
-        attachable ? "secrets.form.save" : "secrets.replace.submit",
-      )}
+      submitLabel={t("secrets.form.save")}
       pendingLabel={t("secrets.form.saving")}
       blocked={conflict && t("agent.conflict.title")}
       lead={
@@ -790,7 +763,7 @@ function ChangeSecret({
             ),
           },
           {
-            label: t("secrets.form.placement"),
+            label: t("secrets.form.way"),
             value: (
               <Code className="wrap-anywhere">
                 {[...new Set(secret.fields.map(placementText))].join(", ")}
@@ -824,19 +797,31 @@ function ChangeSecret({
           />
         ))}
         {attachable ? (
-          <AttachedTo choice={attached} onChange={setAttached}>
-            {saved === null ? (
-              <Text variant="meta" className="wrap-anywhere">
-                {[...rulesText(t, seen), t("secrets.requestsFor.keeps")].map(
-                  (line) => (
-                    <span key={line} className="block">
-                      {line}
-                    </span>
-                  ),
-                )}
-              </Text>
-            ) : null}
-          </AttachedTo>
+          <Folded
+            parts={[
+              t(
+                attached === null
+                  ? "secrets.requestsFor.own"
+                  : `networkAccess.rules.${attached}`,
+              ),
+            ]}
+            open={unfolded}
+            onToggle={() => setUnfolded(!unfolded)}
+          >
+            <AttachedTo choice={attached} onChange={setAttached}>
+              {saved === null ? (
+                <Text variant="meta" className="wrap-anywhere">
+                  {[...rulesText(t, seen), t("secrets.requestsFor.keeps")].map(
+                    (line) => (
+                      <span key={line} className="block">
+                        {line}
+                      </span>
+                    ),
+                  )}
+                </Text>
+              ) : null}
+            </AttachedTo>
+          </Folded>
         ) : null}
       </div>
       {conflict ? (

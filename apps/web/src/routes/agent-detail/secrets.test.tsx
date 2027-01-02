@@ -167,14 +167,14 @@ describe("[보안] an agent's secrets", () => {
     expect(dialog.textContent).toContain("결제 담당만 씁니다.");
     const field = (name: string) => within(dialog).getByLabelText(name);
     await user.type(field("이름"), "REPORT_API_KEY");
-    await user.type(field("주소"), "other.example.com");
+    await user.type(field("보낼 주소"), "other.example.com");
     expect(dialog.textContent).toContain("워크스페이스에도 있는 이름입니다.");
     expect(dialog.textContent).toContain(
       "아직 막힌 주소입니다. 저장해도 오너가 허용해야 값이 붙습니다.",
     );
     // The address the replaced one opens stays open under it.
-    await user.clear(field("주소"));
-    await user.type(field("주소"), "report.example.com");
+    await user.clear(field("보낼 주소"));
+    await user.type(field("보낼 주소"), "report.example.com");
     expect(dialog.textContent).not.toContain("아직 막힌 주소입니다.");
     await user.type(field("값"), typed);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
@@ -182,6 +182,23 @@ describe("[보안] an agent's secrets", () => {
     const writes = api.calls.filter(({ method }) => method === "POST");
     expect(writes.map(({ path }) => path)).toEqual([AGENT_LIST]);
     expect(document.documentElement.outerHTML).not.toContain(typed);
+  });
+
+  test("the address packages are downloaded from is said to open only where the registry's does", async () => {
+    open([
+      listed("NODE_AUTH_TOKEN", "npm.pkg.github.com", { level: "workspace" }),
+    ]);
+    await rows();
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "비밀 값 추가" }));
+    const dialog = await screen.findByRole("dialog", { name: "비밀 값 추가" });
+    const field = (name: string) => within(dialog).getByLabelText(name);
+    const filesToo = "패키지를 내려받는 주소도 함께 열립니다.";
+    await user.type(field("보낼 주소"), "npm.pkg.github.com");
+    expect(dialog.textContent).toContain(filesToo);
+    await user.type(field("이름"), "_MINE");
+    expect(dialog.textContent).not.toContain(filesToo);
+    expect(dialog.textContent).toContain("아직 막힌 주소입니다.");
   });
 
   test("a workspace secret with no value opens nothing for the agent's own of that name", async () => {
@@ -198,7 +215,7 @@ describe("[보안] an agent's secrets", () => {
     const dialog = await screen.findByRole("dialog", { name: "비밀 값 추가" });
     const field = (name: string) => within(dialog).getByLabelText(name);
     await user.type(field("이름"), "REPORT_API_KEY");
-    await user.type(field("주소"), "report.example.com");
+    await user.type(field("보낼 주소"), "report.example.com");
     expect(dialog.textContent).toContain("아직 막힌 주소입니다.");
   });
 

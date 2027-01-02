@@ -13,6 +13,7 @@ import {
   type ApiConnectionRequestRecord,
   type ApiConnectionRequestStore,
   createApiConnectionRequestService,
+  createSecretPlaces,
   githubStandIn,
   isGitHubApi,
   type SessionGitHubIdentity,
@@ -625,6 +626,32 @@ test("who asked is judged after Slack is asked about the channel", async () => {
     );
     expect(read).toEqual([]);
   }
+});
+
+test("[보안] a session may use a secret of a level only where one of its requests would carry it", async () => {
+  const takes = (
+    found: Partial<ApiConnectionCaller> | null,
+    levels: ("agent" | "workspace")[],
+    shared = false,
+  ) =>
+    createSecretPlaces({
+      store: {
+        caller: async () => (found === null ? null : { ...caller, ...found }),
+      },
+      tools: async () => ({ refused: null, shared }),
+    })(randomBytes(32), levels);
+  expect(await takes({}, ["agent"])).toBe(true);
+  expect(await takes({}, [])).toBe(false);
+  expect(await takes(null, ["workspace"])).toBe(false);
+  expect(await takes({ readOnly: true }, ["workspace"])).toBe(false);
+  expect(await takes({ requesterSlackKind: "guest" }, ["workspace"])).toBe(
+    false,
+  );
+  expect(await takes({ attemptRequesters: "outside" }, ["workspace"])).toBe(
+    false,
+  );
+  expect(await takes({}, ["agent"], true)).toBe(false);
+  expect(await takes({}, ["agent", "workspace"], true)).toBe(true);
 });
 
 test("no key is answered when its row cannot be written", async () => {

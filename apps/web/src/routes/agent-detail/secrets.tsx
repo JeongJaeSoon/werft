@@ -157,6 +157,7 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
         <span className="flex flex-wrap justify-end gap-2 md:flex-nowrap">
           {blocked.map(({ action }) => action)}
           <RowAction
+            data-opens-row=""
             aria-label={t("secrets.change.for", { name: secretName(secret) })}
             onClick={(event) => change(secret, event.currentTarget)}
           >

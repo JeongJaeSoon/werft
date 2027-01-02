@@ -1,5 +1,8 @@
 import { isIP } from "node:net";
-import { ALLOWED_BY_PUBLIC_WEB_READ } from "@werft-ai/contracts";
+import {
+  ALLOWED_BY_PUBLIC_WEB_READ,
+  PACKAGE_FILE_HOSTS,
+} from "@werft-ai/contracts";
 import type {
   EgressForwardFinding,
   EgressForwardRead,
@@ -32,7 +35,10 @@ import {
 } from "../access-control/index.ts";
 import { agentIdOfRelease, releaseOfAssistant } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
-import { agentApiConnectionFields } from "../extensions/index.ts";
+import {
+  agentApiConnectionFields,
+  envNameUnusable,
+} from "../extensions/index.ts";
 import { attemptReadsOnly, sessionGitHubApi } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -103,7 +109,107 @@ export async function findForEntryRules(
     publicWebRead: boolean;
   },
 ): Promise<EgressForwardFinding> {
-  const entries = await db
+  const entries = await entriesAt(db, where);
+  const { agentId } = where;
+  const asks =
+    where.apiConnections && agentId !== null && !entries.some(blocksWhole);
+  const github = asks
+    ? await sessionGitHubApi(db, where.sessionId, where)
+    : null;
+  const fields =
+    asks && (github === null || github.enterpriseRoot === null)
+      ? await agentApiConnectionFields(db, {
+          workspaceId: where.workspaceId,
+          agentId,
+          address: where,
+        })
+      : [];
+  const found = findAmong({ entries, github, fields }, where);
+  return asks
+    ? withPackageFiles(db, found, entries, { ...where, agentId })
+    : found;
+}
+
+const ruleOf = (entry: AddressSettings["entries"][number]) => ({
+  kind: entry.kind,
+  methods: entry.methods,
+  pathPatterns: entry.pathPatterns,
+});
+
+/**
+ * Adds what the address is to a session that may use a secret registered for
+ * the registry whose downloads come from it. What an entry allows there
+ * stands, and so does what one blocks. Nothing is added where every read goes
+ * already, nor where a key goes to the address itself.
+ */
+async function withPackageFiles(
+  db: Database,
+  found: EgressForwardFinding,
+  entries: AddressSettings["entries"],
+  where: { workspaceId: string; agentId: string; host: string; port: number },
+): Promise<EgressForwardFinding> {
+  const registry = registryOf(where.host);
+  if (registry === undefined || where.port !== HTTPS_PORT) return found;
+  if (
+    found.outcome === "listed" &&
+    (found.rules === undefined ||
+      found.allowedBy === ALLOWED_BY_PUBLIC_WEB_READ)
+  ) {
+    return found;
+  }
+  const asked = { ...where, host: registry };
+  if ((await entriesAt(db, asked)).some(blocksWhole)) return found;
+  const levels = (
+    await agentApiConnectionFields(db, { ...where, address: asked })
+  )
+    .filter(
+      (field) =>
+        field.opensAddress &&
+        apiConnectionHeaderOf(field) !== null &&
+        !envNameUnusable(field.envName),
+    )
+    .map((field) => (field.agentId === null ? "workspace" : "agent"));
+  if (levels.length === 0) return found;
+  const reads = {
+    kind: "allow" as const,
+    methods: ["GET", "HEAD"],
+    pathPatterns: [],
+  };
+  return {
+    ...found,
+    packageFiles: {
+      levels: [...new Set(levels)],
+      instead:
+        found.outcome === "listed"
+          ? { ...found, rules: [reads, ...(found.rules ?? [])] }
+          : {
+              outcome: "listed",
+              workspaceId: where.workspaceId,
+              network: "public",
+              allowedBy: registry,
+              rules: [reads, ...entries.map(ruleOf)],
+            },
+    },
+  };
+}
+
+const HTTPS_PORT = 443;
+const registryOf = (host: string): string | undefined =>
+  Object.keys(PACKAGE_FILE_HOSTS).find(
+    (registry) => PACKAGE_FILE_HOSTS[registry] === host,
+  );
+
+/** What is allowed or blocked at the address for the agent, its own first. */
+function entriesAt(
+  db: Database,
+  where: {
+    workspaceId: string;
+    agentId: string | null;
+    host: string;
+    port: number;
+  },
+) {
+  return db
     .select({
       id: egressBundleEntries.id,
       host: egressBundleEntries.host,
@@ -130,21 +236,6 @@ export async function findForEntryRules(
       sql`${egressBundleEntries.host} = ${where.host} DESC`,
       egressBundleEntries.id,
     );
-  const { agentId } = where;
-  const asks =
-    where.apiConnections && agentId !== null && !entries.some(blocksWhole);
-  const github = asks
-    ? await sessionGitHubApi(db, where.sessionId, where)
-    : null;
-  const fields =
-    asks && (github === null || github.enterpriseRoot === null)
-      ? await agentApiConnectionFields(db, {
-          workspaceId: where.workspaceId,
-          agentId,
-          address: where,
-        })
-      : [];
-  return findAmong({ entries, github, fields }, where);
 }
 
 const blocksWhole = (entry: AddressSettings["entries"][number]): boolean =>
@@ -162,11 +253,6 @@ function findAmong(
   if (entries.some(blocksWhole)) {
     return { outcome: "unlisted", blocked: true };
   }
-  const ruleOf = (entry: (typeof entries)[number]) => ({
-    kind: entry.kind,
-    methods: entry.methods,
-    pathPatterns: entry.pathPatterns,
-  });
   // No allow opens the host its repositories' git credentials go to, so the
   // API stands there by itself; what an entry blocks stays shut.
   if (github !== null && github.enterpriseRoot !== null) {

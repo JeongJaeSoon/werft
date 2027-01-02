@@ -10,8 +10,8 @@ SELECT count(*) FROM secret_values WHERE purpose = 'github_packages_token';
 
 **上げた後に**、次を順に行います。
 
-1. **ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**の「パッケージファイルの追加アドレス」から、`pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を外します。そこにある間は、許可アドレスに入れられません。
-2. [GitHub Packages を使う](/agents/secrets#github-packages)に沿ってトークンをシークレットに登録し、二つのアドレスのうち使うものを許可アドレスに読み取りで追加します。npm と RubyGems の両方を使う場合は、トークンをそれぞれ登録します。
+1. **ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**の「パッケージファイルの追加アドレス」から、`pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を外します。そこではもう使いません。
+2. [GitHub Packages を使う](/agents/secrets#github-packages)に沿ってトークンをシークレットに登録します。ファイルをダウンロードする二つのアドレスはそのとき一緒に開くので、許可アドレスには入れません。npm と RubyGems の両方を使う場合は、トークンをそれぞれ登録します。
 3. 以前は、リポジトリの `.npmrc` から `@<owner>:registry` の行を消すよう案内していました。同じページにある `.npmrc`、`.yarnrc.yml`、`Gemfile` の行を、リポジトリに入れ直します。
 
 ほかにも変わることがあります。

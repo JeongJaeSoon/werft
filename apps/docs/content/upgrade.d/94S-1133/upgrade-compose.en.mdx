@@ -10,8 +10,8 @@ SELECT count(*) FROM secret_values WHERE purpose = 'github_packages_token';
 
 **After the upgrade**, do these in order.
 
-1. Under **Workspace settings > Runtime > Website access**, remove `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443` from "Extra package file addresses". While they are there, they cannot be allowed addresses.
-2. Follow [Use GitHub Packages](/agents/secrets#github-packages) to register the token as a secret, and add the address you use of the two to the allowed addresses, read only. If you use both npm and RubyGems, register the token once for each.
+1. Under **Workspace settings > Runtime > Website access**, remove `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443` from "Extra package file addresses". They are no longer used there.
+2. Follow [Use GitHub Packages](/agents/secrets#github-packages) to register the token as a secret. The two addresses the files are downloaded from open along with it, so do not add them to the allowed addresses. If you use both npm and RubyGems, register the token once for each.
 3. The old guide told you to remove the `@<owner>:registry` line from the repository's `.npmrc`. Put the lines for `.npmrc`, `.yarnrc.yml`, and `Gemfile` from the same page back in the repository.
 
 More that changes:

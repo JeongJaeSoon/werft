@@ -75,6 +75,9 @@ async function openChange(name: string) {
   return { user, dialog: await screen.findByRole("dialog", { name }) };
 }
 
+const attachedTo = (dialog: HTMLElement) =>
+  within(dialog).getByLabelText("붙는 요청") as HTMLSelectElement;
+
 describe("[보안] the workspace's secrets", () => {
   test("a member is refused before anything is read", async () => {
     const { api } = renderAt(PAGE, {
@@ -175,10 +178,11 @@ describe("[보안] the workspace's secrets", () => {
       const { user, dialog, field, save } = await openAdd();
       await user.type(field("이름"), "BILLING_API_KEY");
       await user.type(field("값"), typed);
-      await user.type(field("주소"), "https://Billing.example.com/");
+      await user.type(field("보낼 주소"), "https://Billing.example.com/");
       expect(dialog.textContent).toContain(
-        "저장하면 이 주소가 열립니다. 이 값을 붙인 요청에만 열립니다.",
+        "이 주소로 보낼 때만 진짜 값을 붙입니다.",
       );
+      await user.click(within(dialog).getByRole("button", { name: /^고급/ }));
       await user.selectOptions(field("넣는 위치"), sent.placement);
       if (header !== null) await user.type(field("헤더 이름"), header);
       await save();
@@ -207,108 +211,183 @@ describe("[보안] the workspace's secrets", () => {
     });
   }
 
-  for (const [label, host, field, lines] of [
+  const textIn = (field: HTMLElement) => (field as HTMLInputElement).value;
+  const options = () =>
+    screen.queryAllByRole("option").flatMap((one) => one.textContent ?? []);
+  const FILES_TOO =
+    "패키지를 내려받는 주소도 함께 열립니다. 그 주소로는 값을 보내지 않습니다.";
+
+  test.each([
     [
-      "GitHub Packages (npm)",
       "npm.pkg.github.com",
-      { env_name: "NODE_AUTH_TOKEN", placement: "bearer" },
-      [
-        ".npmrc",
-        "@OWNER:registry=https://npm.pkg.github.com",
-        "//npm.pkg.github.com/:_authToken=",
-      ],
+      "NODE_AUTH_TOKEN",
+      "Bearer 인증",
+      { placement: "bearer" },
     ],
     [
-      "GitHub Packages (RubyGems)",
       "rubygems.pkg.github.com",
-      {
-        env_name: "BUNDLE_RUBYGEMS__PKG__GITHUB__COM",
-        placement: "basic_password",
-        fake_prefix: "werft:werft_fake_",
-      },
-      ["Gemfile", 'gem "GEM", source: "https://rubygems.pkg.github.com/OWNER"'],
+      "BUNDLE_RUBYGEMS__PKG__GITHUB__COM",
+      "Basic 인증의 비밀번호",
+      { placement: "basic_password", fake_prefix: "werft:werft_fake_" },
     ],
-  ] as const) {
-    test(`${label} fills in all but the token, and says what the token may do and what the repository needs`, async () => {
+    [
+      "api.notion.com",
+      "NOTION_API_KEY",
+      "Bearer 인증",
+      { placement: "bearer" },
+    ],
+    [
+      "api.linear.app",
+      "LINEAR_API_KEY",
+      "Authorization 헤더",
+      { placement: "header", param_name: "authorization" },
+    ],
+    ["sentry.io", "SENTRY_AUTH_TOKEN", "Bearer 인증", { placement: "bearer" }],
+  ] as const)(
+    "%s fills in the name and where the value goes, and the value is all there is left to type",
+    async (host, env_name, way, sentAs) => {
       const { api } = renderAt(PAGE, {
         ...routes([]),
         [`POST ${WORKSPACE_LIST}`]: () => json(201, { id: ID }),
       });
-      const { user, dialog, field: input, save } = await openAdd();
-      await user.selectOptions(input("종류"), label);
-      for (const text of ["read:packages", "OWNER는", ...lines])
-        expect(dialog.textContent).toContain(text);
-      const folded = (one: Element | null) =>
-        one !== null && one.closest("[hidden]") !== null;
-      for (const filledIn of ["이름", "주소", "넣는 위치"])
-        expect(folded(input(filledIn))).toBe(true);
-      expect(folded(dialog.querySelector("[role=radiogroup]"))).toBe(true);
-      for (const shown of ["종류", "값"])
-        expect(folded(input(shown))).toBe(false);
-      await waitFor(() =>
-        expect(
-          within(dialog)
-            .getAllByRole("status")
-            .filter((one) => !folded(one))
-            .map((one) => one.textContent),
-        ).toEqual([
-          `저장하면 이 주소가 열립니다. 이 값을 붙인 요청에만 열립니다. ${host}`,
-        ]),
+      const { user, dialog, field, save } = await openAdd();
+      await user.type(field("보낼 주소"), host);
+      expect(textIn(field("이름"))).toBe(env_name);
+      const fold = within(dialog).getByRole("button", { name: /^고급/ });
+      expect(fold.textContent).toBe(`고급 ${way} · 읽기만`);
+      expect(fold.getAttribute("aria-expanded")).toBe("false");
+      expect(dialog.textContent?.includes(FILES_TOO)).toBe(
+        host.endsWith(".pkg.github.com"),
       );
-      expect(folded(dialog.querySelector("pre, code"))).toBe(false);
-      await user.type(input("값"), typed);
+      await user.type(field("값"), typed);
       await save();
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       const [sent] = api.calls.filter(({ method }) => method === "POST");
       expect(sent?.body).toEqual({
-        name: field.env_name,
+        name: env_name,
         hosts: [{ host, port: 443 }],
-        fields: [{ field_no: 1, value: typed, ...field }],
+        fields: [{ field_no: 1, env_name, value: typed, ...sentAs }],
         methods: null,
       });
-    });
-  }
+    },
+  );
 
-  test("picking another type starts the requests it is used for anew", async () => {
+  test("an address is picked from the keyboard, by what is typed of it or of its service", async () => {
+    renderAt(PAGE, routes([]));
+    const { user, field } = await openAdd();
+    const address = field("보낼 주소");
+    address.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(options()).toEqual([
+      "npm.pkg.github.comGitHub npm",
+      "rubygems.pkg.github.comGitHub RubyGems",
+      "api.notion.comNotion",
+      "api.linear.appLinear",
+      "sentry.ioSentry",
+    ]);
+    await user.keyboard("{Escape}");
+    expect(options()).toEqual([]);
+    expect(screen.queryByRole("dialog") === null).toBe(false);
+    await user.keyboard("rubyg");
+    expect(options()).toEqual(["rubygems.pkg.github.comGitHub RubyGems"]);
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(textIn(address)).toBe("rubygems.pkg.github.com");
+    expect(textIn(field("이름"))).toBe("BUNDLE_RUBYGEMS__PKG__GITHUB__COM");
+    expect(document.activeElement === address).toBe(true);
+    expect(options()).toEqual([]);
+    // Nothing fits: the text is an address of the reader's own.
+    await user.clear(address);
+    await user.keyboard("api.example.com");
+    expect(address.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  test("the address of the name typed is suggested first", async () => {
+    renderAt(PAGE, routes([]));
+    const { user, field } = await openAdd();
+    await user.type(field("이름"), "LINEAR_API_KEY");
+    await user.click(field("보낼 주소"));
+    expect(options()[0]).toBe("api.linear.appLinear");
+  });
+
+  test("a name typed and a placement changed first stay whatever address is picked", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([]),
       [`POST ${WORKSPACE_LIST}`]: () => json(201, { id: ID }),
     });
     const { user, dialog, field, save } = await openAdd();
-    await user.selectOptions(field("종류"), "GitHub Packages (npm)");
+    await user.type(field("이름"), "MY_TOKEN");
     await user.click(within(dialog).getByRole("button", { name: /^고급/ }));
-    const all = () => within(dialog).getByRole("radio", { name: /모든 요청/ });
-    await user.click(all());
-    expect(all().getAttribute("aria-checked")).toBe("true");
-    await user.selectOptions(field("종류"), "GitHub Packages (RubyGems)");
+    await user.selectOptions(field("넣는 위치"), "header");
+    await user.type(field("헤더 이름"), "X-Mine");
+    for (const host of ["api.linear.app", "rubygems.pkg.github.com"]) {
+      await user.clear(field("보낼 주소"));
+      await user.type(field("보낼 주소"), host);
+      expect(textIn(field("이름"))).toBe("MY_TOKEN");
+      expect(textIn(field("넣는 위치"))).toBe("header");
+      expect(textIn(field("헤더 이름"))).toBe("X-Mine");
+    }
+    await user.type(field("값"), typed);
+    await save();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      api.calls.find(({ method }) => method === "POST")?.body,
+    ).toMatchObject({
+      name: "MY_TOKEN",
+      fields: [{ placement: "header", param_name: "x-mine" }],
+    });
+  });
+
+  test("what an address filled in goes with it, and a name emptied is filled in again", async () => {
+    renderAt(PAGE, routes([]));
+    const { user, field } = await openAdd();
+    const address = field("보낼 주소");
+    await user.type(address, "api.linear.app");
+    await user.clear(address);
+    await user.type(address, "sentry.io");
+    expect(textIn(field("이름"))).toBe("SENTRY_AUTH_TOKEN");
+    expect(textIn(field("넣는 위치"))).toBe("bearer");
+    await user.clear(field("이름"));
+    expect(textIn(field("이름"))).toBe("");
+    await user.clear(address);
+    await user.type(address, "api.notion.com");
+    expect(textIn(field("이름"))).toBe("NOTION_API_KEY");
+    await user.clear(address);
+    await user.type(address, "api.example.com");
+    expect(textIn(field("이름"))).toBe("");
+  });
+
+  test("[보안] of an address pasted whole only the host stays on the screen and is sent", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${WORKSPACE_LIST}`]: () => json(201, { id: ID }),
+    });
+    const { user, field, save } = await openAdd();
+    const word = crypto.randomUUID();
+    const login = ["someone", word].join(":");
+    const address = field("보낼 주소");
+    await user.click(address);
+    await user.paste(`https://${login}@api.notion.com/v1?key=${word}#${word}`);
+    expect(textIn(address)).toBe("api.notion.com");
+    expect(textIn(field("이름"))).toBe("NOTION_API_KEY");
+    expect(document.documentElement.outerHTML).not.toContain(word);
+    // Typed, it is kept to the host once the field is left.
+    await user.clear(address);
+    await user.type(address, `https://${login}@api.example.com:8443/${word}`);
+    await user.type(field("이름"), "MY_TOKEN");
+    expect(textIn(address)).toBe("api.example.com:8443");
     await user.type(field("값"), typed);
     await save();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const [sent] = api.calls.filter(({ method }) => method === "POST");
-    expect((sent?.body as { methods: unknown }).methods).toBeNull();
+    expect(sent?.body).toMatchObject({
+      hosts: [{ host: "api.example.com", port: 8443 }],
+    });
+    expect(JSON.stringify(api.calls)).not.toContain(word);
   });
 
-  test("picking the type again empties what it had filled in", async () => {
-    renderAt(PAGE, routes([]));
-    const { user, dialog, field } = await openAdd();
-    await user.selectOptions(field("종류"), "GitHub Packages (RubyGems)");
-    await user.selectOptions(field("종류"), "직접 입력");
-    for (const [label, value] of [
-      ["이름", ""],
-      ["주소", ""],
-      ["넣는 위치", "bearer"],
-    ] as const)
-      expect((field(label) as HTMLInputElement).value).toBe(value);
-    expect(dialog.textContent).not.toContain("read:packages");
-    expect(dialog.querySelector("[aria-expanded]") === null).toBe(true);
-  });
-
-  const openNpm = async () => {
+  const openFold = async () => {
     const opened = await openAdd();
-    await opened.user.selectOptions(
-      opened.field("종류"),
-      "GitHub Packages (npm)",
-    );
+    await opened.user.type(opened.field("보낼 주소"), "npm.pkg.github.com");
     const fold = within(opened.dialog).getByRole("button", { name: /^고급/ });
     return {
       ...opened,
@@ -317,65 +396,56 @@ describe("[보안] the workspace's secrets", () => {
     };
   };
 
-  test("what a type filled in is changed once unfolded, and is not folded away while a part of it is empty", async () => {
-    const { api } = renderAt(PAGE, {
-      ...routes([]),
-      [`POST ${WORKSPACE_LIST}`]: () => json(201, { id: ID }),
-    });
-    const { user, field, save, unfolded, press } = await openNpm();
+  test("a header name that is missing or wrong is not folded away", async () => {
+    renderAt(PAGE, routes([]));
+    const { user, dialog, field, save, unfolded, press } = await openFold();
     await press();
-    expect(unfolded()).toBe(true);
-    await user.clear(field("이름"));
-    await press();
-    expect(unfolded()).toBe(true);
-    await user.type(field("이름"), "NPM_TOKEN");
     await user.selectOptions(field("넣는 위치"), "header");
     await press();
     expect(unfolded()).toBe(true);
-    await user.type(field("헤더 이름"), "X-Api-Key");
+    await user.type(field("헤더 이름"), "X Api Key");
     await press();
     expect(unfolded()).toBe(false);
-    await user.type(field("값"), typed);
-    await save();
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(
-      api.calls.find(({ method }) => method === "POST")?.body,
-    ).toMatchObject({
-      name: "NPM_TOKEN",
-      fields: [{ placement: "header", param_name: "x-api-key" }],
-    });
-  });
-
-  test("a wrong part unfolds on saving, and a wrong token alone does not", async () => {
-    renderAt(PAGE, routes([shared("NODE_AUTH_TOKEN", "npm.pkg.github.com")]));
-    await rows();
-    const { user, dialog, field, save, unfolded, press } = await openNpm();
     await user.type(field("값"), typed);
     await save();
     expect(unfolded()).toBe(true);
-    expect(dialog.textContent).toContain("이미 있는 이름입니다.");
-    await user.type(field("이름"), "_2");
+    expect(dialog.textContent).toContain("헤더 이름을 적으세요.");
     await press();
-    expect(unfolded()).toBe(false);
-    await user.clear(field("값"));
+    expect(unfolded()).toBe(true);
+  });
+
+  test("a wrong name, value or address alone unfolds nothing", async () => {
+    renderAt(PAGE, routes([shared("NODE_AUTH_TOKEN", "npm.pkg.github.com")]));
+    await rows();
+    const { user, dialog, field, save, unfolded } = await openFold();
     await user.type(field("값"), "short");
     await save();
+    expect(dialog.textContent).toContain("이미 있는 이름입니다.");
     expect(dialog.textContent).toContain("8자에서 4096자까지");
     expect(unfolded()).toBe(false);
   });
 
   test.each([
-    [400, "BAD_REQUEST", true],
-    [409, "ALREADY_EXISTS", true],
-    [503, "BACKEND_UNAVAILABLE", false],
+    [400, "BAD_REQUEST", "unusable_header", true],
+    [400, "BAD_REQUEST", "env_name_refused", false],
+    [400, "BAD_REQUEST", "credential_route_host", false],
+    [409, "ALREADY_EXISTS", undefined, false],
+    [503, "BACKEND_UNAVAILABLE", undefined, false],
   ] as const)(
-    "a save refused with %i %s leaves what was filled in unfolded: %p",
-    async (status, code, unfolds) => {
+    "a save refused with %i %s %s leaves what is folded unfolded: %p",
+    async (status, code, reason_code, unfolds) => {
       renderAt(PAGE, {
         ...routes([]),
-        [`POST ${WORKSPACE_LIST}`]: () => apiError(status, code, "no"),
+        [`POST ${WORKSPACE_LIST}`]: () =>
+          apiError(
+            status,
+            code,
+            "no",
+            false,
+            reason_code === undefined ? undefined : { reason_code },
+          ),
       });
-      const { user, field, save, unfolded } = await openNpm();
+      const { user, field, save, unfolded } = await openFold();
       await user.type(field("값"), typed);
       await save();
       await screen.findByRole("alert");
@@ -383,19 +453,28 @@ describe("[보안] the workspace's secrets", () => {
     },
   );
 
-  test("an address that stays blocked is said beside the fold too", async () => {
+  test("an address an owner blocked is said to stay blocked, with nothing opened beside it", async () => {
     renderAt(
       PAGE,
       routes([], [{ ...allowed("npm.pkg.github.com"), kind: "block" }]),
     );
-    const { dialog, press } = await openNpm();
-    const said = () =>
-      within(dialog)
-        .getAllByText(/^아직 막힌 주소입니다/)
-        .map((one) => one.closest("[hidden]") === null);
-    expect(said()).toEqual([false, true]);
-    await press();
-    expect(said()).toEqual([true]);
+    const { dialog } = await openFold();
+    expect(
+      await within(dialog).findByText(/^아직 막힌 주소입니다/),
+    ).toBeDefined();
+    expect(dialog.textContent).not.toContain(FILES_TOO);
+  });
+
+  test("pressing a row opens what changes the secret", async () => {
+    renderAt(PAGE, routes([shared("SENTRY_TOKEN", "sentry.example.com")]));
+    const [row] = await rows();
+    const user = await setupUser();
+    await user.click(
+      within(row as HTMLElement).getByText("sentry.example.com"),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "SENTRY_TOKEN" });
+    expect(within(dialog).getByLabelText("새 값")).toBeDefined();
+    expect(within(dialog).getByRole("button", { name: "삭제" })).toBeDefined();
   });
 
   test("what is wrong is each field's own reason, the first is said by the button, and nothing is sent", async () => {
@@ -410,7 +489,7 @@ describe("[보안] the workspace's secrets", () => {
     ).toBe("필요한 항목을 먼저 채우거나 고르세요.");
     await user.type(field("이름"), "sentry");
     await user.type(field("값"), "short");
-    await user.type(field("주소"), "http");
+    await user.type(field("보낼 주소"), "http");
     await save();
     expect((await refusalNote()).textContent).toBe(
       "대문자로 시작하고 대문자, 숫자, 밑줄만 쓰세요. 64자까지 됩니다.",
@@ -419,7 +498,7 @@ describe("[보안] the workspace's secrets", () => {
     for (const text of [
       "대문자로 시작하고 대문자, 숫자, 밑줄만 쓰세요. 64자까지 됩니다.",
       "8자에서 4096자까지, 빈칸 없이 영문·숫자·기호로 넣으세요.",
-      "https 주소를 경로 없이 적으세요. 예: api.example.com",
+      "값을 보낼 서버의 주소를 적으세요. 예: api.example.com",
     ])
       expect(dialog.textContent).toContain(text);
 
@@ -430,15 +509,12 @@ describe("[보안] the workspace's secrets", () => {
       expect(dialog.textContent).toContain(why);
     };
     await refused("SENTRY_TOKEN", "이미 있는 이름입니다.");
-    await user.type(field("주소"), "http://api.example.com");
-    await save();
-    expect(field("주소").getAttribute("aria-invalid")).toBe("true");
+    expect(field("보낼 주소").getAttribute("aria-invalid")).toBe("true");
+    await user.click(within(dialog).getByRole("button", { name: /^고급/ }));
     await user.selectOptions(field("넣는 위치"), "header");
     await user.type(field("헤더 이름"), "X Api Key");
     await save();
-    expect(dialog.textContent).toContain(
-      "요청 머리 이름을 적으세요. 예: X-Api-Key",
-    );
+    expect(dialog.textContent).toContain("헤더 이름을 적으세요. 예: X-API-Key");
     expect(api.calls.filter(({ method }) => method !== "GET")).toEqual([]);
   });
 
@@ -463,21 +539,14 @@ describe("[보안] the workspace's secrets", () => {
       const { user, dialog, field, save } = await openAdd();
       await user.type(field("이름"), "BILLING_API_KEY");
       await user.type(field("값"), typed);
-      await user.type(field("주소"), "billing.example.com");
+      await user.type(field("보낼 주소"), "billing.example.com");
       await save();
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toBe(why);
-      expect(dialog.textContent).not.toContain("저장하면 이 주소가 열립니다.");
+      expect(dialog.isConnected).toBe(true);
       expect(document.body.textContent).not.toContain(typed);
     },
   );
-
-  test("an address allowed on its own is not said to open", async () => {
-    renderAt(PAGE, routes([], [allowed("api.example.com")]));
-    const { user, dialog, field } = await openAdd();
-    await user.type(field("주소"), "api.example.com");
-    expect(dialog.textContent).not.toContain("저장하면 이 주소가 열립니다.");
-  });
 
   test("a saved one takes a new value only, and tells no part of the old one", async () => {
     const saved = shared("SENTRY_TOKEN", "sentry.example.com", { id: ID });
@@ -510,21 +579,20 @@ describe("[보안] the workspace's secrets", () => {
       [`POST ${WORKSPACE_LIST}`]: () => json(201, { id: ID }),
     });
     const { user, dialog, field, save } = await openAdd();
-    const group = within(dialog).getByRole("radiogroup", {
-      name: "사용되는 요청",
-    });
-    const radio = (name: string) => within(group).getByRole("radio", { name });
-    expect(radio("읽기만").getAttribute("aria-checked")).toBe("true");
-    expect(group.textContent).toContain(
+    const fold = within(dialog).getByRole("button", { name: /^고급/ });
+    await user.click(fold);
+    expect(textIn(field("붙는 요청"))).toBe("read_only");
+    expect(dialog.textContent).toContain(
       '가져오는 요청(GET, HEAD, OPTIONS)에만 붙습니다. "외부 사이트 접속"에서 이 주소를 더 넓게 허용했다면 그 요청에도 붙습니다.',
-    );
-    expect(group.textContent).toContain(
-      "보내거나 바꾸는 요청(POST 등)에도 붙습니다.",
     );
     await user.type(field("이름"), "BILLING_API_KEY");
     await user.type(field("값"), typed);
-    await user.type(field("주소"), "billing.example.com");
-    await user.click(radio("모든 요청"));
+    await user.type(field("보낼 주소"), "billing.example.com");
+    await user.selectOptions(field("붙는 요청"), "모든 요청");
+    expect(dialog.textContent).toContain(
+      "보내거나 바꾸는 요청(POST 등)에도 붙습니다.",
+    );
+    expect(fold.textContent).toBe("고급 Bearer 인증 · 모든 요청");
     await save();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(
@@ -550,10 +618,10 @@ describe("[보안] the workspace's secrets", () => {
       expect(dialog.textContent).toContain(
         "비워 두면 지금 값을 그대로 씁니다.",
       );
-      const radio = (name: string) =>
-        within(dialog).getByRole("radio", { name });
-      expect(radio(now).getAttribute("aria-checked")).toBe("true");
-      await user.click(radio(picked));
+      const fold = within(dialog).getByRole("button", { name: /^고급/ });
+      expect(fold.textContent).toBe(`고급 ${now}`);
+      await user.click(fold);
+      await user.selectOptions(attachedTo(dialog), picked);
       await user.click(within(dialog).getByRole("button", { name: "저장" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(
@@ -585,8 +653,7 @@ describe("[보안] the workspace's secrets", () => {
       },
     });
     const { user, dialog } = await openChange("SENTRY_TOKEN");
-    const all = within(dialog).getByRole("radio", { name: "모든 요청" });
-    await user.click(all);
+    await user.selectOptions(attachedTo(dialog), "모든 요청");
     const theirs = {
       methods: ["GET"],
       path_patterns: ["^/api/"],
@@ -605,7 +672,8 @@ describe("[보안] the workspace's secrets", () => {
     );
     await within(dialog).findByText("지금은 이 메서드에만 붙습니다: GET");
     expect(dialog.textContent).toContain("지금은 이 경로에만 붙습니다: ^/api/");
-    expect(all.getAttribute("aria-checked")).toBe("true");
+    expect(attachedTo(dialog).value).toBe("all");
+    expect(attachedTo(dialog).closest("[hidden]") === null).toBe(true);
     await user.click(save);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(
@@ -643,8 +711,9 @@ describe("[보안] the workspace's secrets", () => {
       '고르지 않고 저장하면 그대로 둡니다. "읽기만"이나 "모든 요청"을 고르면 이 제한은 없어집니다.',
     ])
       expect(first.dialog.textContent).toContain(says);
-    for (const radio of within(first.dialog).getAllByRole("radio"))
-      expect(radio.getAttribute("aria-checked")).toBe("false");
+    const choice = attachedTo(first.dialog);
+    expect(choice.selectedOptions[0]?.textContent).toBe("지금 제한 그대로");
+    expect(choice.closest("[hidden]") === null).toBe(true);
     await first.user.type(
       within(first.dialog).getByLabelText("새 값"),
       `${typed}{Enter}`,
@@ -654,7 +723,7 @@ describe("[보안] the workspace's secrets", () => {
     expect(writes()).toEqual([valueSaved]);
 
     const { user, dialog } = await openChange("SENTRY_TOKEN");
-    await user.click(within(dialog).getByRole("radio", { name: "읽기만" }));
+    await user.selectOptions(attachedTo(dialog), "읽기만");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(writes()).toEqual([
