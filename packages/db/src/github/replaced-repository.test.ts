@@ -12,6 +12,7 @@ import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresAgentGitHubStore } from "./agent-github.ts";
 import {
   createPostgresCatalogRepositoryStore,
+  keepRepositoryNumbers,
   numberOwnAppRepository,
   numberRepository,
 } from "./catalog-repositories.ts";
@@ -463,6 +464,18 @@ describe("a repository with an App of its own keeps the number it was known by",
     await client.exec("DELETE FROM catalog_repositories WHERE id = 'own'");
     await ownLater();
     expect(await ownNumbers()).toEqual({ later: 42 });
+  });
+
+  test("from the start of a server on, whatever another release does to the names", async () => {
+    await own("own", "app", null);
+    expect(await keepRepositoryNumbers(database)).toBe(1);
+    // A release that keeps no numbers of these gives the name to another.
+    await client.exec(
+      `UPDATE catalog_repositories SET name = 'app-v1' WHERE id = 'app';
+       UPDATE catalog_repositories SET name = 'app' WHERE id = 'docs'`,
+    );
+    expect(await keepRepositoryNumbers(database)).toBe(0);
+    expect(await ownNumbers()).toEqual({ own: 41 });
   });
 
   test("and both are listed, the console App's first", async () => {

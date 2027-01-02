@@ -27,6 +27,7 @@ import {
   SessionServiceError,
   sessionUrlOf,
   type WrittenTextCheck,
+  wouldAllow,
 } from "@werft-ai/platform";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import { wireConversationCallExecutor } from "./conversation-calls.ts";
@@ -225,10 +226,29 @@ type PostDeps = Pick<
 >;
 
 /** What both the pass and the agent's own answer post with. */
-function postingWith({ db, gate, agents, checkText, consoleOrigin }: PostDeps) {
+function postingWith(
+  { db, gate, agents, checkText, consoleOrigin }: PostDeps,
+  authorization: AuthorizationPolicy,
+) {
+  const store = createPostgresMentionStore(db);
   return {
-    store: createPostgresMentionStore(db),
+    store,
     gate,
+    opens: async (
+      { workspaceId, authorId }: Parameters<MentionPassDeps["opens"]>[0],
+      sessionId: string,
+    ) => {
+      const writer = await store.linkedWriter(workspaceId, authorId);
+      if (writer === null) return false;
+      const { userId } = writer;
+      const caller = askerCaller(
+        workspaceId,
+        { userId, auth: null },
+        randomUUID(),
+      );
+      const session = { kind: "session" as const, id: sessionId };
+      return wouldAllow(authorization, caller, "session.read", session);
+    },
     lineOf: async ({
       workspaceId,
       agentId,
@@ -257,7 +277,7 @@ export const wireMentionAnswer =
   (deps: PostDeps & { receipts: MentionAnswerDeps["receipts"] }) =>
   (authorization: AuthorizationPolicy) =>
     createMentionAnswer({
-      ...postingWith(deps),
+      ...postingWith(deps, authorization),
       authorization,
       receipts: deps.receipts,
     });
@@ -270,7 +290,7 @@ export function wireMentions(
   },
 ) {
   const { db, gate, logger, repositoriesKnown } = deps;
-  const posting = postingWith(deps);
+  const posting = postingWith(deps, deps.authorization);
   const { store } = posting;
   const pass = createMentionPass({
     ...posting,

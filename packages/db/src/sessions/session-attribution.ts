@@ -9,6 +9,7 @@ import {
   apiKeys,
   catalogRepositoryGitHubApps,
   githubApps,
+  githubMentions,
   linkedAccounts,
   sessions,
   turns,
@@ -95,8 +96,26 @@ export function createPostgresSessionAttributionStore(
     },
     async requesterOfTurn(rawSessionId, sequence) {
       const [row] = await db
-        .select({ userId: turns.actorId, channel: turns.channel })
+        .select({
+          userId: turns.actorId,
+          channel: turns.channel,
+          caller: {
+            id: sql<string>`${githubMentions.authorId}::text`,
+            login: githubMentions.authorLogin,
+            linked: sql<boolean>`EXISTS (SELECT 1 FROM ${linkedAccounts} l
+              WHERE l.workspace_id = ${githubMentions.workspaceId}
+                AND l.provider = 'github' AND l.status = 'active'
+                AND l.external_user_id = ${githubMentions.authorId}::text)`,
+          },
+        })
         .from(turns)
+        .leftJoin(
+          githubMentions,
+          and(
+            sql`${turns.requesterAuth} ->> 'method' = 'github_mention'`,
+            sql`${githubMentions.id} = (${turns.requesterAuth} ->> 'mention_id')::uuid`,
+          ),
+        )
         .where(
           and(
             eq(turns.sessionId, rawSessionId.toLowerCase()),
@@ -121,6 +140,9 @@ export function createPostgresSessionAttributionStore(
           startedBy: sql<
             string | null
           >`coalesce((SELECT t.actor_id FROM ${turns} t WHERE t.session_id = ${sessions.id} AND t.sequence = 1), ${sessions.createdByUserId})`,
+          calledOnGitHub: sql<boolean>`EXISTS (SELECT 1 FROM ${turns} t
+            WHERE t.session_id = ${sessions.id} AND t.sequence = 1
+              AND t.requester_auth ->> 'method' = 'github_mention')`,
           agentId: agentReleases.agentId,
           agentReleaseId: sessions.agentReleaseId,
           agent: {
@@ -182,7 +204,7 @@ export function createPostgresSessionAttributionStore(
         ownerId: row.ownerId,
         authorApp,
         authorPinned,
-        trigger: triggerOf(row),
+        trigger: row.calledOnGitHub ? "github" : triggerOf(row),
         agentId: row.agentId,
         agentReleaseId: row.agentReleaseId,
         agent: row.agent && {

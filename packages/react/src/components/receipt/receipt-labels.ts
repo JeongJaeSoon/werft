@@ -137,6 +137,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   arm_wait: "기다리기 걸기",
   hand_off_work: "다른 에이전트에게 맡기기",
   cancel_wait: "기다리기 끄기",
+  turn_on_wait: "자동 응답 켜기",
   rearm_wait: "기다리기 다시 걸기",
   interject_look_around: "둘러보기 세션에 요청이 들어옴",
   stop_archived_code_channel: "코드 채널이 보관됨",

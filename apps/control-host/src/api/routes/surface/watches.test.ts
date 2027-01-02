@@ -11,6 +11,7 @@ import {
   type ListSessionRestartsResponse,
   listSessionRestartsResponseSchema,
   listWatchesResponseSchema,
+  turnOnWaitResponseSchema,
   type WaitItem,
 } from "@werft-ai/contracts/watches-api";
 import {
@@ -76,7 +77,7 @@ const app = (
     registerRoutes: (router) =>
       registerWatchRoutes(
         router,
-        { list: unused, cancel: unused, ...service },
+        { list: unused, cancel: unused, turnOn: unused, ...service },
         { markSeen: (caller, id) => markSeen(caller, "waits", id) },
         { list: unused, rearm: unused, ...restarts },
         { markSeen: (caller, id) => markSeen(caller, "session-endings", id) },
@@ -340,27 +341,28 @@ describe("a session's restarts", () => {
   });
 });
 
-describe("POST /v1/waits/{wait_id}/cancel", () => {
-  const cancelled = { wait: ITEM, receipt_id: crypto.randomUUID() };
+describe.each([
+  ["cancel", "cancel", cancelWaitResponseSchema],
+  ["turn-on", "turnOn", turnOnWaitResponseSchema],
+] as const)("POST /v1/waits/{wait_id}/%s", (path, method, schema) => {
+  const answered = { wait: ITEM, receipt_id: crypto.randomUUID() };
   const post = (service: Partial<WatchService>, id: string, csrf = true) =>
-    app(service).request(`/v1/waits/${id}/cancel`, {
+    app(service).request(`/v1/waits/${id}/${path}`, {
       method: "POST",
       headers: signedIn(csrf),
     });
 
-  test("answers the service's cancel for the wait given, and only with the CSRF header", async () => {
+  test("answers the service's for the wait given, and only with the CSRF header", async () => {
     const asked: string[] = [];
     const service: Partial<WatchService> = {
-      cancel: async (_caller, id) => {
+      [method]: async (_caller: unknown, id: string) => {
         asked.push(id);
-        return cancelled;
+        return answered;
       },
     };
     const response = await post(service, WAIT);
     expect(response.status).toBe(200);
-    expect(cancelWaitResponseSchema.parse(await response.json())).toEqual(
-      cancelled,
-    );
+    expect(schema.parse(await response.json())).toEqual(answered);
     expect((await post(service, WAIT, false)).status).toBe(403);
     expect(asked).toEqual([WAIT]);
   });
@@ -375,16 +377,16 @@ describe("POST /v1/waits/{wait_id}/cancel", () => {
       }),
     };
     const response = await app(
-      { cancel: async () => cancelled },
+      { [method]: async () => answered },
       unused,
       {},
       names,
-    ).request(`/v1/waits/${WAIT}/cancel`, {
+    ).request(`/v1/waits/${WAIT}/${path}`, {
       method: "POST",
       headers: signedIn(),
     });
-    expect(cancelWaitResponseSchema.parse(await response.json())).toEqual({
-      ...cancelled,
+    expect(schema.parse(await response.json())).toEqual({
+      ...answered,
       wait: { ...ITEM, agent_id: null },
     });
   });
@@ -394,7 +396,7 @@ describe("POST /v1/waits/{wait_id}/cancel", () => {
     for (const [code, status] of REFUSALS) {
       const response = await post(
         {
-          cancel: async () => {
+          [method]: async () => {
             throw new SessionServiceError(code, "refused");
           },
         },

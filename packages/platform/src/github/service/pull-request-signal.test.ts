@@ -58,6 +58,18 @@ describe("what a delivery says may be new", () => {
     ).toEqual(on([12]));
   });
 
+  test("one merged or closed says so, whoever did it, and no other event does", () => {
+    const of = (event: string, action: string) =>
+      pullRequestSignalOf(event, {
+        action,
+        repository,
+        sender: app,
+        pull_request: { number: 12 },
+      });
+    expect(of("pull_request", "closed")).toEqual({ ...on([12]), closed: true });
+    expect(of("pull_request", "synchronize")).toEqual(on([12]));
+  });
+
   test("finished checks name their commit, and the pull requests GitHub lists", () => {
     const suite = { head_sha: SHA, pull_requests: [{ number: 3 }] };
     const checks = (action: string) =>

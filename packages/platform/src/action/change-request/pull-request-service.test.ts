@@ -674,6 +674,29 @@ describe("whom the tail names", () => {
     expect(unlinked + nobody).not.toContain("Co-authored-by");
   });
 
+  test("the caller's GitHub name and GitHub as the place, for a session called there", async () => {
+    const called = (linked: boolean) =>
+      bodyWith({
+        attribution: { ...LINKED, trigger: "github" },
+        requester: {
+          turn: {
+            userId: "user-2",
+            channel: null,
+            caller: { id: "99", login: "mona", linked },
+          },
+          links,
+        },
+      });
+    const body = await called(true);
+    expect(body).toContain("- Trigger: github\n");
+    expect(body).toContain("- Requested by: mona (GitHub)\n");
+    expect(body).toContain(
+      "Co-authored-by: mona <99+mona@users.noreply.github.com>",
+    );
+    expect(body).not.toMatch(/@mona|hubot/);
+    expect(await called(false)).not.toContain("Co-authored-by");
+  });
+
   test("the starter, when the turn that pushed is not on record", async () => {
     const world = pullRequestWorld({
       requester: { turn: { userId: "user-2", channel: "slack" }, links },

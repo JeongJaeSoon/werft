@@ -33,7 +33,7 @@ import type {
   SourceNameHolder,
 } from "../ports/skill-repository-store.ts";
 import {
-  type GitHubSkillReader,
+  type GitHubSkillReaders,
   type GitHubSkillRepository,
   publicReadingInstallation,
   SKILL_CHECK_LEASE_MS,
@@ -60,7 +60,7 @@ import { skillRepositoryView, skillView } from "./skill-repository-views.ts";
 export type SkillRepositoryServiceDeps = {
   authorization: AuthorizationPolicy;
   store: SkillRepositoryStore;
-  reader: GitHubSkillReader;
+  readers: GitHubSkillReaders;
   /** The workspace's author App connections, with their keys. */
   apps: (workspaceId: string) => Promise<GitHubAppCredential[]>;
   /** Every installation of an App; one of them reads public repositories. */
@@ -201,7 +201,7 @@ function accepted<R extends { outcome: string }>(
 }
 
 export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
-  const { store, reader, authorization } = deps;
+  const { store, readers, authorization } = deps;
   const now = deps.now ?? (() => new Date());
   const leaseMs = deps.leaseMs ?? SKILL_CHECK_LEASE_MS;
   const answerMs = deps.answerMs ?? SKILL_CHECK_ANSWER_MS;
@@ -512,7 +512,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           }
         }
         if (reading !== null) {
-          github = await reader.repository(
+          github = await readers[reading.access].repository(
             reading.app,
             reading.installationId,
             owner,
@@ -697,7 +697,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       }
       let commit: string | null;
       try {
-        commit = await reader.resolve(
+        commit = await readers[before.access].resolve(
           app,
           reached.installationId,
           before.repositoryId,
@@ -786,7 +786,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           }
         }
         if (reading !== null) {
-          github = await reader.repositoryById(
+          github = await readers.installation.repositoryById(
             reading.app,
             reading.installationId,
             before.repositoryId,

@@ -13,7 +13,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
-import { createPostgresWaitReadStore, runWaitWakes } from "../index.ts";
+import {
+  createPostgresWaitListStore,
+  createPostgresWaitReadStore,
+  runWaitWakes,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -52,7 +56,6 @@ import {
   waitSession,
   waitWorld,
 } from "../testing/waits.ts";
-import { createPostgresWaitListStore } from "./wait-list.ts";
 import { moveWait } from "./wait-store.ts";
 
 /** The console's list of the waits armed in sessions, and [Turn off]. */
@@ -291,6 +294,13 @@ describe("the waits a scope lists", () => {
       for (const who of [world.asker, ...Object.values(outside)]) {
         expect(await told(viewerOf(who))).toEqual(NOTHING);
         expect(await told(viewerOf(who, [randomUUID()]))).toEqual(NOTHING);
+      }
+      // Whom Slack is asked about, and in which channel, as one is turned on.
+      for (const id of [open, ended]) {
+        expect(await store().askerOf({ workspaceId, id })).toEqual({
+          userId: idOf(world.asker),
+          channelIds: ["C0WAIT"],
+        });
       }
     });
 

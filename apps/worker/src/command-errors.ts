@@ -2,6 +2,8 @@ import type { ToldError, ToldErrorsResponse } from "@werft-ai/contracts";
 import { agentErrorJson } from "@werft-ai/contracts/agent-error";
 import type { EndedCommand } from "@werft-ai/runtime-core";
 import {
+  compareVersions,
+  isPrerelease,
   type Requirement,
   unsatisfiedRequirements,
 } from "./unsatisfied-requirements.ts";
@@ -14,6 +16,8 @@ const SLACK_MS = 2_000;
 const TOLD_MAX = 10;
 
 export const STOPPED_LINE = "[Werft] While this command ran:";
+export const WAITING_LINE =
+  "[Werft] Version lists here leave such releases out, so the newest version one shows may not be the registry's latest. When you say which version is the latest, or that a version does not exist, also name the release above and the day it can be installed from.";
 
 // PyPI writes one name with either mark, and a file as its package, version
 // and platform joined by the same one.
@@ -69,6 +73,43 @@ function soonestFor(
     .sort((a, b) => hadFrom(a) - hadFrom(b))[0];
 }
 
+/** A command that looks at which versions a package has. */
+const LOOKS =
+  /\b(?:view|info|show|index|versions?|outdated|list|search|latest|registry|pypi|rubygems)\b/;
+/** An output that says a version is not there. */
+const MISSES =
+  /\bno (?:matching |such )?(?:versions?|distribution|candidates?)\b|\bcould not find\b|\bselect a version\b|\bunknown revision\b/;
+
+/**
+ * Of each package whose versions the command looked at, or did not find the
+ * one it asked for, the highest release that waits: no list here shows it.
+ */
+function newestWaiting(
+  command: string,
+  output: string,
+  missed: readonly Requirement[],
+  errors: readonly ToldError[],
+): ToldError[] {
+  const looks = LOOKS.test(command);
+  const misses = MISSES.test(output);
+  const newest = new Map<string, ToldError>();
+  for (const one of errors) {
+    const [name, version] = one.names;
+    if (name === undefined || version === undefined) continue;
+    if (one.error.code !== "release_too_new" || isPrerelease(version)) continue;
+    const key = plain(name);
+    const asked =
+      (looks && names(`${command}\n${output}`, name)) ||
+      (misses && names(command, name)) ||
+      missed.some((requirement) => plain(requirement.name) === key);
+    const held = newest.get(key)?.names[1];
+    if (asked && (held === undefined || compareVersions(version, held) > 0)) {
+      newest.set(key, one);
+    }
+  }
+  return [...newest.values()];
+}
+
 const lineOf = ({ error }: ToldError) => agentErrorJson(error);
 
 /**
@@ -87,13 +128,22 @@ export async function commandErrors(
   ]).catch(() => undefined);
   const errors = told?.errors ?? [];
   const said = plain(`${command}\n${output}`);
-  const wanted = unsatisfiedRequirements(output).flatMap(
+  const missed = unsatisfiedRequirements(output);
+  const wanted = missed.flatMap(
     (requirement) => soonestFor(requirement, errors) ?? [],
   );
+  const about = errors.filter((one) => wanted.includes(one) || isOf(one, said));
+  const waiting = newestWaiting(
+    plain(command),
+    plain(output),
+    missed,
+    errors,
+  ).filter(({ names: [name] }) => !about.some((one) => one.names[0] === name));
+  wanted.push(...waiting);
   const lines = [
     ...new Set(
       errors
-        .filter((one) => wanted.includes(one) || isOf(one, said))
+        .filter((one) => waiting.includes(one) || about.includes(one))
         .map(lineOf),
     ),
   ];
@@ -103,7 +153,9 @@ export async function commandErrors(
   const kept = [...lines.filter((line) => !first.has(line)), ...first].slice(
     -TOLD_MAX,
   );
-  return [STOPPED_LINE, ...lines.filter((line) => kept.includes(line))].join(
-    "\n",
-  );
+  return [
+    STOPPED_LINE,
+    ...lines.filter((line) => kept.includes(line)),
+    ...(waiting.length > 0 ? [WAITING_LINE] : []),
+  ].join("\n");
 }

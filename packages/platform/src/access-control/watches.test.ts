@@ -15,6 +15,7 @@ import type { WatchItem } from "@werft-ai/contracts/watches-api";
 import { testCaller } from "@werft-ai/testkit/callers";
 import type { PageRow } from "../conversations/ports/follow-up-store.ts";
 import type { InboundEvent } from "../inbound/ports/inbound-event-store.ts";
+import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
 import type {
   StoppedWait,
   WaitListed,
@@ -133,6 +134,7 @@ function wait(overrides: Partial<WaitListed> = {}): WaitListed {
     expiresAt: new Date(Date.UTC(2026, 11, 21)),
     heldAt: null,
     endedAt: null,
+    canTurnOn: false,
     thread: { teamId: "T0WAIT", channelId: "C0WAIT", ts: "1700000000.0001" },
     note: "fix the failing test",
     events: [],
@@ -162,10 +164,12 @@ function service(
   waits: PageRow<WaitListed>[],
   timed: Timed = { rows: [], open: 0, ended: 0 },
   goesOn = false,
+  membership: ChannelMembership = "member",
 ) {
   const asked: WaitListScope[] = [];
   const timedPages: unknown[] = [];
   const cancelled: WaitId[] = [];
+  const turnedOn: WaitId[] = [];
   const store: WaitListStore = {
     page: async ({ state: _, cursor: __, limit, ...scope }) => {
       asked.push(scope);
@@ -193,6 +197,11 @@ function service(
             turnGoesOn: goesOn,
           };
     },
+    askerOf: async () => ({ userId: ASKER, channelIds: [CHANNEL] }),
+    turnOnAudited: async ({ id }) => {
+      turnedOn.push(id);
+      return { wait: wait({ followsReviews: true }), receiptId: RECEIPT };
+    },
   };
   const watches = createWatchService({
     authorization,
@@ -205,8 +214,12 @@ function service(
         [ADMIN, READER].includes(caller.actor?.userId as UserId),
     },
     waits: store,
+    members: {
+      membership: async ({ userId, channelId }) =>
+        userId === ASKER && channelId === CHANNEL ? membership : "member",
+    },
   });
-  return { watches, asked, timedPages, cancelled };
+  return { watches, asked, timedPages, cancelled, turnedOn };
 }
 
 const at = <T>(when: string, row: T): PageRow<T> => ({
@@ -630,4 +643,90 @@ describe("who turns a wait off", () => {
     expect(await cancel(testCaller(WORKSPACE), row.id)).toBe("FORBIDDEN");
     expect(cancelled).toEqual([]);
   });
+
+  test("whoever may turn one off may turn it on again, and no one else: in the console and in Slack", async () => {
+    const off = { state: "ended", followsReviews: true, canTurnOn: true };
+    const own = wait(off as Partial<WaitListed>);
+    const hidden = wait({
+      ...(off as Partial<WaitListed>),
+      place: { sessionId: PRIVATE_SESSION },
+    });
+    const { watches, cancelled, turnedOn } = service([
+      at("2", own),
+      at("1", hidden),
+    ]);
+    const answers: Record<string, string> = {};
+    for (const [who, caller] of [
+      ["manager", person(ADMIN)],
+      ["asker", person(ASKER)],
+      ["reader", person(READER)],
+      ["member", person(MEMBER)],
+      ["stranger", person(STRANGER)],
+      ["key", testCaller(WORKSPACE)],
+      ["asker in Slack", inSlack(ASKER, true)],
+      ["asker in Slack, no link", inSlack(ASKER, false)],
+      ["member in Slack", inSlack(MEMBER, true)],
+    ] as const) {
+      answers[who] = await codeOf(watches.turnOn(caller, own.id));
+      expect(await codeOf(watches.cancel(caller, own.id))).toBe(
+        answers[who] as string,
+      );
+      expect(await codeOf(watches.turnOn(caller, hidden.id))).not.toBe("ok");
+    }
+    expect(answers).toEqual({
+      manager: "ok",
+      asker: "ok",
+      reader: "FORBIDDEN",
+      member: "NOT_FOUND",
+      stranger: "NOT_FOUND",
+      key: "FORBIDDEN",
+      "asker in Slack": "ok",
+      "asker in Slack, no link": "FORBIDDEN",
+      "member in Slack": "NOT_FOUND",
+    });
+    expect(turnedOn).toEqual([own.id, own.id, own.id]);
+    expect(turnedOn).toEqual(cancelled);
+  });
+
+  test("one that may be turned on again says so, and the answer is the one that goes on", async () => {
+    const off = wait({ state: "ended", followsReviews: true, canTurnOn: true });
+    const { watches } = service([at("2", off), at("1", wait())]);
+    const { items } = await watches.list(person(ADMIN), QUERY);
+    const waits = items.map((item) => item.type === "wait" && item.wait);
+    expect(waits[0]).toMatchObject({ can_turn_on: true });
+    expect(waits[1]).not.toHaveProperty("can_turn_on");
+    const on = await watches.turnOn(person(ASKER), off.id);
+    expect(on).toMatchObject({
+      receipt_id: RECEIPT,
+      wait: { state: "waiting" },
+    });
+    expect(on.wait).not.toHaveProperty("can_turn_on");
+  });
+
+  test.each([
+    ["their own", ASKER],
+    ["a manager's", ADMIN],
+  ])(
+    "is not turned on while who asked is not in the private channel it is behind, at %s press, which learns only that",
+    async (_, by) => {
+      const off = wait({
+        state: "ended",
+        followsReviews: true,
+        canTurnOn: true,
+      });
+      const as = (membership: ChannelMembership) =>
+        service([at("1", off)], undefined, false, membership);
+      const left = as("not_member");
+      const answer = await left.watches.turnOn(person(by), off.id);
+      expect(answer).toEqual({
+        receipt_id: null,
+        wait: expect.objectContaining({ state: "ended", can_turn_on: true }),
+      });
+      const unknown = as("unconfirmed");
+      expect(await codeOf(unknown.watches.turnOn(person(by), off.id))).toBe(
+        "BACKEND_UNAVAILABLE",
+      );
+      expect([...left.turnedOn, ...unknown.turnedOn]).toEqual([]);
+    },
+  );
 });

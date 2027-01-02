@@ -124,17 +124,19 @@ import {
 // to check (next_check_at null) until a pass judges it: the reconciler's, or
 // the Slack role's for one armed in a conversation (topic-wakes.ts).
 
+/** What is asked of other domains to tell whether who asked still may. */
+export type AskerParts = CutTurnRequesterParticipation & AskerKindParticipation;
+
 /** What a wait asks other domains to judge a wake. */
-export type WaitWakeParts = CutTurnRequesterParticipation &
-  AskerKindParticipation & {
-    /** The agent's own budget as it stands, null for none. */
-    budgetOf(
-      tx: Database,
-      workspaceId: string,
-      agentId: string,
-    ): Promise<Parameters<typeof budgetTakesWork>[0]>;
-    tell: WaitNotices;
-  };
+export type WaitWakeParts = AskerParts & {
+  /** The agent's own budget as it stands, null for none. */
+  budgetOf(
+    tx: Database,
+    workspaceId: string,
+    agentId: string,
+  ): Promise<Parameters<typeof budgetTakesWork>[0]>;
+  tell: WaitNotices;
+};
 
 type SessionRow = typeof sessions.$inferSelect;
 type PlacedWait = SessionWait | TopicWait;
@@ -172,6 +174,29 @@ const askerUserIdOf = (
     ? (place?.requesterUserId ?? null)
     : wait.askerRoot.requester_id;
 
+/**
+ * Who the wait is for and the private channels its session sits behind, whose
+ * members are Slack's to say; null for one of no person.
+ */
+export async function askerBehindChannels(
+  db: Database,
+  wait: SessionWait,
+): Promise<DueWait["asker"]> {
+  const shares = createPostgresSessionShareStore(db);
+  const place = await turnRowPlace(
+    db,
+    (owner, id) => shares.privateChannels(owner, id),
+    (await armingTurnOf(db, wait)).id,
+  );
+  const userId = askerUserIdOf(wait, place);
+  if (place === null || !userId) return null;
+  // Not its code channel: the thread it left is still heard.
+  const channelIds = place.channels.flatMap((channel) =>
+    channel.openedFromChannelId === undefined ? [channel.channelId] : [],
+  );
+  return { userId, channelIds };
+}
+
 async function agentActive(tx: Database, agentId: string): Promise<boolean> {
   const [agent] = await tx
     .select({ status: agents.status })
@@ -187,12 +212,12 @@ async function agentActive(tx: Database, agentId: string): Promise<boolean> {
  * while the agent is paused, which says nothing of them. `root` is who they
  * are now, for the turn that carries their request on.
  */
-async function askerStands(
+export async function askerStands(
   tx: Database,
   wait: SessionWait,
   session: Pick<SessionRow, "id" | "workspaceId" | "agentReleaseId">,
   armedBy: typeof turns.$inferSelect,
-  parts: WaitWakeParts,
+  parts: AskerParts,
 ): Promise<{ stands: "yes" | "no" | "agent_paused"; root: PushRoot }> {
   const { root, judged } = await askerNow(
     tx,
@@ -395,8 +420,6 @@ export function createPostgresWaitReadStore(
   /** Without it, what happened waits for the reconciler's pass to judge it. */
   sessionBudget?: () => Promise<SessionBudget>,
 ): WaitReadStore {
-  const shares = createPostgresSessionShareStore(db);
-
   async function leaseDue(
     limit: number,
     leaseMs: number,
@@ -545,30 +568,13 @@ export function createPostgresWaitReadStore(
       .where(eq(sessions.id, sessionId));
     if (session === undefined) return null;
     const armedBy = await armingTurnOf(db, wait);
-    const place = await turnRowPlace(
-      db,
-      (owner, id) => shares.privateChannels(owner, id),
-      armedBy.id,
-    );
-    const userId = askerUserIdOf(wait, place);
     const claimed = {
       id: wait.id,
       workspaceId: wait.workspaceId,
       agentId: wait.agentId,
       sessionId,
       leasedUntil,
-      asker:
-        place && userId
-          ? {
-              userId,
-              // Not its code channel: the thread it left is still heard.
-              channelIds: place.channels.flatMap((channel) =>
-                channel.openedFromChannelId === undefined
-                  ? [channel.channelId]
-                  : [],
-              ),
-            }
-          : null,
+      asker: await askerBehindChannels(db, wait),
     };
     const { stands } = await askerStands(db, wait, session, armedBy, parts);
     if (stands === "no") await endAskerGone(claimed);

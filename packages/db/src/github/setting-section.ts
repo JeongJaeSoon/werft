@@ -46,15 +46,18 @@ export async function repositoryRowsIn(tx: Database): Promise<RepositoryRow[]> {
 /**
  * Writes the numbers of `numbersByName` on the repositories' own rows. Before
  * every write that changes which repository the console App's row of a name is,
- * or adds or removes a row, so that none changes a number once known.
+ * or adds or removes a row, so that none changes a number once known. Answers
+ * how many it wrote.
  */
-export async function keepNumbersByName(tx: Database): Promise<void> {
-  for (const [id, githubId] of await numbersByName(tx)) {
+export async function keepNumbersByName(tx: Database): Promise<number> {
+  const numbers = await numbersByName(tx);
+  for (const [id, githubId] of numbers) {
     await tx
       .update(catalogRepositories)
       .set({ githubRepositoryId: githubId })
       .where(eq(catalogRepositories.id, id));
   }
+  return numbers.size;
 }
 
 export async function insertRepositoryRow(

@@ -1,6 +1,7 @@
 import type { GitHubAppCredential } from "../../github/ports/github-app-store.ts";
 import type { BundleInputFile } from "../bundles/bundle-validator.ts";
 import type { SkillSyncIssue } from "../ports/skill-git-source-store.ts";
+import type { SkillRepository } from "../ports/skill-repository-store.ts";
 
 // How a skill repository's check reads GitHub: the reader port, its shapes,
 // and the timings of the check and the daily pass.
@@ -96,14 +97,16 @@ export interface GitHubSkillReader {
     repositoryId: number,
     shas: readonly string[],
   ): Promise<Map<string, Uint8Array>>;
-  /** Whether `ref` names a branch, and not a tag or a commit. */
-  isBranch(
-    app: AppKey,
-    installationId: number,
-    repositoryId: number,
-    ref: string,
-  ): Promise<boolean>;
 }
+
+/**
+ * The reader of each way a repository is read. `public` holds no permission
+ * to contents, so GitHub answers it with those of public repositories alone.
+ */
+export type GitHubSkillReaders = Record<
+  SkillRepository["access"],
+  GitHubSkillReader
+>;
 
 export const SKILL_CHECK_LEASE_MS = 5 * 60_000;
 export const SKILL_DAILY_INTERVAL_MS = 24 * 60 * 60_000;

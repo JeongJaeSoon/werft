@@ -179,10 +179,17 @@ export const watchedWaitsKo = {
   "waits.off.repliesOf": "{pr} 자동 응답 끄기",
   "waits.off.titleReplies": "이 PR의 자동 응답을 끌까요?",
   "waits.off.bodyReplies":
-    "리뷰가 달리거나 CI가 실패해도 이 세션이 스스로 이어서 일하지 않습니다. 세션은 멈추지 않고, 세션에서 부탁하면 그때 봅니다.",
+    "리뷰가 달리거나 CI가 실패해도 이 세션이 스스로 이어서 일하지 않습니다. 세션은 멈추지 않고, 세션에서 부탁하면 그때 봅니다. PR이 열려 있는 동안 세션에서 다시 켤 수 있습니다.",
   "waits.off.doneReplies": "자동 응답을 껐습니다.",
   "waits.off.doneRepliesAtWork":
     "자동 응답을 껐습니다. 지금 하던 일은 끝까지 합니다.",
+  "waits.turnOn.replies": "자동 응답 켜기",
+  "waits.turnOn.repliesOf": "{pr} 자동 응답 켜기",
+  "waits.turnOn.done":
+    "자동 응답을 켰습니다. 지금부터 오는 리뷰와 CI 실패에 이어서 일합니다.",
+  "waits.turnOn.notOff": "이미 켜져 있거나, 지금은 켤 수 없는 PR입니다.",
+  "waits.turnOn.notNow":
+    "지금은 이 PR의 자동 응답을 켤 수 없습니다. 할 일이 있으면 세션에 적어 주세요.",
   "waits.events.earlier": "이전 소식 {count}개 더 보기",
 } as const;
 
@@ -373,10 +380,18 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.off.repliesOf": "Turn off auto-replies on {pr}",
   "waits.off.titleReplies": "Turn off auto-replies on this pull request?",
   "waits.off.bodyReplies":
-    "The session no longer goes on by itself after a review or a CI failure. It does not stop: ask it in the session and it looks then.",
+    "The session no longer goes on by itself after a review or a CI failure. It does not stop: ask it in the session and it looks then. You can turn this on again in the session while the pull request is open.",
   "waits.off.doneReplies": "Turned off auto-replies.",
   "waits.off.doneRepliesAtWork":
     "Turned off auto-replies. The agent finishes the work it is on.",
+  "waits.turnOn.replies": "Turn on auto-replies",
+  "waits.turnOn.repliesOf": "Turn on auto-replies on {pr}",
+  "waits.turnOn.done":
+    "Turned on auto-replies. The session goes on with the reviews and CI failures that come from now on.",
+  "waits.turnOn.notOff":
+    "Auto-replies are already on, or cannot be turned on for this pull request now.",
+  "waits.turnOn.notNow":
+    "Auto-replies on this pull request cannot be turned on now. If there is something to do, say so in the session.",
   "waits.events.earlier": "Show {count} earlier",
 };
 
@@ -566,9 +581,17 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.off.repliesOf": "{pr} の自動対応をオフにする",
   "waits.off.titleReplies": "この PR の自動対応をオフにしますか？",
   "waits.off.bodyReplies":
-    "レビューが付いたり CI が失敗したりしても、このセッションは自動で続けなくなります。セッションは止まらず、セッションで頼めばそのとき確認します。",
+    "レビューが付いたり CI が失敗したりしても、このセッションは自動で続けなくなります。セッションは止まらず、セッションで頼めばそのとき確認します。PR が開いている間は、セッションでもう一度オンにできます。",
   "waits.off.doneReplies": "自動対応をオフにしました。",
   "waits.off.doneRepliesAtWork":
     "自動対応をオフにしました。進行中の作業は最後まで行います。",
+  "waits.turnOn.replies": "自動対応をオンにする",
+  "waits.turnOn.repliesOf": "{pr} の自動対応をオンにする",
+  "waits.turnOn.done":
+    "自動対応をオンにしました。これから届くレビューと CI の失敗に続けて対応します。",
+  "waits.turnOn.notOff":
+    "すでにオンになっているか、今はオンにできない PR です。",
+  "waits.turnOn.notNow":
+    "今はこの PR の自動対応をオンにできません。頼みたいことがあれば、セッションに書いてください。",
   "waits.events.earlier": "以前の知らせをあと {count} 件表示",
 };

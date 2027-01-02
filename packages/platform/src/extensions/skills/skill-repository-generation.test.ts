@@ -100,7 +100,10 @@ function setup(answer: "mismatch" | "through") {
   const service = createSkillRepositoryService({
     authorization: createAuthorizationPolicy({}),
     store: store as SkillRepositoryStore,
-    reader: reader as GitHubSkillReader,
+    readers: {
+      installation: reader as GitHubSkillReader,
+      public: reader as GitHubSkillReader,
+    },
     apps: async () => [{ id: CONNECTION } as never],
     installations: async () => [],
     // Covered only while "App 설치로 읽기" runs; else read as public.

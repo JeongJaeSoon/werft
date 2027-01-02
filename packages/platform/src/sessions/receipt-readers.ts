@@ -290,6 +290,7 @@ export const RECEIPT_READERS: Record<ReceiptOperation, Readers> = {
     "delete_memory_again",
     "cancel_follow_up",
     "cancel_wait",
+    "turn_on_wait",
   ),
   ...read(
     { ...onAgent, ...ofWorkspace },

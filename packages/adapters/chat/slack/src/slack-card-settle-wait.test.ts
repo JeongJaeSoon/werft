@@ -41,8 +41,12 @@ async function settleWith(
   {
     stopped = false,
     heldForWords = false,
+    canTurnOn = false,
+    repliesOff = canTurnOn,
     rendered = null,
   }: {
+    canTurnOn?: boolean;
+    repliesOff?: boolean;
     stopped?: boolean;
     heldForWords?: boolean;
     rendered?: SurfaceCardClaim["rendered"];
@@ -63,6 +67,8 @@ async function settleWith(
       pullRequestNumber: 412,
       endReason,
       expiresAt: new Date("2026-10-10T03:00:00Z"),
+      canTurnOn,
+      repliesOff,
       stopped,
       heldForWords,
       ...(heldForWords ? { dueAt: new Date("2026-10-09T03:00:00Z") } : {}),
@@ -163,6 +169,38 @@ describe("the line of a wait in the card settle pass", () => {
       });
     },
   );
+
+  test("once turned off, one that may be turned on again says so over its [Turn on], and goes when it may not", async () => {
+    const calls = await settleWith("cancelled_by_person", undefined, {
+      canTurnOn: true,
+    });
+    expect(edited(calls)).toEqual({
+      text: "PR #412의 자동 응답이 꺼져 있습니다. 켜면 그때부터 오는 리뷰와 CI 실패에 이어서 일합니다.",
+      rendered: "waitOff",
+      button: false,
+    });
+    const [, edit] = calls[0] as [string, { blocks: unknown[] }];
+    expect(JSON.stringify(edit.blocks)).toContain("wait.turn_on");
+    expect(
+      await settleWith("cancelled_by_person", undefined, {
+        rendered: "waitOff",
+      }),
+    ).toEqual(GONE);
+  });
+
+  test("while a review someone asked for is waited for, the post says it is off and when it may be turned on, with no button", async () => {
+    const calls = await settleWith("cancelled_by_person", undefined, {
+      repliesOff: true,
+      rendered: "waitOff",
+    });
+    expect(edited(calls)).toEqual({
+      text: "PR #412의 자동 응답이 꺼져 있습니다. 부탁받은 일로 이 PR의 리뷰를 기다리고 있어서, 그 일이 끝나면 다시 켤 수 있습니다.",
+      rendered: "waitOffHeld",
+      button: false,
+    });
+    const [, edit] = calls[0] as [string, { blocks: unknown[] }];
+    expect(JSON.stringify(edit.blocks)).not.toContain("wait.turn_on");
+  });
 
   test.each([
     ["an edit", null, { stopped: true }, "updateMessage"],

@@ -18,6 +18,7 @@ import {
   slackOwnAccountText,
   type TaskProposalStartResult,
   type WaitTurnOffResult,
+  type WaitTurnOnResult,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -119,6 +120,7 @@ let dockerBlock: Awaited<ReturnType<DockerBlocker["block"]>> | Error;
 let routineResume: RoutineResumeResult | Error;
 let lookBackStop: LookBackStopResult | Error;
 let waitTurnOff: WaitTurnOffResult | Error;
+let waitTurnOn: WaitTurnOnResult | Error;
 let presserLocale: "ko" | "ja" | "en";
 let progressLinks: Record<string, SurfaceProgressLink>;
 // The cards the outbox posted: a row with no `card` stands for any request.
@@ -175,6 +177,7 @@ beforeEach(() => {
   routineResume = "resumed";
   lookBackStop = "stopped";
   waitTurnOff = "turned_off";
+  waitTurnOn = "turned_on";
   presserLocale = "en";
   recorded = [];
   postedCards = [
@@ -555,6 +558,11 @@ function deps(): SlackInteractionDeps {
         calls.push({ method: "wait_turn_off", args: [input] });
         if (waitTurnOff instanceof Error) throw waitTurnOff;
         return waitTurnOff;
+      },
+      turnOn: async (input) => {
+        calls.push({ method: "wait_turn_on", args: [input] });
+        if (waitTurnOn instanceof Error) throw waitTurnOn;
+        return waitTurnOn;
       },
     },
     home: {
@@ -2234,6 +2242,54 @@ describe("the [Turn off] button on a wait's line", () => {
     async (result, text, link) => {
       waitTurnOff = result;
       await send(press("wait.turn_off", { w: crypto.randomUUID() }));
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      const sent = JSON.stringify(told[0]?.args);
+      expect(sent).toContain(text);
+      expect(sent).toContain(LINKED);
+      if (link === null) expect(sent).not.toContain("https://app.example");
+      else expect(sent).toContain(link);
+    },
+  );
+});
+
+describe("the [Turn on] button on the line of one turned off", () => {
+  test("a press turns the named wait on, and nothing off, as its presser", async () => {
+    const waitId = crypto.randomUUID();
+    const outcome = await send(press("wait.turn_on", { w: waitId }));
+    expect((outcome as { result: string }).result).toBe("wait:turned_on");
+    expect(called("wait_turn_on").map((c) => c.args[0])).toEqual([
+      expect.objectContaining({
+        agentId: AGENT,
+        slackUserId: LINKED,
+        channelId: CHANNEL,
+        waitId,
+      }),
+    ]);
+    expect(called("wait_turn_off")).toEqual([]);
+  });
+
+  test.each([
+    ["turned_on", "Auto-replies are on", null],
+    ["not_off", "Already on, or not possible for this PR now", null],
+    ["not_now", "Auto-replies on this PR cannot be turned on now", null],
+    [
+      "unlinked",
+      "Only people with a linked Slack account can turn this on",
+      "https://app.example/settings/linked-accounts",
+    ],
+    [
+      "refused",
+      "Only the person who asked can turn this on here",
+      `https://app.example/agents/${AGENT}?tab=routines#watching`,
+    ],
+    ["unavailable", "This could not be turned on right now", null],
+    [new Error("gone"), "This could not be turned on right now", null],
+  ] as const)(
+    "%s is told to the presser alone, with the page to go on from",
+    async (result, text, link) => {
+      waitTurnOn = result;
+      await send(press("wait.turn_on", { w: crypto.randomUUID() }));
       const told = called("ephemeral");
       expect(told).toHaveLength(1);
       const sent = JSON.stringify(told[0]?.args);

@@ -17,6 +17,7 @@ import {
   createGitHubMcpServer,
   type GitHubAgentContextReader,
   type GitHubPinStore,
+  type GitHubSkillReaders,
   type PushScanner,
 } from "@werft-ai/platform";
 import {
@@ -95,13 +96,14 @@ export function wireGitHubManifestConverter(deps: {
   return createGitHubManifestConverter({ logger: deps.logger });
 }
 
-export function wireGitHubSkillReader(deps: {
+export function wireGitHubSkillReaders(deps: {
   logger: StructuredLogger;
-}): ReturnType<typeof createGitHubSkillReader> {
-  return createGitHubSkillReader({
-    logger: deps.logger,
-    bound: currentDeadline,
-  });
+}): GitHubSkillReaders {
+  const options = { logger: deps.logger, bound: currentDeadline };
+  return {
+    installation: createGitHubSkillReader(options),
+    public: createGitHubSkillReader({ ...options, publicOnly: true }),
+  };
 }
 
 export interface GitHubConnectionsDeps {

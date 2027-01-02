@@ -92,6 +92,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   waitTurnOff: "wait.turn_off",
   /**
+   * [Turn on] on the same line once the replies on a session's pull request
+   * were turned off, with the same value.
+   */
+  waitTurnOn: "wait.turn_on",
+  /**
    * [Wait again] beside what a restart ended, in the thread's line of it. Its
    * value is a {@link slackRearmValueSchema}.
    */
@@ -204,7 +209,7 @@ export const slackRoutineCardValueSchema = z
 /** [View the exchange]'s value: the line it stands on. */
 export const slackHandoffValueSchema = z.object({ h: z.uuid() }).strict();
 
-/** A wait's [Turn off] value. */
+/** A wait's [Turn off] and [Turn on] value. */
 export const slackWaitValueSchema = z.object({ w: z.uuid() }).strict();
 
 /**

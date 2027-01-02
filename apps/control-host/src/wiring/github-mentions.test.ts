@@ -1099,6 +1099,37 @@ describe("called more than once on one issue or pull request", () => {
     expect((await outcomes()).sort()).toEqual(["answered", "received"]);
   });
 
+  test("one is marked as seen while a model is still asked about another", async () => {
+    let decides = (_: MentionJudged) => {};
+    const held = new Promise<MentionJudged>((resolve) => {
+      decides = resolve;
+    });
+    world.judges(({ comment }) =>
+      comment.includes("fix") ? held : replies("Yes."),
+    );
+    const first = world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+    await world.read();
+    const polling = world.replica().start();
+    const seen = async (id: number) => {
+      for (let i = 0; i < 200 && !world.github.seen.includes(id); i += 1) {
+        await Bun.sleep(10);
+      }
+      return world.github.seen.includes(id);
+    };
+    try {
+      polling.wake();
+      expect(await seen(first.id)).toBe(true);
+      const second = world.github.comments(PULL, teammate, `${CALL} is it?`);
+      await world.read();
+      polling.wake();
+      expect(await seen(second.id)).toBe(true);
+    } finally {
+      decides(replies("Done."));
+      await polling.stop();
+    }
+    expect(await outcomes()).toEqual(["answered", "answered"]);
+  });
+
   test("a request with 'stop' after it by the time it is read is never begun, and that is said once", async () => {
     inTurn();
     world.github.comments(ISSUE, teammate, `${CALL} fix this`);
@@ -2374,14 +2405,94 @@ describe("the answer", () => {
     expect(posted()).toEqual([expect.stringContaining(NO_ANSWER)]);
   });
 
-  test("of a session of someone else's names no session", async () => {
-    const sessionId = await held();
-    world.judges(routes());
-    world.github.comments(PULL, await world.writer(), `${CALL} why?`);
-    await world.look();
-    await answered(sessionId, "Because.");
-    expect(posted()).toEqual([expect.stringContaining("Because.")]);
-    expect(posted()[0]).not.toContain(sessionId);
+  describe("opens with the agent's face and name, and a link to its session", () => {
+    const link = (sessionId: string) =>
+      `[View session](<https://werft.example/sessions/${sessionId}>)`;
+    const expectOpens = (
+      body: string | undefined,
+      sessionId: string | null,
+    ) => {
+      const [line] = (body ?? "").split("\n");
+      expect(line).toMatch(/^<img .*\*\*Reviewer\*\*/);
+      if (sessionId === null) expect(line).not.toContain("werft.example");
+      else expect(line).toContain(link(sessionId));
+    };
+    /** As a session a DM starts is kept: its person's alone. */
+    const keptPrivate = (sessionId: string) =>
+      db.insert(sessionShares).values({
+        sessionId,
+        ownerId: world.workspaceId,
+        workspaceId: world.workspaceId,
+        scope: "private",
+      });
+    const may = () => world.writer();
+    const unlinked = () => world.writer({ linked: false });
+
+    test("each time the same person calls", async () => {
+      const sessionId = await asked();
+      await answered(sessionId, "One.");
+      const [{ authorId = 0 } = {}] = await world.mentionsOf();
+      const again = { ...teammate, id: authorId };
+      world.judges(routes());
+      world.github.comments(PULL, again, `${CALL} and now?`);
+      await world.look();
+      await answered(sessionId, "Two.");
+      expect(posted()).toHaveLength(2);
+      for (const body of posted()) expectOpens(body, sessionId);
+    });
+
+    test.each([
+      ["may open it", may, false, true],
+      ["may not open it", may, true, false],
+      ["is nobody in Werft", unlinked, false, false],
+    ] as const)(
+      "of a session another began, where the caller %s",
+      async (_, caller, isPrivate, opens) => {
+        const sessionId = await held();
+        if (isPrivate) await keptPrivate(sessionId);
+        world.judges(routes());
+        world.github.comments(PULL, await caller(), `${CALL} why?`);
+        await world.look();
+        await answered(sessionId, "Because.");
+        expect(posted()).toHaveLength(1);
+        expectOpens(posted()[0], opens ? sessionId : null);
+      },
+    );
+
+    test.each<[string, () => Promise<string | null>]>([
+      ["goes on working", () => world.opened(teammate.caller, PULL)],
+      ["has nothing to do", () => held()],
+      ["is not there", async () => null],
+    ])("as it is answered at once while the session %s", async (_, session) => {
+      const sessionId = await session();
+      world.judges(replies("Yes."));
+      world.github.comments(PULL, teammate, `${CALL} is it so?`);
+      expect(await world.look()).toMatchObject({ outcome: "answered" });
+      expectOpens(posted()[0], sessionId);
+    });
+
+    test.each([
+      ["may open it", may, "멈춰", true],
+      ["is nobody in Werft", unlinked, "멈춰", false],
+      ["names the agent", may, "/reviewer 멈춰", true],
+    ] as const)(
+      "as its work is stopped, where the caller %s",
+      async (_, caller, words, opens) => {
+        const sessionId = await world.opened(teammate.caller, PULL);
+        world.github.comments(PULL, await caller(), `${CALL} ${words}`);
+        expect(await world.look()).toMatchObject({ outcome: "stopped" });
+        expect(posted()).toEqual([expect.stringContaining("멈췄습니다")]);
+        expectOpens(posted()[0], opens ? sessionId : null);
+      },
+    );
+
+    test("as the turn it asked for was stopped elsewhere", async () => {
+      const sessionId = await asked();
+      await endLastTurn(db, sessionId, "cancelled");
+      await world.work();
+      expect(posted()).toHaveLength(1);
+      expectOpens(posted()[0], sessionId);
+    });
   });
 
   test("a turn no comment asked for has none to write", async () => {

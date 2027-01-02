@@ -29,7 +29,7 @@ import {
   sessionPushes,
   sessions,
 } from "../schema.ts";
-import { isPullRequestRow } from "../sessions/index.ts";
+import { isPullRequestRow, readStatesNext } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -539,15 +539,40 @@ export function createPostgresCiStopStore(db: Database): CiStopStore {
   };
 }
 
+/** Outcome `o` is the pull request of work `k`. */
+function itsOutcome(): SQL {
+  return sql`o.session_id = k.session_id
+    AND o.type = 'github_pull_request' AND o.repository_id = k.repository_id
+    AND o.external_id = k.pull_request_number::text`;
+}
+
+/**
+ * The pull request of work `k` was read as merged or closed. A function, as
+ * an import cycle can ask for it before this file has run.
+ */
+export function seenOver(): SQL {
+  return sql`EXISTS (SELECT 1 FROM session_outcomes o
+    WHERE ${itsOutcome()} AND o.state IN ('merged', 'closed'))`;
+}
+
+/**
+ * Has the state of the pull requests read next where GitHub told that one of
+ * `its` work, a condition on `k`, was closed and no wait of it reads that.
+ */
+export const readOverNow = (db: Database, its: SQL) =>
+  readStatesNext(
+    db,
+    sql`EXISTS (SELECT 1 FROM github_work k
+      WHERE ${itsOutcome()} AND ${its} AND k.replies_off_at IS NOT NULL)`,
+  );
+
 /**
  * Ends the work whose pull request was merged or closed, or whose session is
  * over, and gives a session back the one that was opened again. Returns how
  * many rows it changed. Two passes at once change each row once.
  */
 export async function settleWork(db: Database): Promise<number> {
-  const outcome = sql`o.session_id = k.session_id
-    AND o.type = 'github_pull_request' AND o.repository_id = k.repository_id
-    AND o.external_id = k.pull_request_number::text`;
+  const outcome = itsOutcome();
   const sessionOver = sql`(s.source_deleted_at IS NOT NULL
     OR s.admission_state IN (${sqlLiterals(CLOSING_ADMISSION_STATES)}))`;
   const ended = rowsOf(
@@ -558,9 +583,7 @@ export async function settleWork(db: Database): Promise<number> {
         SELECT k.id, CASE WHEN ${sessionOver} THEN 'session_ended'
           ELSE (SELECT o.state FROM session_outcomes o WHERE ${outcome}) END AS reason
         FROM github_work k JOIN sessions s ON s.id = k.session_id
-        WHERE k.ended_at IS NULL AND (${sessionOver} OR EXISTS (
-          SELECT 1 FROM session_outcomes o
-          WHERE ${outcome} AND o.state IN ('merged', 'closed')))
+        WHERE k.ended_at IS NULL AND (${sessionOver} OR ${seenOver()})
         FOR UPDATE OF k SKIP LOCKED) d
       WHERE k.id = d.id RETURNING k.id`),
   );

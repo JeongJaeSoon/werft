@@ -3,6 +3,7 @@ import {
   endLaterWorkOfDeletedAgents,
   endOthersPasswordSessions,
   fillCacheHourWrites,
+  keepRepositoryNumbers,
 } from "@werft-ai/db";
 import { moveWebInputTexts } from "@werft-ai/db/web-input-texts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -19,11 +20,13 @@ export function runStartPasses(
     endLaterWorkOfDeletedAgents: (db: Database) => Promise<number>;
     endOthersPasswordSessions: (db: Database) => Promise<number>;
     moveWebInputTexts: (db: Database) => Promise<number>;
+    keepRepositoryNumbers: (db: Database) => Promise<number>;
   } = {
     fillCacheHourWrites,
     endLaterWorkOfDeletedAgents,
     endOthersPasswordSessions,
     moveWebInputTexts,
+    keepRepositoryNumbers,
   },
 ): void {
   const {
@@ -31,6 +34,7 @@ export function runStartPasses(
     endLaterWorkOfDeletedAgents,
     endOthersPasswordSessions,
     moveWebInputTexts,
+    keepRepositoryNumbers,
   } = passes;
   // Session and model pairs from before the 1-hour cache column; the usage
   // breakdown reads their calls until they are filled.
@@ -92,6 +96,19 @@ export function runStartPasses(
     (error: unknown) => {
       logger.warn(
         "Texts of old web messages could not be moved to their turns; the next start tries again",
+        { error_name: error instanceof Error ? error.name : typeof error },
+      );
+    },
+  );
+  keepRepositoryNumbers(db).then(
+    (repositories) => {
+      if (repositories > 0) {
+        logger.info("GitHub's numbers of repositories kept", { repositories });
+      }
+    },
+    (error: unknown) => {
+      logger.warn(
+        "GitHub's numbers of repositories could not be kept; the next start tries again",
         { error_name: error instanceof Error ? error.name : typeof error },
       );
     },

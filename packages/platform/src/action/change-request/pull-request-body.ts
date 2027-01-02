@@ -493,6 +493,7 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
         ? null
         : await deps.attribution.requesterOfTurn(sessionId, turnSequence);
     if (turn === null) return null;
+    if (turn.caller) return { kind: "caller", ...turn.caller };
     if (turn.userId === null) return { kind: "none" };
     return {
       kind: "person",

@@ -8,6 +8,8 @@ export type GitHubPullRequestSignal = {
   pullRequestNumbers: number[];
   /** The commit whose checks finished; null for any other event. */
   headSha: string | null;
+  /** It was merged or closed. */
+  closed?: true;
 };
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -61,8 +63,12 @@ export function pullRequestSignalOf(
   // What an app writes wakes no one, the platform's own words least of all.
   const byApp = fieldsOf(sender).type === "Bot";
   switch (event) {
-    case "pull_request":
-      return on(pullRequest());
+    case "pull_request": {
+      const signal = on(pullRequest());
+      return signal && action === "closed"
+        ? { ...signal, closed: true }
+        : signal;
+    }
     case "pull_request_review":
     case "pull_request_review_comment":
       return byApp ? null : on(pullRequest());

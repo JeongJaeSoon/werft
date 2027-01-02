@@ -27,6 +27,8 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
+import { watchesApi } from "../../definitions/surface/watches.ts";
+import { serve } from "../../serve.ts";
 import { requireParams, requireQuery } from "../errors.ts";
 
 export function registerWatchRoutes(
@@ -50,6 +52,10 @@ export function registerWatchRoutes(
       params.wait_id,
     );
     return jsonWithSchema(context, cancelWaitResponseSchema, cancelled);
+  });
+
+  serve(router, watchesApi, {
+    turnOnWait: ({ caller, params }) => service.turnOn(caller, params.wait_id),
   });
 
   apiRoute(router, "markWaitSeen", async (context) => {

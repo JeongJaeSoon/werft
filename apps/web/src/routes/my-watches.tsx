@@ -29,6 +29,7 @@ import {
 import {
   type allWatchesQuery,
   askerText,
+  canTurnOn,
   comesDue,
   followUpSince,
   lineOf,
@@ -95,7 +96,10 @@ export function MyWatches({
         )}
         {data && data.ended_count > 0 ? (
           <EndedFold count={data.ended_count}>
-            <EndedItems scope={scope} />
+            <EndedItems
+              scope={scope}
+              turnOff={(watch) => turnOff.button(watch, false)}
+            />
           </EndedFold>
         ) : null}
       </div>
@@ -116,7 +120,13 @@ function NothingWatched() {
   );
 }
 
-function EndedItems({ scope }: { readonly scope: WatchScope }) {
+function EndedItems({
+  scope,
+  turnOff,
+}: {
+  readonly scope: WatchScope;
+  readonly turnOff: (watch: Watch) => ReactNode;
+}) {
   const { t } = useI18n();
   return (
     <WatchPages
@@ -124,18 +134,23 @@ function EndedItems({ scope }: { readonly scope: WatchScope }) {
       loading={<Skeleton lines={2} label={t("agent.followUps.loading")} />}
       empty={<NothingWatched />}
     >
-      {(rows) => <WatchItems rows={rows} />}
+      {(rows) => <WatchItems rows={rows} turnOff={turnOff} ended />}
     </WatchPages>
   );
 }
 
-/** One under another, a line between; an open one has its button and details. */
+/**
+ * One under another, a line between; an open one, or one to turn on again, has
+ * its button and details.
+ */
 function WatchItems({
   rows,
   turnOff,
+  ended = false,
 }: {
   readonly rows: readonly Watch[];
-  readonly turnOff?: (watch: Watch) => ReactNode;
+  readonly turnOff: (watch: Watch) => ReactNode;
+  readonly ended?: boolean;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -191,16 +206,16 @@ function WatchItems({
                 },
               ]
             : []),
-          ...(turnOff
-            ? [
+          ...(ended
+            ? []
+            : [
                 {
                   key: "asker",
                   node: (
                     <span>{t("agent.followUps.askedBy", { name: asker })}</span>
                   ),
                 },
-              ]
-            : []),
+              ]),
           ...(line.slack_thread
             ? [{ key: "thread", node: <WatchThread watch={watch} /> }]
             : []),
@@ -213,9 +228,9 @@ function WatchItems({
           >
             <p
               className={
-                turnOff
-                  ? "m-0 font-medium text-control wrap-anywhere"
-                  : "m-0 text-control wrap-anywhere"
+                ended
+                  ? "m-0 text-control wrap-anywhere"
+                  : "m-0 font-medium text-control wrap-anywhere"
               }
             >
               {watchTitle(t, watch)}
@@ -235,7 +250,7 @@ function WatchItems({
                 </Fragment>
               ))}
             </Text>
-            {turnOff ? (
+            {!ended || canTurnOn(watch) ? (
               <WatchActions watch={watch} asker={asker}>
                 {turnOff(watch)}
               </WatchActions>

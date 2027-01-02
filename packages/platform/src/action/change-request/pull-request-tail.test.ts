@@ -171,6 +171,34 @@ describe("the folded pull request tail", () => {
       expect(result).toContain(forged);
       expect(result.match(/Requested by/g)).toHaveLength(2);
     });
+
+    test.each([
+      ["linked", HUBOT, true, "hubot (GitHub)", 1],
+      ["not linked", HUBOT, false, "hubot (GitHub)", 0],
+      [
+        "outside GitHub's rules",
+        { id: "42", login: "@hubot" },
+        true,
+        "a person (GitHub)",
+        0,
+      ],
+    ] as const)(
+      "a caller on GitHub who is %s is named without a mention, in a tail the next write replaces",
+      (_, github, linked, said, credits) => {
+        const tail = render({
+          requester: { kind: "caller", ...github, linked },
+        });
+        expect(tail).toContain(`- Requested by: ${said}\n</details>`);
+        expect(tail).not.toContain("@hubot");
+        expect(tail.match(/Co-authored-by: hubot </g) ?? []).toHaveLength(
+          credits,
+        );
+        const newer = render({ commit: "b".repeat(40) });
+        expect(withPullRequestTail(`Intro\n\n${tail}`, newer)).toBe(
+          `Intro\n\n${newer}`,
+        );
+      },
+    );
   });
 
   test("an unlinked or keyless starter gets no Co-authored-by", () => {

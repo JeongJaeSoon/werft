@@ -119,7 +119,7 @@ Installing a vulnerable version is not blocked. When a critical or high advisory
 | What you see | Why, and what to do |
 | --- | --- |
 | `packages_off` | **Package downloads** is off for the agent. bun shows this text only with `bun add --verbose` and Bundler only with `--verbose`; pnpm shows just `ERR_PNPM_FETCH_403` and a note about signing in. |
-| No matching version (pip, Bundler, npm) | It may be a new version that is still waiting, or a version known to be malicious. When a waiting version fits the range that was asked for, the version, the reason and when it can be fetched appear below the command's result. |
+| No matching version (pip, Bundler, npm) | It may be a new version that is still waiting, or a version known to be malicious. When a waiting version fits the range that was asked for, the version, the reason and when it can be fetched appear below the command's result. A newer version that is waiting appears there too when the version asked for does not exist or the agent looks at the version list. |
 | `could not be checked` | The package could not be checked, so it was not fetched. If the registry's document is larger than Werft reads, use another package or version. If it broke off while it was read, or the time it was published could not be confirmed, try again later. |
 | Bundler's `the author of … has removed it` | The version in the lockfile is still waiting. |
 | A range such as `1.+` fails in Maven or Gradle | The range resolved to a version that is still waiting. Name a version. |

@@ -144,6 +144,16 @@ export const ofNoPerson = (
 /** The baseline of a wait for a reply: posts after `at` count. */
 export const repliesSince = (at: Date) => ({ since: at.getTime() });
 
+/**
+ * The baseline of one that follows a pull request from `at` on, to the second
+ * GitHub tells. A failure is told by no time of its own, so the one the first
+ * read finds is from before (`checks_before`).
+ */
+export function newsFrom(at: Date): Record<string, number> {
+  const since = Math.floor(at.getTime() / 1000) * 1000;
+  return { submitted_at: since, commented_at: since, checks_before: 1 };
+}
+
 /** Tells the wait's place what became of it, in the transaction it did. */
 export type WaitNotices = (
   tx: Database,

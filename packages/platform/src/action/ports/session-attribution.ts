@@ -31,6 +31,12 @@ export type SessionAttributionRecord = {
 export type TurnRequester = {
   userId: string | null;
   channel: "web" | "slack" | "api" | null;
+  /**
+   * Who called for it on GitHub, as GitHub names them. Not always `userId`:
+   * a session goes on for whoever asked for it first. `linked`: whether the
+   * account is linked to anyone in the workspace.
+   */
+  caller?: { id: string; login: string; linked: boolean } | null;
 };
 
 export interface SessionAttributionStore {

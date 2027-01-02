@@ -789,19 +789,17 @@ describe("picking a repository in the place of the one that had its name", () =>
         url: "https://github.com/acme/widget-v1.git",
       },
     });
-    // A row never tied to a number has nothing to be looked up by.
-    const untied = { ...ROW, github_repository_id: null };
-    expect(
-      await replacing(
-        () => repository(5, "widget-v1"),
-        undefined,
-        untied,
-      ).replacesOf(),
-    ).toEqual({ id: "widget", now: null });
     // GitHub names both alike: nothing says which one has the name.
     expect(
       await replacing(() => repository(5, "Widget")).replacesOf(),
     ).toBeUndefined();
+  });
+
+  test("one before with no number of GitHub's leaves once the person takes its name for another", async () => {
+    const unnumbered = { ...ROW, github_repository_id: null };
+    expect(
+      await replacing(() => null, undefined, unnumbered).replacesOf(),
+    ).toEqual({ id: "widget", now: null });
   });
 
   test("a third repository whose name that one has now is followed by what GitHub calls it, unless it is gone or has it still", async () => {

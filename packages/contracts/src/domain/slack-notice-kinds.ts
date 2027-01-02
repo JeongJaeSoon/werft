@@ -445,6 +445,8 @@ export const SLACK_NOTICE_KINDS = {
   "wait.turned_off": own("done"),
   "wait.already_ended": own("note"),
   "wait.not_turned_off": own("not_done"),
+  "wait.turned_on": own("done"),
+  "wait.not_turned_on": own("not_done"),
 
   // The cleanup of sessions long unused, and hiding.
   cleanupNoticeOwn: turn("your_turn"),

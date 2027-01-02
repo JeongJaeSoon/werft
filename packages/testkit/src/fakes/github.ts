@@ -125,6 +125,8 @@ export type FakeGitHub = {
    * for more answers 422, as GitHub does. Unset grants whatever is asked.
    */
   setPermissions(permissions: FakeGitHubPermissions | undefined): void;
+  /** Until unset, a token holds these too, asked for or not. */
+  widenTokens(permissions: FakeGitHubPermissions | undefined): void;
   /** While on, a workflow dispatch answers 422 with its inputs echoed. */
   failDispatches(on: boolean): void;
   /** A run GitHub started without the API (a push); returns its id. */
@@ -214,9 +216,10 @@ export type FakeGitHub = {
   failNext(count: number, status: number, path?: RegExp): void;
   /**
    * The next REST call whose path under the repository matches (`""` for
-   * the repository itself) answers `body` (200) in place of its own answer.
+   * the repository itself) answers `body` (200; `/graphql`, `status`) in
+   * place of its own answer.
    */
-  answerNext(path: RegExp, body: unknown): void;
+  answerNext(path: RegExp, body: unknown, status?: number): void;
   /**
    * REST calls whose `/repos/{owner}/{name}/…` path matches wait, unanswered,
    * until `release`; `waiting` counts the ones that arrived.
@@ -447,6 +450,7 @@ export async function startFakeGitHub(
   let failing = false;
   let failingDispatches = false;
   let granted = options.permissions;
+  let widened: FakeGitHubPermissions | undefined;
   let nextRunId = 7_000_000_000;
 
   function verifiedJwt(authorization: string | null) {
@@ -582,8 +586,11 @@ export async function startFakeGitHub(
       repositories: asked?.repositories ?? null,
       // As on GitHub, a token that names no permissions holds what the
       // installation grants.
-      permissions: asked?.permissions ??
-        grants ?? { contents: "read", metadata: "read" },
+      permissions: {
+        ...(asked?.permissions ??
+          grants ?? { contents: "read", metadata: "read" }),
+        ...widened,
+      },
       expiresAt,
     });
     record(201);
@@ -596,7 +603,10 @@ export async function startFakeGitHub(
       {
         token,
         expires_at: expiresAt.toISOString().replace(/\.\d{3}Z$/, "Z"),
-        permissions: asked?.permissions ?? { contents: "read" },
+        permissions: {
+          ...(asked?.permissions ?? { contents: "read" }),
+          ...widened,
+        },
         repository_selection: "selected",
         ...(asked?.repositories === undefined ? {} : { repositories }),
       },
@@ -662,7 +672,7 @@ export async function startFakeGitHub(
     count: 0,
     status: 500,
   };
-  let answered: { path: RegExp; body: unknown } | null = null;
+  let answered: { path: RegExp; body: unknown; status: number } | null = null;
   const users = new Map<string, number>();
   let failingUser = false;
   const appFailures = new Map<number, number>();
@@ -840,7 +850,7 @@ export async function startFakeGitHub(
     if (carried === undefined) {
       answer = { status: 401, payload: { message: "Bad credentials" } };
     } else if (answered?.path.test("/graphql")) {
-      answer = { status: 200, payload: answered.body };
+      answer = { status: answered.status, payload: answered.body };
       answered = null;
     } else {
       answer = await graphqlAnswer(carried[1], body);
@@ -1875,6 +1885,9 @@ export async function startFakeGitHub(
     setPermissions(permissions) {
       granted = permissions;
     },
+    widenTokens(permissions) {
+      widened = permissions;
+    },
     failDispatches(on) {
       failingDispatches = on;
     },
@@ -1946,8 +1959,8 @@ export async function startFakeGitHub(
     failNext(count, status, path) {
       failures = { count, status, path };
     },
-    answerNext(path, body) {
-      answered = { path, body };
+    answerNext(path, body, status = 200) {
+      answered = { path, body, status };
     },
     holdRest(path) {
       let release = () => {};

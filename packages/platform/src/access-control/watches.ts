@@ -11,6 +11,7 @@ import type {
   CancelWaitResponse,
   ListWatchesQuery,
   ListWatchesResponse,
+  TurnOnWaitResponse,
   WaitEventItem,
   WaitItem,
   WatchItem,
@@ -22,13 +23,14 @@ import type {
   WaitListed,
   WaitListStore,
 } from "../waits/ports/wait-list-store.ts";
+import { askerInChannels, type ChannelAskable } from "./asker-channels.ts";
 import {
   type ConversationFollowUpService,
   watchReaderOf,
 } from "./conversation-follow-ups.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import { requirePermitted, wouldAllow } from "./require-permitted.ts";
-import { NOT_FOUND } from "./service-errors.ts";
+import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
 
 const isoOrNull = (at: Date | null) => at?.toISOString() ?? null;
 
@@ -99,6 +101,7 @@ function waitItem(wait: WaitListed): WaitItem {
     expires_at: wait.expiresAt.toISOString(),
     held_at: isoOrNull(wait.heldAt),
     ended_at: isoOrNull(wait.endedAt),
+    ...(wait.canTurnOn && { can_turn_on: true as const }),
     slack_thread: thread && {
       team_id: thread.teamId,
       channel_id: thread.channelId,
@@ -183,25 +186,41 @@ export function createStoppedWaitService({
 }
 export type StoppedWaitService = ReturnType<typeof createStoppedWaitService>;
 
+const NOT_TOLD_YET = () =>
+  new SessionServiceError(
+    "BACKEND_UNAVAILABLE",
+    "This could not be turned on right now, retry later",
+    { afterSeconds: 5 },
+  );
+
 /**
- * Turns a wait off as `caller`: a signed-in person, or the one linked to the
- * Slack account that pressed [Turn off]. For the person who asked, and for
- * those with `routine.pause` on the agent, which no one has in Slack.
+ * Turns a wait off, and one that may be turned on again on, as `caller`: a
+ * signed-in person, or the one linked to the Slack account that pressed the
+ * button. For the person who asked, and for those with `routine.pause` on the
+ * agent, which no one has in Slack.
  * `inThread`: they pressed it in the wait's own thread and may write there.
  * No one views a conversation as Slack's caller, so that says they see it.
+ * Turned on only while who asked could have the agent go on themself; where
+ * not, the answer is the wait as it is, which says no more than that.
  */
-export function createWaitCancel({
+export function createWaitSwitch({
   authorization,
   waits,
+  members,
 }: {
   authorization: AuthorizationPolicy;
-  waits: Pick<WaitListStore, "find" | "cancelAudited">;
+  waits: Pick<
+    WaitListStore,
+    "find" | "cancelAudited" | "askerOf" | "turnOnAudited"
+  >;
+  members: ChannelAskable;
 }) {
-  return async (
+  /** The wait, named for the store, once the caller may turn it off and on. */
+  async function requireMaySwitch(
     caller: Caller,
     id: WaitId,
-    { inThread = false } = {},
-  ): Promise<CancelWaitResponse> => {
+    inThread: boolean,
+  ) {
     const person =
       (caller.actor?.linkedAccount && caller.actor.userId) ||
       watchReaderOf(caller);
@@ -240,16 +259,51 @@ export function createWaitCancel({
       }
       await requirePermitted(authorization, caller, "routine.pause", agent);
     }
-    const result = await waits.cancelAudited(
-      { workspaceId, id },
-      { principal: caller, receiptId: randomUUID() },
-    );
-    if (result === null) throw NOT_FOUND();
-    return {
-      wait: waitItem(result.wait),
-      receipt_id: result.receiptId,
-      ...(result.turnGoesOn && { turn_goes_on: true as const }),
-    };
+    return wait;
+  }
+  const auditOf = (caller: Caller) => ({
+    principal: caller,
+    receiptId: randomUUID(),
+  });
+
+  return {
+    async cancel(
+      caller: Caller,
+      id: WaitId,
+      { inThread = false } = {},
+    ): Promise<CancelWaitResponse> {
+      const result = await waits.cancelAudited(
+        await requireMaySwitch(caller, id, inThread),
+        auditOf(caller),
+      );
+      if (result === null) throw NOT_FOUND();
+      return {
+        wait: waitItem(result.wait),
+        receipt_id: result.receiptId,
+        ...(result.turnGoesOn && { turn_goes_on: true as const }),
+      };
+    },
+
+    async turnOn(
+      caller: Caller,
+      id: WaitId,
+      { inThread = false } = {},
+    ): Promise<TurnOnWaitResponse> {
+      const wait = await requireMaySwitch(caller, id, inThread);
+      // The store judges the rest of whether who asked could ask for it now.
+      if (wait.canTurnOn) {
+        const asker = await waits.askerOf(wait);
+        switch (await askerInChannels(members, { ...wait, asker })) {
+          case "no":
+            return { wait: waitItem(wait), receipt_id: null };
+          case "unconfirmed":
+            throw NOT_TOLD_YET();
+        }
+      }
+      const result = await waits.turnOnAudited(wait, auditOf(caller));
+      if (result === null) throw NOT_FOUND();
+      return { wait: waitItem(result.wait), receipt_id: result.receiptId };
+    },
   };
 }
 
@@ -260,13 +314,14 @@ export function createWaitCancel({
  * session's are read by whoever reads the session, also without the agent
  * being theirs to see. A line of a DM is its person's alone, and one of a
  * private channel its members': to anyone else, owners included, no row, count
- * or page tells of it. Turning one off is for those with `routine.pause` on
- * the agent and for the person who asked.
+ * or page tells of it. Turning one off or on is for those with
+ * `routine.pause` on the agent and for the person who asked.
  */
 export function createWatchService(deps: {
   authorization: AuthorizationPolicy;
   followUps: Pick<ConversationFollowUpService, "rows" | "isInside">;
   waits: WaitListStore;
+  members: ChannelAskable;
 }) {
   const { authorization, followUps, waits } = deps;
 
@@ -347,7 +402,7 @@ export function createWatchService(deps: {
       };
     },
 
-    cancel: createWaitCancel(deps),
+    ...createWaitSwitch(deps),
   };
 }
 

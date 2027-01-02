@@ -184,6 +184,16 @@ export async function numberOwnAppRepository(
   });
 }
 
+/**
+ * Keeps the numbers known by name from the first start on: whatever another
+ * release does to the names after that, each repository stays the one it is.
+ */
+export const keepRepositoryNumbers = (db: Database): Promise<number> =>
+  db.transaction(async (tx) => {
+    await lockCatalogWrites(tx);
+    return keepNumbersByName(tx);
+  });
+
 const named = (repository: { owner: string; name: string }) =>
   sql`lower(${catalogRepositories.owner}) = lower(${repository.owner}) AND lower(${catalogRepositories.name}) = lower(${repository.name})`;
 

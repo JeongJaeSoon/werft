@@ -621,6 +621,10 @@ export type SurfaceCardRendered =
   | "waitStopped"
   // The same while it goes with a person's next words.
   | "waitForWords"
+  // The same once it was turned off, over its [Turn on].
+  | "waitOff"
+  // The same with no button, until it may be turned on again.
+  | "waitOffHeld"
   | "allowed"
   | "allowedSession"
   | "denied"

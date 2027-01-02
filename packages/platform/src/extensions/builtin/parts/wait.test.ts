@@ -383,6 +383,10 @@ describe("wait_for", () => {
       >["reason"],
     ) => world({ again: { outcome: "refused", reason } }).ask(on);
     expect((await refused("not_its_work")).text).toStartWith("Not turned on");
+    expect((await refused("asked_by_another")).text).toStartWith(
+      "Not turned on: this session waits",
+    );
+    expect((await refused("on_for_another")).text).toStartWith("On already");
     expect(errorOf(await refused("not_asked_now")).code).toBe(
       "no_person_asked",
     );

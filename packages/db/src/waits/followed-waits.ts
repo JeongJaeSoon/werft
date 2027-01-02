@@ -351,12 +351,14 @@ export async function recordFollowed(
   const events = createPostgresInboundEventStore(tx);
   const { allOpen, ended } = await events.ofWait(wait.workspaceId, wait.id);
   const news = [...reading.news];
-  const baseline: Record<string, number> = {
+  const { checks_before, ...baseline }: Record<string, number> = {
     ...wait.baseline,
     ...reading.baseline,
   };
   const { checks } = reading;
-  if (checks !== null && work?.endedAt == null) {
+  if (checks_before !== undefined) {
+    if (checks?.failure != null) baseline.checks = checks.failure;
+  } else if (checks !== null && work?.endedAt == null) {
     const becomes = await checksBecome(tx, wait, work, checks, tell, now);
     if (becomes !== null) {
       const { headSha, failure, facts } = checks;

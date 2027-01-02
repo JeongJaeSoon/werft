@@ -13,6 +13,7 @@ import {
   createPostgresThreadWaitWakes as createThreadWaitWakesWith,
   createPostgresWaitArmStore as createWaitArmStoreWith,
   createPostgresWaitAuthorStore as createWaitAuthorStoreWith,
+  createPostgresWaitListStore as createWaitListStoreWith,
   createPostgresWaitReadStore as createWaitReadStoreWith,
   forgetWaitNotes,
   runWaitWakes as runWaitWakesWith,
@@ -20,7 +21,6 @@ import {
 } from "../waits/index.ts";
 
 export {
-  createPostgresWaitListStore,
   openWaitsOf,
   shortWaitUntil,
   type WaitWakesApplied,
@@ -40,6 +40,10 @@ const waitWakeParts = {
   budgetOf: readAgentBudget,
   tell: slackWaitNotices,
 } satisfies WaitWakeParts;
+
+/** What agents wait for, as the console lists it, turns it off and on. */
+export const createPostgresWaitListStore = (db: Database) =>
+  createWaitListStoreWith(db, waitWakeParts);
 
 /** The waits a session's agent arms and takes back. */
 export const createPostgresWaitArmStore = (db: Database) =>
