@@ -696,6 +696,33 @@ describe("the memory files in an agent's folders", () => {
     expect((await s.store.read(reader, id))?.body).toBe("- one\n- two\n");
   });
 
+  test("[보안] a person reads and puts back the changes of what is kept about them, and nobody else does", async () => {
+    const s = await scene();
+    const { id } = await s.put(
+      { kind: "person", userId: idOf(s.plain) },
+      "me.md",
+      { body: "- one\n" },
+      { body: "- two\n" },
+    );
+    const own = s.as(s.plain, false);
+    for (const other of [
+      s.as(s.inside),
+      s.as(s.outside),
+      s.as(s.inside, false),
+    ])
+      expect([
+        await s.store.read(other, id),
+        await s.store.change(other, id, 2),
+        await s.store.revert(other, id, 2, { revision: 2 }),
+      ]).toEqual([null, null, { outcome: "not_found" }]);
+    expect((await s.store.change(own, id, 2))?.before).toBe("- one\n");
+    expect(await s.store.revert(own, id, 2, { revision: 2 })).toEqual({
+      outcome: "written",
+      revision: 3,
+    });
+    expect((await s.store.read(own, id))?.body).toBe("- one\n");
+  });
+
   test("a text the folder has no room for is not put back", async () => {
     const s = await scene();
     const reader = s.as(s.inside);

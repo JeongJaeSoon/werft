@@ -48,7 +48,7 @@ import { useRole } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonCode, reasonRefusal } from "../../components/refusal.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
-import { MemoryAside } from "./memory-aside.tsx";
+import { MemoryAside, MemoryChanges } from "./memory-aside.tsx";
 import { MemoryChangeWindow, type OpenedChange } from "./memory-change.tsx";
 import {
   type Folder,
@@ -185,8 +185,8 @@ type DocumentProps = {
   /** The place whose reading the list shows; null for every folder. */
   readonly place?: MemoryPlace | null;
   /**
-   * Beside a conversation: back to the list. The file is alone there, with no
-   * column about it.
+   * Beside a conversation: back to the list. The file is alone there, its
+   * changes under it and no column about it.
    */
   readonly onBack?: () => void;
   readonly onSeeAll?: () => void;
@@ -513,7 +513,15 @@ export function MemoryDocument({
           />
         )}
       </article>
-      {alone ? null : (
+      {alone ? (
+        changing ? null : (
+          <MemoryChanges
+            changes={read.data?.changes ?? null}
+            folders={folders}
+            onOpen={setChange}
+          />
+        )
+      ) : (
         <MemoryAside
           ref={aside}
           file={file}

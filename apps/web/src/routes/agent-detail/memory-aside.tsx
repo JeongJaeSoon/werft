@@ -45,12 +45,8 @@ export function MemoryAside({
   readonly file: MemoryFile;
   readonly folders: readonly Folder[];
   readonly teamId: string | null;
-  /** Null until they are read, and for a file with no folder. */
-  readonly changes: MemoryText["changes"];
-  /** Shows what a change made of the text. */
-  readonly onOpen: (change: OpenedChange) => void;
   readonly ref?: Ref<HTMLElement>;
-}) {
+} & Parameters<typeof MemoryChanges>[0]) {
   const { t } = useI18n();
   const { folder } = file;
   return (
@@ -102,12 +98,28 @@ export function MemoryAside({
           </ul>
         </Part>
       )}
-      {changes === null || changes.length === 0 ? null : (
-        <Part title={t("agent.memory.files.changes")}>
-          <Changes changes={changes} folders={folders} onOpen={onOpen} />
-        </Part>
-      )}
+      <MemoryChanges changes={changes} folders={folders} onOpen={onOpen} />
     </aside>
+  );
+}
+
+/** What became of the file, the latest first; nothing while there is none. */
+export function MemoryChanges({
+  changes,
+  folders,
+  onOpen,
+}: {
+  /** Null until they are read, and for a file with no folder. */
+  readonly changes: MemoryText["changes"];
+  readonly folders: readonly Folder[];
+  /** Shows what a change made of the text. */
+  readonly onOpen: (change: OpenedChange) => void;
+}) {
+  const { t } = useI18n();
+  return changes === null || changes.length === 0 ? null : (
+    <Part title={t("agent.memory.files.changes")}>
+      <Changes changes={changes} folders={folders} onOpen={onOpen} />
+    </Part>
   );
 }
 
