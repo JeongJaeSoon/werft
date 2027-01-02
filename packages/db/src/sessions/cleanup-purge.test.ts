@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -901,7 +901,10 @@ describe("claiming a deleted session for its purge", () => {
         UPDATE session_cleanups SET slack_notice = ${state}
         WHERE session_id = ${s.sessionId}::uuid`);
     await notice("pending");
+    // It takes no place in the run's list either, which another then misses.
+    const looked = spyOn(db, "transaction");
     expect(await purge().claim()).toEqual({ claimed: [], waiting: 0 });
+    expect(looked).not.toHaveBeenCalled();
     await notice("sent");
     expect((await purge().claim()).claimed).toHaveLength(1);
   });

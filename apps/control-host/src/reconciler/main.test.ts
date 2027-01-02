@@ -15,6 +15,7 @@ import { createPostgresInstallationConfigStore } from "@werft-ai/db";
 import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { hidingWorld } from "@werft-ai/db/testing/hiding";
 import {
   createLogger,
   MemoryLogSink,
@@ -51,8 +52,11 @@ describe("reconcilerDatabaseUrl", () => {
 
 describe("sessionCleanupStep", () => {
   let client: PGlite;
+  /** Its owners hear of every session. */
+  let workspaceId: string;
   beforeAll(async () => {
     client = await migratedPGlite();
+    ({ workspaceId } = await hidingWorld(db()));
   });
   afterAll(async () => {
     await client.close();
@@ -94,11 +98,11 @@ describe("sessionCleanupStep", () => {
   async function longUnused(): Promise<string> {
     const id = crypto.randomUUID();
     await client.query(
-      `INSERT INTO sessions (id, owner_id, repo_url, branch, status,
-         admission_state, created_at)
-       VALUES ($1, 'owner-cleanup', 'https://example.invalid/r.git', 'main',
+      `INSERT INTO sessions (id, workspace_id, owner_id, repo_url, branch,
+         status, admission_state, created_at)
+       VALUES ($1, $2, 'owner-cleanup', 'https://example.invalid/r.git', 'main',
          'stopped', 'closed', now() - interval '40 days')`,
-      [id],
+      [id, workspaceId],
     );
     return id;
   }
@@ -168,9 +172,11 @@ describe("sessionCleanupStep", () => {
   test("a pass that cannot read the period skips the step: nothing told, no line but one warning naming only the key", async () => {
     const sessionId = await longUnused();
     await saved({ refused_env: "X" });
+    // The save keeps a receipt of its own.
+    const before = await written();
     const log = logger();
     expect(await sessionCleanupStep(db(), log, ignore)()).toBeNull();
-    expect(Number(await written())).toBe(0);
+    expect(await written()).toBe(before);
     expect(log.lines).toEqual([
       {
         message: "Inactive session cleanup skipped: its setting cannot be read",
@@ -264,6 +270,8 @@ describe("sessionCleanupStep", () => {
   test("a blocked session_cleanup_after_days runs every other step, cleans no session, and fails the pass", async () => {
     const sessionId = await longUnused();
     await saved({ refused_env: "X" });
+    // The save keeps a receipt of its own.
+    const before = await written();
     const log = logger();
 
     const outcome = await reconcilerPass(
@@ -281,7 +289,7 @@ describe("sessionCleanupStep", () => {
       "session_cleanup_after_days",
     );
     // The cleanup it needs the setting for was not done.
-    expect(Number(await written())).toBe(0);
+    expect(await written()).toBe(before);
     const kept = await client.query("SELECT 1 FROM sessions WHERE id = $1", [
       sessionId,
     ]);

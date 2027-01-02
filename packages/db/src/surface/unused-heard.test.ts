@@ -18,6 +18,7 @@ import {
   actIn,
   HIDING_CHANNEL,
   type HidingWorld,
+  hiddenBy,
   hidingDm,
   hidingThread,
   hidingWorld,
@@ -189,6 +190,27 @@ test("one its days are long before over is not looked at yet", async () => {
   const run = await createPostgresSessionCleanup(db).closeDue(onFailure);
   expect(run).toMatchObject({ released: 0 });
   expect(await stateOf(sessionId)).toBe("deleted");
+});
+
+test("one hidden once its days are over is deleted, though nobody hears of it any more", async () => {
+  const world = await hidingWorld(db);
+  const { sessionId, topicId } = await hidingDm(db, world);
+  await ended(sessionId, 60);
+  await seedSessionCleanup(db, {
+    sessionId,
+    workspaceId: world.workspaceId,
+    state: "deleted",
+    purgeAfter: new Date(Date.now() - DAY),
+  });
+  await hiddenBy(db, world, world.member, topicId);
+  await left(world, world.member);
+  expect(await unusedHeard(db, sessionId)).toBe(false);
+  const run = await createPostgresSessionCleanup(db).closeDue(onFailure);
+  expect(run).toMatchObject({ released: 0 });
+  const purge = createPostgresSessionPurge(db, "disabled");
+  expect((await purge.claim(onFailure)).claimed).toEqual([
+    { sessionId, takenOver: false },
+  ]);
 });
 
 test("what a person deletes is deleted, though nobody hears of it", async () => {

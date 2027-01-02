@@ -17,6 +17,7 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { hidingWorld } from "../testing/hiding.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { PURGE_INACTIVE_SESSION } from "./cleanup-purge.ts";
 
@@ -25,6 +26,8 @@ import { PURGE_INACTIVE_SESSION } from "./cleanup-purge.ts";
 describe("the purge of a session on a database of many connections", () => {
   let db: Database;
   let close: () => Promise<void>;
+  /** Its owners hear of every session. */
+  let workspaceId: string;
 
   beforeAll(async () => {
     if (testDatabaseUrl()) {
@@ -40,6 +43,7 @@ describe("the purge of a session on a database of many connections", () => {
       db = drizzlePGlite(client, { schema }) as unknown as Database;
       close = () => client.close();
     }
+    ({ workspaceId } = await hidingWorld(db));
   }, 60_000);
 
   afterAll(async () => {
@@ -72,7 +76,8 @@ describe("the purge of a session on a database of many connections", () => {
       VALUES (${attemptId}, ${sessionId}::uuid, ${executionId}, 1, 1, 0,
         'exited', now() - interval '44 days', now() - interval '44 days')`);
     await db.execute(sql`
-      UPDATE sessions SET admission_state = 'closed', status = 'stopped',
+      UPDATE sessions SET workspace_id = ${workspaceId}::uuid,
+        admission_state = 'closed', status = 'stopped',
         created_at = now() - interval '45 days',
         last_turn_at = now() - interval '44 days'
       WHERE id = ${sessionId}::uuid`);

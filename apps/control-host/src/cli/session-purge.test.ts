@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
 import * as schema from "@werft-ai/db/schema";
+import { hidingWorld } from "@werft-ai/db/testing/hiding";
 import { createLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -34,8 +35,11 @@ const locked = {
 };
 
 let client: PGlite;
+/** Its owners hear of every session. */
+let workspaceId: string;
 beforeAll(async () => {
   client = await migratedPGlite();
+  ({ workspaceId } = await hidingWorld(drizzle(client, { schema })));
 });
 afterAll(async () => {
   await records.stop();
@@ -61,10 +65,10 @@ const rows = async <T>(query: string, params: unknown[] = []) =>
 async function dueSession(): Promise<string> {
   const id = crypto.randomUUID();
   await client.query(
-    `INSERT INTO sessions (id, owner_id, repo_url, branch, status, admission_state, title)
-     VALUES ($1, 'owner-purge', 'https://example.invalid/r.git', 'main',
+    `INSERT INTO sessions (id, workspace_id, owner_id, repo_url, branch, status, admission_state, title)
+     VALUES ($1, $2, 'owner-purge', 'https://example.invalid/r.git', 'main',
        'stopped', 'closed', 'a title a person wrote')`,
-    [id],
+    [id, workspaceId],
   );
   await client.query(
     `INSERT INTO events (session_id, type, payload)

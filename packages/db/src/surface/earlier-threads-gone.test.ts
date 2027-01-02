@@ -430,14 +430,19 @@ async function givenWorkBy(giver: string) {
   return id;
 }
 
-/** A file came with a message in Slack, still there, as `scope` has it. */
-const inSlack = (sessionId: string, scope: "given" | "sent", sha256: string) =>
+/** A file came with a message in Slack, as `scope` has it. */
+const inSlack = (
+  sessionId: string,
+  scope: "given" | "sent",
+  sha256: string,
+  ts = world.nextTs(),
+) =>
   client.query(
     `INSERT INTO session_file_origins (session_id, workspace_id, team_id,
        channel_id, ts, scope, file_id, file_sha256)
      VALUES ($1, $2, $3, 'D0MINE', $4, $5,
        CASE WHEN $5 = 'given' THEN 'F0MINE' END, $6)`,
-    [sessionId, world.workspaceId, world.teamId, world.nextTs(), scope, sha256],
+    [sessionId, world.workspaceId, world.teamId, ts, scope, sha256],
   );
 
 const bytesOf = (sha: string) => createHash("sha256").update(sha).digest("hex");
@@ -474,6 +479,24 @@ test.each(["uploaded", "given", "sent"] as const)(
     }
   },
 );
+
+test("a file that came with a message deleted in Slack is not erased with those of an earlier thread", async () => {
+  const owner = await person(db, world.workspaceId, "owner");
+  const dm = await world.person({ linked: false });
+  const passedOn = digest();
+  const first = await work.askedFor(dm, "make a form");
+  await came(first.sessionId, "one", { name: "form.md", sha256: passedOn });
+  const next = (await work.askedFor(dm, "use it")).sessionId;
+  const ts = world.nextTs();
+  await inSlack(next, "sent", digest(), ts);
+  await client.query(
+    `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+       deleted_at) VALUES ($1, $2, 'D0MINE', $3, now())`,
+    [world.workspaceId, world.teamId, ts],
+  );
+  await deleted(await deletedBy(db, world, owner, first.topicId));
+  expect(await createPostgresSessionFiles(db).erased(next)).toEqual([passedOn]);
+});
 
 test("a file a later thread passed on stays with that one deleted, and goes with the thread it first came from", async () => {
   const owner = await person(db, world.workspaceId, "owner");

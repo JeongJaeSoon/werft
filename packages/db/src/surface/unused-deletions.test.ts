@@ -202,6 +202,7 @@ describe("one whose days are over does not come back", () => {
       expect(await backOver()).toEqual({ outcome: "done" });
       expect(await outOfSight(over.sessionId)).toBe(true);
       expect(await stateOf(over.sessionId)).toBe("deleted");
+      expect((await rowOf(over.sessionId))?.state).toBe("delete_scheduled");
       const purge = createPostgresSessionPurge(db, "disabled");
       expect((await purge.claim(onFailure)).claimed).toEqual([
         { sessionId: over.sessionId, takenOver: false },
@@ -231,8 +232,9 @@ describe("one whose days are over does not come back", () => {
     const { sessionId, topicId } = await thread(world);
     await unused(world, sessionId, 24);
     const hiddenId = await hiddenBy(db, world, world.admin, topicId);
+    // As the releases before this one leave it: hidden, and booked still.
     await db.execute(sql`UPDATE session_cleanups
-      SET purge_after = now() - interval '1 hour'
+      SET state = 'deleted', purge_after = now() - interval '1 hour'
       WHERE session_id = ${sessionId}::uuid`);
     await db.execute(sql`UPDATE hidden_conversations
       SET hidden_at = now() - interval '2 hours'
