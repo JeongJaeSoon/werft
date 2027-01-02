@@ -394,16 +394,18 @@ describe("[보안] a line not everyone in the channel may read", () => {
         piece({ title: "The app" }),
         piece({ title: "The mails" }, true),
         piece({ title: "The ads", standing: "failed", failure: "no_budget" }),
+        piece({ title: "The docs", standing: "stopped" }),
       ),
     );
     expect(plan.title).toBe(
-      "Doing the work in four pieces · 1 done, 1 failed, 1 in progress, 1 waiting in line",
+      "Doing the work in five pieces · 1 done, 1 failed, 1 stopped, 1 in progress, 1 waiting in line",
     );
     expect(plan.tasks.map(({ title, status }) => [title, status])).toEqual([
       ["The shop", "complete"],
       ["The app", "in_progress"],
       ["The mails", "pending"],
       ["The ads", "error"],
+      ["The docs", "error"],
     ]);
     for (const { sources } of plan.tasks) {
       expect(sources).toMatchObject([

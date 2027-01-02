@@ -90,6 +90,7 @@ const richText = (text: string, head?: string) => ({
 const PIECE_STATUS = {
   done: "complete",
   failed: "error",
+  stopped: "error",
   atWork: "in_progress",
   queued: "pending",
 } as const;

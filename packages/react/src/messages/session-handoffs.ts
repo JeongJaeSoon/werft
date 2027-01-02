@@ -65,6 +65,10 @@ export const sessionHandoffsKo = {
   "session.handoff.cameBack": "맡긴 일의 답이 돌아와 이어서 함",
   "session.handoff.closed":
     "다른 에이전트가 맡긴 일입니다. 더 부탁할 것은 {link}에게 말해 주세요.",
+  "session.handoff.original": "원래 세션",
+  "session.handoff.pieceClosed":
+    "나눠서 하는 일의 하나입니다. 더 부탁할 것은 {link}에 말해 주세요.",
+  "session.handoff.pieceAlone": "나눠서 하는 일의 하나입니다.",
   "session.handoff.tab": "맡긴 일",
   "session.handoff.count": "맡긴 일 {count}개",
   "session.handoff.sum": "맡긴 일 {amount}",
@@ -154,6 +158,10 @@ export const sessionHandoffsEn: Record<keyof typeof sessionHandoffsKo, string> =
       "Went on with what came back of the handed-over work",
     "session.handoff.closed":
       "Another agent handed this over. Ask {link} for anything more.",
+    "session.handoff.original": "Original session",
+    "session.handoff.pieceClosed":
+      "This is one piece of a larger job. Ask for anything more in {link}.",
+    "session.handoff.pieceAlone": "This is one piece of a larger job.",
     "session.handoff.tab": "Handed over",
     "session.handoff.count": "Handed over: {count}",
     "session.handoff.sum": "Handed-over work {amount}",
@@ -242,6 +250,10 @@ export const sessionHandoffsJa: Record<keyof typeof sessionHandoffsKo, string> =
     "session.handoff.cameBack": "依頼した作業の回答を受けて続行",
     "session.handoff.closed":
       "ほかのエージェントから依頼された作業です。追加の依頼は{link}に伝えてください。",
+    "session.handoff.original": "元のセッション",
+    "session.handoff.pieceClosed":
+      "分けて進めている作業の一つです。追加の依頼は{link}に書いてください。",
+    "session.handoff.pieceAlone": "分けて進めている作業の一つです。",
     "session.handoff.tab": "依頼した作業",
     "session.handoff.count": "依頼した作業 {count}件",
     "session.handoff.sum": "依頼分 {amount}",

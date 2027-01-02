@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { approvalDmRecipientHolds } from "../access-control/index.ts";
+import { asksInThreadOf } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { slackApps, slackInstallations, slackOutbox } from "../schema.ts";
 import {
@@ -148,7 +149,10 @@ async function enqueueLine(
     body?: Pick<SurfaceOutboxBody, "called" | "calls">;
   },
 ): Promise<"enqueued" | "duplicate" | "no_thread"> {
-  const link = await sessionNoticeThread(tx, input.sessionId);
+  const link = await sessionNoticeThread(
+    tx,
+    asksInThreadOf(sql`${input.sessionId}::uuid`),
+  );
   if (!link || !(await takesLine(tx, link.id))) return "no_thread";
   const locale = link.locale ?? DEFAULT_USER_LOCALE;
   const [row] = await tx

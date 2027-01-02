@@ -2,6 +2,7 @@ import type {
   HandoffMessageView,
   HandoffView,
   ListSessionHandoffsResponse,
+  SplitCounts,
   TurnSummary,
 } from "@werft-ai/contracts";
 import type { ChatItem } from "./session-chat.tsx";
@@ -140,6 +141,23 @@ export function standingOf(handoff: HandoffView): HandoffStanding {
   const reason = handoff.end_reason;
   if (reason === "done" || reason === "declined") return reason;
   return STOPPED.has(reason) ? "stopped" : "failed";
+}
+
+/** How many pieces stand how, where all of it is the giver's own work, split. */
+export function splitCounts(
+  handoffs: readonly HandoffView[],
+): SplitCounts | null {
+  if (handoffs.some(({ piece }) => piece === undefined)) return null;
+  const counts = { done: 0, failed: 0, stopped: 0, atWork: 0, queued: 0 };
+  for (const one of handoffs) {
+    const standing = standingOf(one);
+    if (one.state !== "ended") {
+      counts[one.piece?.queued ? "queued" : "atWork"] += 1;
+    } else if (standing === "done" || standing === "stopped") {
+      counts[standing] += 1;
+    } else counts.failed += 1;
+  }
+  return counts;
 }
 
 /**

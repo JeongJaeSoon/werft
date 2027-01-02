@@ -67,6 +67,7 @@ import {
   postSubject,
   unmirroredWebInputs,
 } from "../conversations/index.ts";
+import { asksInThreadOf } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { lookAroundRowKept } from "../routines/index.ts";
 import {
@@ -1665,7 +1666,10 @@ export function createPostgresSlackOutboxStore(
           eq(joinedAttempts.id, joinedRequests.attemptId),
         )
         .innerJoin(joinedTurns.table, eq(joinedTurns.id, joinedRequests.turnId))
-        .innerJoin(sessionLinks, eq(sessionLinks.sessionId, joinedSessions.id))
+        .innerJoin(
+          sessionLinks,
+          eq(sessionLinks.sessionId, asksInThreadOf(joinedSessions.id)),
+        )
         .innerJoin(
           slackInstallations,
           eq(slackInstallations.id, sessionLinks.installationId),
@@ -1811,7 +1815,10 @@ export function createPostgresSlackOutboxStore(
         .from(t)
         .innerJoin(
           l,
-          and(eq(l.id, t.sessionLinkId), eq(l.sessionId, t.sessionId)),
+          and(
+            eq(l.id, t.sessionLinkId),
+            eq(l.sessionId, asksInThreadOf(sql`${t.sessionId}`)),
+          ),
         )
         .where(
           and(

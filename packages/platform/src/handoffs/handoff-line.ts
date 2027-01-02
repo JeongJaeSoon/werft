@@ -187,13 +187,13 @@ export function pieceStanding({
   piece,
 }: Pick<HandoffLineWork, "standing" | "piece">): keyof SplitCounts {
   if (standing === "done") return "done";
-  if (handoffOver(standing)) return "failed";
+  if (standing === "failed" || standing === "stopped") return standing;
   return piece?.queued ? "queued" : "atWork";
 }
 
 function piecesOf(works: readonly HandoffLineWork[]): SplitCounts | null {
   if (works.length === 0 || works.some(({ piece }) => !piece)) return null;
-  const counts = { done: 0, failed: 0, atWork: 0, queued: 0 };
+  const counts = { done: 0, failed: 0, stopped: 0, atWork: 0, queued: 0 };
   for (const work of works) counts[pieceStanding(work)] += 1;
   return counts;
 }

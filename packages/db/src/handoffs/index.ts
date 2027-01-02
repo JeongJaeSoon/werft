@@ -22,6 +22,7 @@ export {
   untoldReturns,
   writtenIn,
 } from "./handoff-returns.ts";
+export { asksInThreadOf } from "./handoff-rows.ts";
 export {
   stopAgentHandoffs,
   stopChannelHandoffs,

@@ -28,6 +28,7 @@
     "./testing/assistant-calls": "./src/testing/assistant-calls.ts",
     "./testing/channel-session": "./src/testing/channel-session.ts",
     "./testing/checkpoints": "./src/testing/checkpoints.ts",
+    "./testing/cleaned-sessions": "./src/testing/cleaned-sessions.ts",
     "./testing/conversation-records": "./src/testing/conversation-records.ts",
     "./testing/conversation-words": "./src/testing/conversation-words.ts",
     "./testing/decision-model": "./src/testing/decision-model.ts",

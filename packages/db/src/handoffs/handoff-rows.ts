@@ -13,7 +13,17 @@ import {
   type TextAuthor,
   textAuthorsOf,
 } from "@werft-ai/platform";
-import { and, desc, eq, isNull, lte, max, or } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  isNull,
+  lte,
+  max,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs, handoffMessages, turns } from "../schema.ts";
@@ -37,6 +47,15 @@ export const askerOf = (
 export const isPiece = (
   row: Pick<HandoffRow, "giverAgentId" | "receiverAgentId">,
 ): boolean => row.giverAgentId === row.receiverAgentId;
+
+/**
+ * SQL: the session in whose thread `session` asks a person something: itself,
+ * or the one it is a piece of (`isPiece`), which has no thread of its own.
+ */
+export const asksInThreadOf = (session: SQL) => sql<string>`coalesce((
+  SELECT piece.giver_session_id FROM agent_handoffs piece
+  WHERE piece.receiver_session_id = ${session}
+    AND piece.giver_agent_id = piece.receiver_agent_id), ${session})`;
 
 type HandoffKey =
   | { id: HandoffId }

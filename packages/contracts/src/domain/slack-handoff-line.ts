@@ -39,10 +39,7 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
        * into how many, and how many of them stand how.
        */
       split: Readonly<
-        Record<
-          "going" | "over" | "done" | "failed" | "atWork" | "queued" | "and",
-          string
-        >
+        Record<"going" | "over" | keyof SplitCounts | "and", string>
       > & { into: readonly string[]; intoMany: string };
       /** Why it ended, after how it ended. */
       failure: Readonly<Record<HandoffFailure, string>>;
@@ -95,6 +92,7 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       intoMany: "{count}개로",
       done: "{count}개 마침",
       failed: "{count}개 실패",
+      stopped: "{count}개 멈춤",
       atWork: "{count}개 진행 중",
       queued: "{count}개 차례를 기다림",
       and: ", ",
@@ -168,6 +166,7 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       intoMany: "{count}",
       done: "{count} done",
       failed: "{count} failed",
+      stopped: "{count} stopped",
       atWork: "{count} in progress",
       queued: "{count} waiting in line",
       and: ", ",
@@ -241,6 +240,7 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       intoMany: "{count}個",
       done: "{count}件完了",
       failed: "{count}件失敗",
+      stopped: "{count}件停止",
       atWork: "{count}件進行中",
       queued: "{count}件は順番待ち",
       and: "、",
@@ -359,17 +359,17 @@ export function handoffLineTells(
 
 /** How many pieces of split work stand how. */
 export type SplitCounts = Readonly<
-  Record<"done" | "failed" | "atWork" | "queued", number>
+  Record<"done" | "failed" | "stopped" | "atWork" | "queued", number>
 >;
 
 /** Work split into pieces: into how many, and how many of them stand how. */
-function splitTitle(locale: UserLocale, pieces: SplitCounts): string {
+export function splitTitle(locale: UserLocale, pieces: SplitCounts): string {
   const words = SLACK_HANDOFF_MESSAGES[locale].split;
-  const { done, failed, atWork, queued } = pieces;
-  const all = done + failed + atWork + queued;
+  const { done, failed, stopped, atWork, queued } = pieces;
+  const all = done + failed + stopped + atWork + queued;
   const into =
     words.into[all - 2] ?? filled(words.intoMany, { count: String(all) });
-  const how = (["done", "failed", "atWork", "queued"] as const)
+  const how = (["done", "failed", "stopped", "atWork", "queued"] as const)
     .filter((one) => pieces[one] > 0)
     .map((one) => filled(words[one], { count: String(pieces[one]) }))
     .join(words.and);

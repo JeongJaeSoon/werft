@@ -374,6 +374,31 @@ async function handedInSession(channel: string) {
   return { asker, sessionId };
 }
 
+/** A session of the channel that split its work into three. */
+async function splitInSession() {
+  const { asker, sessionId } = await sessionIn(FOLLOW_UP_CHANNEL);
+  const split = await storeOf(w.db).split({
+    workspaceId: w.world.workspaceId,
+    giverAgentId: w.world.agentId,
+    giver: { at: "session", sessionId, turnSequence: 1 },
+    asker: { userId: idOf(asker), auth: await authOfTurn(w.db, sessionId) },
+    personWroteAt: new Date(0),
+    toldChannels: null,
+    pieces: ["web", "app", "ads"].map((name) => ({
+      title: `The ${name}`,
+      request: { text: `Move the ${name}.`, key: name },
+    })),
+  });
+  if (split.outcome !== "split") throw new Error(split.outcome);
+  const [web, app, ads] = split.pieces.map(({ id }) => id) as [
+    HandoffId,
+    HandoffId,
+    HandoffId,
+  ];
+  await h.apiPass();
+  return { asker, sessionId, web, app, ads };
+}
+
 /** Whether who may read the one line was settled at its last look. */
 const judged = async () =>
   (
@@ -467,29 +492,7 @@ describe("the line of handed-on work", () => {
   });
 
   test("of work split into pieces counts them as they start and end, and says when it is over", async () => {
-    const { asker, sessionId } = await sessionIn(FOLLOW_UP_CHANNEL);
-    const split = await storeOf(w.db).split({
-      workspaceId: w.world.workspaceId,
-      giverAgentId: w.world.agentId,
-      giver: { at: "session", sessionId, turnSequence: 1 },
-      asker: {
-        userId: idOf(asker),
-        auth: await authOfTurn(w.db, sessionId),
-      },
-      personWroteAt: new Date(0),
-      toldChannels: null,
-      pieces: ["web", "app", "ads"].map((name) => ({
-        title: `The ${name}`,
-        request: { text: `Move the ${name}.`, key: name },
-      })),
-    });
-    if (split.outcome !== "split") throw new Error(split.outcome);
-    const [web, app, ads] = split.pieces.map(({ id }) => id) as [
-      HandoffId,
-      HandoffId,
-      HandoffId,
-    ];
-    await h.apiPass();
+    const { web, app, ads } = await splitInSession();
     const first = await posted();
     expect(first.title).toBe(
       "Doing the work in three pieces · 3 waiting in line",
@@ -522,6 +525,85 @@ describe("the line of handed-on work", () => {
       "error",
       "complete",
     ]);
+  });
+
+  describe("[보안] what a piece asks a person", () => {
+    const cards = (posts: Post[]) =>
+      posts.filter((post) => holds(post, "the-old-report"));
+
+    async function asking() {
+      const { asker, sessionId, web } = await splitInSession();
+      await posted();
+      const piece = await receiverSessionOf(w.db, web);
+      return { asker, sessionId, wait: await approvalWait(w.db, piece), piece };
+    }
+
+    test("is asked in the thread the work was split in, and pressed there", async () => {
+      const { asker, piece, sessionId, wait } = await asking();
+      const [card, ...more] = cards(await soon());
+      expect(more).toEqual([]);
+      expect(card?.edits).toBeNull();
+      const { rows } = await sql<{
+        channel_id: string;
+        thread_ts: string;
+        slack_ts: string;
+        request_id: string;
+      }>(
+        `SELECT o.channel_id, o.thread_ts, o.slack_ts, r.request_id
+         FROM slack_outbox o JOIN pending_requests r ON r.session_id = o.session_id
+         WHERE o.kind = 'input_notice' AND o.session_id = $1`,
+        piece,
+      );
+      expect(rows).toMatchObject([
+        { channel_id: FOLLOW_UP_CHANNEL, thread_ts: "77.1" },
+      ]);
+      const pressed = (from: SessionId) =>
+        schema.createPostgresSlackOutboxStore(w.db).postedCard({
+          sessionId: from,
+          agentId: w.world.agentId,
+          channelId: FOLLOW_UP_CHANNEL,
+          messageTs: rows[0]?.slack_ts as string,
+          card: { kind: "prompt", requestId: rows[0]?.request_id as string },
+        });
+      expect(await pressed(piece)).toMatchObject({
+        channelId: FOLLOW_UP_CHANNEL,
+        threadId: "77.1",
+      });
+      // The request is the piece's, not the session's whose thread it is.
+      expect(await pressed(sessionId)).toBeNull();
+      await wait.answer(asker, "allow");
+      expect(cards(await soon())).toEqual([]);
+    });
+
+    test("is waited for in that thread too, not in a direct message", async () => {
+      const { piece, wait } = await asking();
+      await soon();
+      await wait.park();
+      expect(
+        await schema.remindParkedGroups(w.db, { limit: 10, dryRun: false }),
+      ).toEqual([piece]);
+      const { rows } = await sql(
+        `SELECT kind, channel_id, thread_ts FROM slack_outbox
+         WHERE session_id = $1 AND dedupe_key LIKE 'approval_wait:%'`,
+        piece,
+      );
+      expect(rows).toEqual([
+        {
+          kind: "failure_notice",
+          channel_id: FOLLOW_UP_CHANNEL,
+          thread_ts: "77.1",
+        },
+      ]);
+    });
+
+    test("is not asked there once the session it was split off is one person's", async () => {
+      const { asker, sessionId } = await asking();
+      await createSessionShareService({
+        authorization: databasePolicy(w.db),
+        store: schema.createPostgresSessionShareStore(w.db),
+      }).setShare(asker, sessionId, { scope: "private" });
+      expect(cards(await soon())).toEqual([]);
+    });
   });
 
   test("waits for the session of an agent the same turn hands work later, and is edited once", async () => {

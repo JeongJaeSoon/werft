@@ -1,8 +1,9 @@
-import type {
-  HandoffMessageView,
-  HandoffView,
-  SessionDetail as SessionDetailData,
-  TurnSummary,
+import {
+  type HandoffMessageView,
+  type HandoffView,
+  type SessionDetail as SessionDetailData,
+  splitTitle,
+  type TurnSummary,
 } from "@werft-ai/contracts";
 import {
   Button,
@@ -35,6 +36,7 @@ import {
   type HandoffStanding,
   isByAgent,
   lineStanding,
+  splitCounts,
   standingOf,
 } from "./session-handoff-lines.ts";
 import { useRefusal } from "./session-refusal.ts";
@@ -69,6 +71,22 @@ function GiverLink({ giver }: { readonly giver: HandoffView["giver"] }) {
         id: giver.session_id,
         className: HEAD_LINK,
         children: name,
+      });
+}
+
+/** The session a piece was split off, by its title; nothing to who may not see it. */
+function OriginalLink({ giver }: { readonly giver: HandoffView["giver"] }) {
+  const { t } = useBlockText();
+  const { renderLink } = useWerft();
+  return giver.session_id === null
+    ? null
+    : renderLink({
+        to: "session",
+        id: giver.session_id,
+        className: `${HEAD_LINK} [overflow-wrap:anywhere]`,
+        children:
+          giver.session_title ??
+          t("session.handoff.fromSession", { agent: nameOf(t, giver) }),
       });
 }
 
@@ -135,6 +153,9 @@ export function HandoffMessage({
       place={
         <span className="inline-flex items-center gap-2">
           {t(`session.handoff.${message.kind}`)}
+          {open && handoff.piece && handoff.title ? (
+            <span className="[overflow-wrap:anywhere]">{handoff.title}</span>
+          ) : null}
           {open && message.kind === "request" && session
             ? renderLink({
                 to: "session",
@@ -201,9 +222,10 @@ export function HandedOn({
 }: {
   readonly handoffs: readonly HandoffView[];
 }) {
-  const { t } = useBlockText();
+  const { t, locale } = useBlockText();
   const [open, setOpen] = useState(false);
   const standing = lineStanding(handoffs);
+  const pieces = splitCounts(handoffs);
   const waits =
     standing === "approval" || standing === "waiting" || standing === "held";
   // While some still work, the line names those alone.
@@ -247,14 +269,17 @@ export function HandedOn({
           className="min-w-0 [overflow-wrap:anywhere] lg:truncate"
           role={waits ? "status" : undefined}
         >
-          {t(`session.handoff.${standing}`, {
-            agents: agentsText(t, named),
-            count: notDone,
-          })}{" "}
-          ·{" "}
-          {count === 1
-            ? t("session.handoff.oneMessage")
-            : t("session.handoff.messages", { count })}
+          {pieces
+            ? splitTitle(locale, pieces)
+            : [
+                t(`session.handoff.${standing}`, {
+                  agents: agentsText(t, named),
+                  count: notDone,
+                }),
+                count === 1
+                  ? t("session.handoff.oneMessage")
+                  : t("session.handoff.messages", { count }),
+              ].join(" · ")}
         </span>
         <ChevronRight
           className="-me-1 ms-auto size-4 shrink-0 transition-transform group-open/handed:rotate-90 motion-reduce:transition-none"
@@ -288,6 +313,14 @@ export function HandedOn({
 /** The head line's part of a session another agent handed its work. */
 export function HandedOverBy({ received }: { readonly received: HandoffView }) {
   const { t } = useBlockText();
+  const { giver, piece } = received;
+  if (piece) {
+    return giver.session_id === null ? null : (
+      <span>
+        {t("session.handoff.original")} <OriginalLink giver={giver} />
+      </span>
+    );
+  }
   return (
     <span>
       {withLink(t("session.handoff.by"), <GiverLink giver={received.giver} />)}
@@ -299,13 +332,23 @@ export function HandedOverBy({ received }: { readonly received: HandoffView }) {
 export function handedRows(
   t: BlockText,
   renderLink: ReturnType<typeof useWerft>["renderLink"],
-  { giver }: HandoffView,
+  { giver, piece }: HandoffView,
 ): KeyValueItem[] {
   const agent = nameOf(t, giver);
+  const share = {
+    id: "share",
+    label: t("session.info.share"),
+    value: t(
+      giver.session_id === null && !piece
+        ? "session.handoff.shareConversation"
+        : "session.handoff.shareSession",
+    ),
+  };
+  if (piece && giver.session_id === null) return [share];
   return [
     {
       id: "handed-from",
-      label: t("session.handoff.from"),
+      label: t(piece ? "session.handoff.original" : "session.handoff.from"),
       value:
         giver.session_id === null
           ? t("session.handoff.fromConversation", { agent })
@@ -318,15 +361,7 @@ export function handedRows(
                 t("session.handoff.fromSession", { agent }),
             }),
     },
-    {
-      id: "share",
-      label: t("session.info.share"),
-      value: t(
-        giver.session_id === null
-          ? "session.handoff.shareConversation"
-          : "session.handoff.shareSession",
-      ),
-    },
+    share,
   ];
 }
 
@@ -360,10 +395,17 @@ export function HandedComposer({
       className="min-h-12.5 content-center rounded-card border bg-card px-3 py-2 text-control"
     >
       {received
-        ? withLink(
-            t("session.handoff.closed"),
-            <GiverLink giver={received.giver} />,
-          )
+        ? received.piece
+          ? received.giver.session_id === null
+            ? t("session.handoff.pieceAlone")
+            : withLink(
+                t("session.handoff.pieceClosed"),
+                <OriginalLink giver={received.giver} />,
+              )
+          : withLink(
+              t("session.handoff.closed"),
+              <GiverLink giver={received.giver} />,
+            )
         : null}
     </Text>
   );

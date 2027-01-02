@@ -10,7 +10,8 @@ import {
   type CallerLimitDimension,
   surfaceOutboxSaid,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { asksInThreadOf } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import {
   linkedAccounts,
@@ -30,7 +31,7 @@ export const noApproverNoticeDedupeKey = (linkId: string, requestId: string) =>
   `no_approver:${linkId}:${requestId}`;
 
 /**
- * Tells the session's thread, in the caller's transaction, that a request
+ * Tells the thread the session asks in, in the caller's transaction, that a request
  * was refused because no one may answer it where it was asked. The caller
  * gives the words and their language; a repeat writes nothing.
  */
@@ -44,7 +45,11 @@ export async function enqueueNoApproverNotice(
     locale: UserLocale;
   },
 ): Promise<"enqueued" | "duplicate" | "no_thread"> {
-  const link = await sessionNoticeThread(tx, input.sessionId, "through_mute");
+  const link = await sessionNoticeThread(
+    tx,
+    asksInThreadOf(sql`${input.sessionId}::uuid`),
+    "through_mute",
+  );
   if (!link) return "no_thread";
   const [row] = await tx
     .insert(slackOutbox)
@@ -85,7 +90,7 @@ export async function enqueueNoApproverNotice(
  */
 export async function sessionNoticeThread(
   tx: Database,
-  sessionId: string,
+  sessionId: string | SQL<string>,
   which: "reporting" | "through_mute" | "any" = "reporting",
 ) {
   const [link] = await tx

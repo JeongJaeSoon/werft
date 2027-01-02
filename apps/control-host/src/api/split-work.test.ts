@@ -19,13 +19,18 @@ import {
   createPostgresSessionControl,
   createPostgresTurnInterrupts,
   type Database,
+  markDeletionsReplayed,
+  servedBy,
   sessionShares,
   sessions,
   turns,
   users,
 } from "@werft-ai/db";
 import * as schema from "@werft-ai/db/schema";
+import { deletionDone } from "@werft-ai/db/testing/cleaned-sessions";
+import { rowsHolding } from "@werft-ai/db/testing/conversation-words";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { deletedBy } from "@werft-ai/db/testing/hiding";
 import { planLaunchFor } from "@werft-ai/db/testing/launches";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import {
@@ -107,8 +112,9 @@ const giverDone = (sessionId = world.giverSessionId) =>
   endLastTurn(db, sessionId, "completed", { result: "I split it." });
 
 /** Split into so many, the turn over, and the session of each open. */
-async function split(count = 3, from = world.giverSessionId) {
-  const answer = await call(SPLIT_WORK_TOOL, { pieces: piecesOf(count) }, from);
+async function split(count = 3, from = world.giverSessionId, of = "shop") {
+  const pieces = piecesOf(count, of);
+  const answer = await call(SPLIT_WORK_TOOL, { pieces }, from);
   expect(answer).toMatchObject({ isError: false });
   await giverDone(from);
   await pass();
@@ -436,6 +442,44 @@ describe("[보안] who sees a piece", () => {
     expect(JSON.stringify(given)).not.toContain("The shop");
   });
 
+  test("a piece names the session it came from to those who may see that one alone", async () => {
+    await db
+      .update(sessions)
+      .set({ title: "The move to the new SDK" })
+      .where(eq(sessions.id, world.giverSessionId));
+    const mate = await person(db, world.workspaceId, "member");
+    await joinFixtureTeam(db, world.workspaceId, idOf(mate));
+    const [piece] = (await split()) as Pieces;
+    const readBy = async (who: Caller) =>
+      (
+        await createPostgresHandoffReader(db).ofSession(piece.sessionId, {
+          userId: idOf(who),
+          apiKeyId: null,
+          agentIds: [world.giver.agentId],
+        })
+      ).received;
+    expect(await readBy(mate)).toMatchObject({
+      piece: { queued: true },
+      giver: {
+        session_id: world.giverSessionId,
+        session_title: "The move to the new SDK",
+      },
+    });
+    await runLastTurn(db, piece.sessionId);
+    await share("private", world.giverSessionId);
+    expect(await readBy(world.asker)).toMatchObject({
+      piece: { queued: false },
+      giver: { session_id: world.giverSessionId },
+    });
+    const withheld = await readBy(mate);
+    expect(withheld?.giver).toMatchObject({
+      session_id: null,
+      session_title: null,
+      turn_id: null,
+    });
+    expect(JSON.stringify(withheld)).not.toContain(world.giverSessionId);
+  });
+
   test("a person who may have no work done any more opens no piece, and gets no answer into one", async () => {
     const [asking] = (await split()) as Pieces;
     await call(ASK_GIVER_TOOL, { question: "Which SDK?" }, asking.sessionId);
@@ -491,6 +535,7 @@ describe("a stop", () => {
       idempotencyKey: randomUUID(),
       payloadHash: randomUUID(),
       expectedRevision: revision,
+      reason: null,
       now: new Date(),
     });
     await pass();
@@ -545,6 +590,36 @@ describe("[보안] an owner hides the work", () => {
       for (const id of all) expect(await hiddenNow(db, id)).toBe(true);
       await hiding.restore(hiddenId);
       for (const id of all) expect(await hiddenNow(db, id)).toBe(false);
+    },
+  );
+});
+
+describe("[보안] an owner deletes the work", () => {
+  test.each(["the session that split it", "a piece of it"])(
+    "%s: no session of it is left, nor a word of any piece",
+    async (which) => {
+      const of = randomUUID();
+      const pieces = await split(3, world.giverSessionId, of);
+      for (const { sessionId } of pieces) {
+        await endLastTurn(db, sessionId, "completed", { result: `Did ${of}.` });
+      }
+      await pass();
+      expect(await rowsHolding(db, of)).not.toEqual({});
+      const owner = await person(db, world.workspaceId, "owner");
+      const from =
+        which === "a piece of it" ? pieces[1]?.sessionId : world.giverSessionId;
+      const booked = await deletedBy(
+        db,
+        { workspaceId: world.workspaceId, agentId: world.giver.agentId },
+        owner,
+        from as SessionId,
+      );
+      await markDeletionsReplayed(db, await servedBy(db));
+      await deletionDone(db, booked);
+      expect(await rowsHolding(db, of)).toEqual({});
+      for (const { id } of pieces) {
+        expect(await handoffRow(db, id)).toMatchObject({ title: null });
+      }
     },
   );
 });

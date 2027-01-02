@@ -94,6 +94,21 @@ If the state of the handed work cannot be confirmed for 15 minutes, the person w
 
 One message in the thread says who got the work, and it changes as the work goes on. What the agents wrote appears in it only when everyone in the channel can see that session. Otherwise **View the exchange** shows each person what they may see.
 
+## Split a large job and do it all at once [#split]
+
+For work whose parts do not wait for each other, such as "move our three repositories to the new payment SDK", the agent says how many pieces it would make and that they cost more, and asks once. If you split it, each piece opens as its own session of the same agent and they run side by side. When there is no room, a piece waits for its turn.
+
+- Say "split it by repository" and it does so without asking. If one part needs another to finish first, it says why and does the work in one go. Tell it to split anyway and it does.
+- Only work a member asked for in a session the team can see is split. Work in an **Only me** session, a DM or the assistant, and work from a routine, an API key or a Slack bot is not, and a piece is not split again.
+- A piece gets only the request written for it and reads the repository from the start. If it has to change a file another piece works on, only that piece stops and says why.
+
+The original thread and session show one line with how many are done, and it changes as the work goes on. When all are over, the agent answers there once with what was done and what was not.
+
+- **Approvals and questions**: a piece's also come up in the original thread. What you allow for one piece does not count for another.
+- **Who sees it**: only people who can see the original session see its pieces. Change its sharing and the pieces change with it.
+- **Cost**: all of it comes from that agent's budget. A piece that could not open for lack of budget is in the last answer with the reason.
+- **Stopping**: stop the original session and every piece stops. PRs already opened stay.
+
 ## See and turn off tracked work [#follow-ups]
 
 Click **Turn off** on the notice in the thread, or open the **Tracked work** tab on the agent's **Routines** page and click **Turn off** on the row. What you asked for is also in the **Watching** tab of **My sessions**.

@@ -352,6 +352,49 @@ describe("the session that handed work on", () => {
     await waitFor(() => expect(handed.textContent).toContain(words));
   });
 
+  test.each([
+    [
+      "ko",
+      "다섯으로 나눠서 하는 중 · 1개 마침, 1개 실패, 1개 멈춤, 1개 진행 중, 1개 차례를 기다림",
+    ],
+    [
+      "en",
+      "Doing the work in five pieces · 1 done, 1 failed, 1 stopped, 1 in progress, 1 waiting in line",
+    ],
+    [
+      "ja",
+      "5つに分けて進めています · 1件完了、1件失敗、1件停止、1件進行中、1件は順番待ち",
+    ],
+  ] as const)(
+    "counts the pieces of work it split, as the thread's line does: %s",
+    async (locale, words) => {
+      const piece = (title: string, extra: Partial<HandoffView> = {}) =>
+        handoff({ title, piece: { queued: false }, ...extra });
+      const over = (end_reason: HandoffView["end_reason"]) => ({
+        state: "ended" as const,
+        end_reason,
+        ended_at: at(9),
+      });
+      open(
+        {
+          given: [
+            piece("결제 서버", over("done")),
+            piece("웹", over("failed")),
+            piece("모바일 앱", over("stopped")),
+            piece("관리 화면"),
+            piece("문서", { piece: { queued: true } }),
+          ],
+        },
+        { locale },
+      );
+      const handed = await line();
+      const summary = handed.querySelector("summary");
+      expect(summary?.textContent).toBe(words);
+      if (summary) await (await setupUser()).click(summary);
+      await waitFor(() => expect(handed.textContent).toContain("모바일 앱"));
+    },
+  );
+
   test("tells whoever may not see the other session only who and how often", async () => {
     open({
       given: [
@@ -624,6 +667,58 @@ describe("the session that was handed work", () => {
             .getAttribute("href")
         : null,
     ).toBe(`/sessions/${GIVER_ID}`);
+  });
+
+  test.each([
+    [
+      "ko",
+      "원래 세션 3.21 릴리스 준비",
+      "나눠서 하는 일의 하나입니다. 더 부탁할 것은 3.21 릴리스 준비에 말해 주세요.",
+    ],
+    [
+      "en",
+      "Original session 3.21 릴리스 준비",
+      "This is one piece of a larger job. Ask for anything more in 3.21 릴리스 준비.",
+    ],
+    [
+      "ja",
+      "元のセッション 3.21 릴리스 준비",
+      "分けて進めている作業の一つです。追加の依頼は3.21 릴리스 준비に書いてください。",
+    ],
+  ] as const)(
+    "a piece of split work leads to the session it came from: %s",
+    async (locale, head, words) => {
+      open(
+        { received: { ...received, piece: { queued: false } } },
+        { turns: byAgent, locale },
+      );
+      await screen.findByText("PR 1234를 리뷰해 주세요.");
+      expect(
+        document.querySelector("[data-slot=session-meta]")?.textContent,
+      ).toContain(head);
+      const closed = document.querySelector("[data-slot=session-handed-over]");
+      expect(closed?.textContent).toBe(words);
+      expect(closed?.querySelector("a")?.getAttribute("href")).toBe(
+        `/sessions/${GIVER_ID}`,
+      );
+    },
+  );
+
+  test("a piece names no session to whoever may not see the one it came from", async () => {
+    const giver = {
+      ...received.giver,
+      session_id: null,
+      session_title: null,
+      turn_id: null,
+    };
+    open(
+      { received: { ...received, giver, piece: { queued: false } } },
+      { turns: byAgent, path: "?tab=info" },
+    );
+    await screen.findByText("PR 1234를 리뷰해 주세요.");
+    const closed = document.querySelector("[data-slot=session-handed-over]");
+    expect(closed?.textContent).toBe("나눠서 하는 일의 하나입니다.");
+    expect(document.body.textContent).not.toContain("원래 세션");
   });
 
   test("cut off, names what nobody could confirm and does not say that a message takes it on", async () => {

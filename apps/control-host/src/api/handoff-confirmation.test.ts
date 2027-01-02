@@ -867,10 +867,10 @@ describe("[보안] pieces of the session's own work", () => {
     await pass();
     await shownTo("private");
     await ownAccountUsed();
-    const [first, second] = made.map((handoff_id) => ({
+    const [first = {}, second = {}] = made.map((handoff_id) => ({
       handoff_id,
       answer: "Net.",
-    })) as [Record<string, unknown>, Record<string, unknown>];
+    }));
     expect((await allowed(CONFIRMED_ANSWER_TOOL, first)).isError).toBe(false);
     expect((await call(ANSWER_HANDOFF_TOOL, second)).isError).toBe(true);
     // Nor is that an allow for work split after the session is shown again.

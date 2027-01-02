@@ -180,6 +180,15 @@ describe("the first words of a line of pieces", () => {
       ],
     ],
     [
+      "one was stopped and another failed",
+      [piece("failed"), piece("stopped"), piece("handed")],
+      [
+        "셋으로 나눠서 하는 중 · 1개 실패, 1개 멈춤, 1개 진행 중",
+        "Doing the work in three pieces · 1 failed, 1 stopped, 1 in progress",
+        "3つに分けて進めています · 1件失敗、1件停止、1件進行中",
+      ],
+    ],
+    [
       "there are more than five",
       Array.from({ length: 6 }, () => piece("done")),
       [
@@ -200,7 +209,7 @@ describe("the first words of a line of pieces", () => {
 
   test("say of a piece in the line that it waits, and of one over that it is", () => {
     expect(pieceStanding(piece("handed", true))).toBe("queued");
-    expect(pieceStanding(piece("stopped", true))).toBe("failed");
+    expect(pieceStanding(piece("stopped", true))).toBe("stopped");
   });
 });
 
