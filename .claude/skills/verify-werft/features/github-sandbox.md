@@ -5,7 +5,8 @@ owner가 워크스페이스에 GitHub App을 등록하고 에이전트 상한을
 
 - `app-register` `PUT /v1/workspaces/{id}/github-app`(owner, cookie만, master key 필요) → `github_app`(`app_id`, `slug`, `permissions`, `warnings`)과 `set_github_app` receipt. `GET`은 `check.state: "ok"`와 sandbox 저장소의 `installation_id`.
 - `ceiling` `GET`·`PUT /v1/workspaces/{id}/github-settings`: `ceiling`(workflows·actions·checks·issues·review), `revision`(처음 0, 쓸 때마다 +1, 다르면 `409 REVISION_CONFLICT`), `apps.author.permissions`. `set_github_ceiling` receipt.
-- `agent-github` 설정(`repositories`, `features`, `actions_allow`)과 push 정책 `push_attached`는 `PUT /v1/agents/{id}/github/settings` `{expected_revision, settings, push_attached}`로 저장한다. `push_attached`는 `settings` 밖의 칸이고, 빼면 첫 저장은 지금 설정의 값(지금 설정이나 그 GitHub 설정이 없으면 `allow`)을, 그 뒤 저장은 행의 값을 그대로 둔다(웹 세션만, API key는 `403 web_session_required`, 어긋난 revision은 `409 REVISION_CONFLICT`). 설정 행이 아직 없는 에이전트의 첫 저장은 `expected_revision: null`이다. 읽기는 `GET /v1/agents/{id}/github`의 `github`·`settings_revision`·`legacy_defaults`·`options`. 설정 행이 생긴 에이전트에 `github`가 든 `POST …/settings` 요청은 `409 github_settings_exist`다. 아래 3단계의 본문 `github`는 행이 없는 에이전트의 첫 설정에만 쓴다.- `clone` 세션 생성(`agent_id`) → worker가 egress proxy로 clone. 시작 저장소 규칙: 요청의 `repository_id`가 있으면 그 저장소, 없으면 설정 행이 있는 에이전트는 저장소 없이 시작해 `attach_repository`로 붙인 저장소를 받아 오고, 행이 없는 에이전트(아래 3단계의 `github`로 설정한 경우)는 지금 설정의 저장소로 시작한다. 게이트가 `mint_github_token`(`purpose: clone`)을 남긴다.
+- `agent-github` 설정(`repositories`, `features`, `actions_allow`)과 push 정책 `push_attached`는 `PUT /v1/agents/{id}/github/settings` `{expected_revision, settings, push_attached}`로 저장한다. `push_attached`는 `settings` 밖의 칸이고, 빼면 첫 저장은 지금 설정의 값(지금 설정이나 그 GitHub 설정이 없으면 `allow`)을, 그 뒤 저장은 행의 값을 그대로 둔다(웹 세션만, API key는 `403 web_session_required`, 어긋난 revision은 `409 REVISION_CONFLICT`). 설정 행이 아직 없는 에이전트의 첫 저장은 `expected_revision: null`이다. 읽기는 `GET /v1/agents/{id}/github`의 `github`·`settings_revision`·`legacy_defaults`·`options`. `POST …/settings`는 `repository_id`와 `github`를 받지 않는다(`400`).
+- `clone` 세션 생성(`agent_id`) → worker가 egress proxy로 clone. 시작 저장소 규칙: 요청의 `repository_id`가 있으면 그 저장소, 없으면 저장소 없이 시작해 `attach_repository`로 붙인 저장소를 받아 온다. 게이트가 `mint_github_token`(`purpose: clone`)을 남긴다.
 - `push` 턴 안의 Bash에서 `git push`. 서버가 검사한 뒤 App 이름으로 보내고, `GET …/pushes`에 `sent` → `pushed`(GitHub가 거절하면 `refused`와 `reason`)로 남는다. 보내기 전에 거절한 것은 `git push`의 출력과 `push` receipt에만 있다.
 - `pull-request` `POST …/pull-requests` `{head, title, …}` → 201 `created: true`, 다시 부르면 `created: false`. 이 세션이 push하지 않은 브랜치는 `PUSH_NOT_PUSHED`. GitHub 작성자는 `app/werft-sandbox-agent`.
 - `dispatch` `POST /v1/sessions/{id}/github/workflow-dispatches` `{workflow, ref, inputs?}`. 게이트 순서대로 거절한다: 목록 밖 `403 workflow_not_allowed`, `agent/…` ref `403 agent_ref_refused`, 에이전트가 push하거나 병합한 적 있는 브랜치 `403 pushed_ref_refused`, App에 권한이 없으면 `409 app_permission_missing`(GitHub가 발급을 거절). 성공은 201 `{receipt_id, run}`.
@@ -57,7 +58,8 @@ ap_web POST "/v1/teams/$TEAM/members" "$(jq -nc --arg u "$ME" '{user_id:$u}')"
 A=$(ap_web POST /v1/agents "{\"slug\":\"sandbox\",\"name\":\"sandbox\",\"managing_team_id\":\"$TEAM\",\"monthly_budget_usd\":1000,\"card\":$CARD}" | head -1)
 AID=$(echo "$A" | jq -r .agent.id); VID=$(echo "$A" | jq -r '.versions[0].id')
 GH='{"repositories":["sandbox"],"features":{"workflows":false,"actions":true,"checks":false,"issues":false,"review":false},"actions_allow":[{"workflow":"sandbox-dispatch.yml"}]}'
-SETTINGS=$(ap_web POST "/v1/agents/$AID/settings" "$(jq -nc --arg v "$VID" --argjson g "$GH" '{version_id:$v, connection_id:"fake-messages", repository_id:"sandbox", github:$g}')" | head -1 | jq -r .settings.id)
+SETTINGS=$(ap_web POST "/v1/agents/$AID/settings" "$(jq -nc --arg v "$VID" '{version_id:$v, connection_id:"fake-messages"}')" | head -1 | jq -r .settings.id)
+ap_web PUT "/v1/agents/$AID/github/settings" "$(jq -nc --argjson g "$GH" '{expected_revision:null, settings:$g}')"
 ap_web POST "/v1/agents/$AID/activate" "$(jq -nc --arg s "$SETTINGS" '{settings_id:$s, expected_revision:-1}')"
 ap_web GET "/v1/agents/$AID/github" | tee "$EVIDENCE/gh-agent.txt"
 printf 'AID=%s\nSETTINGS=%s\n' "$AID" "$SETTINGS"
@@ -81,7 +83,7 @@ ap_web GET "/v1/workspaces/$WS/achievement-judge" | head -1 | jq -c '.achievemen
 . "$VERIFY_RUN/ids.sh"; U=scripts/verify/web-user.mjs
 node $U <run id> key owner personal sessions:read,sessions:write,sessions:approve; ap_as owner
 SPEC='GATE-SPEC {"id":"gh1","steps":[{"tool":"Bash","input":{"command":"mkdir -p notes && date -u +%FT%TZ > notes/verify-skill.txt && git add notes/verify-skill.txt && git commit -qm \"docs: verify-werft sandbox note\" && git log --oneline -1","description":"commit a note"}}],"final":"committed"}'
-SID=$(ap_post /v1/sessions "$(jq -nc --arg a "$AID" --arg m "$SPEC" '{agent_id:$a, message:$m}')" | head -1 | jq -r .session_id)
+SID=$(ap_post /v1/sessions "$(jq -nc --arg a "$AID" --arg m "$SPEC" '{agent_id:$a, repository_id:"sandbox", message:$m}')" | head -1 | jq -r .session_id)
 printf 'SID=%s\n' "$SID"
 for i in $(seq 1 90); do s=$(ap_get "/v1/sessions/$SID" | head -1 | jq -r .status); case $s in needs_input|idle|failed) break ;; esac; sleep 2; done; echo "$s"
 REQ=$(ap_get "/v1/sessions/$SID/pending-requests" | head -1 | jq -r '.items[0].request_id // empty')
@@ -90,7 +92,7 @@ for i in $(seq 1 60); do [ "$(ap_get "/v1/sessions/$SID/turns/1" | head -1 | jq 
 ap_get "/v1/sessions/$SID/turns/1" | tee "$EVIDENCE/gh-turn.txt"
 ```
 
-기대: 세션 `201`(저장소 `sandbox`. 설정 행이 없는 에이전트라서이고, 행이 있는 에이전트는 `repository_id: null`로 시작한다). Bash 권한 요청은 올 때만 답한다. 권한 요청 없이 Bash가 실행되어 `needs_input`을 거치지 않고 turn 1이 끝날 수 있다. 요청이 오면 `needs_input`에 하나, answers `202`(사람의 cookie로 답한다. 웹에서 발급한 개인 key로 답하면 `403 FORBIDDEN` `web_session_required`(서비스에 닿기 전이라 receipt가 없다). key로 먼저 답해도 요청은 열린 채라, 이어서 cookie로 답하면 `202`다. 아래 "npm 의존성 설치"의 N1), turn 1 `completed`. clone이 실패하면 세션이 `failed`이고 이유는 6의 `mint_github_token` 거절 receipt에 있다.
+기대: 세션 `201`(저장소 `sandbox`. 요청에서 빼면 `repository_id: null`로 시작한다). Bash 권한 요청은 올 때만 답한다. 권한 요청 없이 Bash가 실행되어 `needs_input`을 거치지 않고 turn 1이 끝날 수 있다. 요청이 오면 `needs_input`에 하나, answers `202`(사람의 cookie로 답한다. 웹에서 발급한 개인 key로 답하면 `403 FORBIDDEN` `web_session_required`(서비스에 닿기 전이라 receipt가 없다). key로 먼저 답해도 요청은 열린 채라, 이어서 cookie로 답하면 `202`다. 아래 "npm 의존성 설치"의 N1), turn 1 `completed`. clone이 실패하면 세션이 `failed`이고 이유는 6의 `mint_github_token` 거절 receipt에 있다.
 
 ```sh
 # 4b. push하지 않은 브랜치로는 PR을 열지 못한다 (5보다 먼저)
@@ -170,7 +172,7 @@ ap_web PATCH /v1/installation-config '{"packages_redirect_hosts":["github-cloud.
 # L1. pointer commit → git lfs pull
 CMD='git switch -qc lfs-check && mkdir -p lfs && printf "version https://git-lfs.github.com/spec/v1\noid sha256:e503fa2e603377bc54e3173205a6a06e7392907ddcfc1bda377172df82a4f5d9\nsize 38\n" > lfs/hello.bin && printf "lfs/hello.bin filter=lfs diff=lfs merge=lfs -text\n" > .gitattributes && git add .gitattributes lfs/hello.bin && git commit -qm "test: lfs pointer" && git lfs version && git lfs pull origin && cat lfs/hello.bin && sha256sum lfs/hello.bin'
 SPEC="GATE-SPEC $(jq -nc --arg c "$CMD" '{id:"lfs1",steps:[{tool:"Bash",input:{command:$c,description:"pull the LFS object"}}],final:"pulled"}')"
-LSID=$(ap_post /v1/sessions "$(jq -nc --arg a "$AID" --arg m "$SPEC" '{agent_id:$a, message:$m}')" | head -1 | jq -r .session_id)
+LSID=$(ap_post /v1/sessions "$(jq -nc --arg a "$AID" --arg m "$SPEC" '{agent_id:$a, repository_id:"sandbox", message:$m}')" | head -1 | jq -r .session_id)
 printf 'LSID=%s\n' "$LSID"
 for i in $(seq 1 90); do s=$(ap_get "/v1/sessions/$LSID" | head -1 | jq -r .status); case $s in needs_input|idle|failed) break ;; esac; sleep 2; done; echo "$s"
 REQ=$(ap_get "/v1/sessions/$LSID/pending-requests" | head -1 | jq -r '.items[0].request_id // empty')
