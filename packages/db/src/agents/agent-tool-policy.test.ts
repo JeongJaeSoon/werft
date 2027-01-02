@@ -735,6 +735,237 @@ test("[보안] of a server denied whole, v0.10.0 and v0.8.0 read as allowed what
   expect(await screen(id)).toEqual(opened_);
 });
 
+/** As v0.11.0 reads them: blocked by name in the agent's row of this release. */
+const asV0110Read = async (id: string) =>
+  Object.fromEntries(
+    (
+      await client.query<{ tool: string; permission: string }>(
+        `SELECT t ->> 'name' AS tool, CASE WHEN t ->> 'name' = ANY (coalesce(m.blocked_tools, '{}'))
+             OR EXISTS (
+               SELECT 1 FROM unnest(ARRAY[t ->> 'name', '*']) AS n
+               WHERE r.policy_pins #>> ARRAY['tools', 'per_tool', 'mcp__' || s.name || '__' || n] = 'deny'
+                 OR r.runtime_config_snapshot -> 'mcp_deny' ? ('mcp__' || s.name || '__' || n))
+             OR coalesce(s.tool_choices ->> (t ->> 'name'), CASE s.tool_default WHEN 'allow_all' THEN 'allow' END, 'block') <> 'allow'
+             OR s.tools_off ? (t ->> 'name')
+           THEN 'block' ELSE 'allow' END AS permission
+         FROM workspace_mcp_servers AS s
+         CROSS JOIN jsonb_array_elements(s.tools) AS t
+         JOIN agents AS a ON a.id = $1
+         JOIN agent_releases AS r ON r.id = a.active_release_id
+         LEFT JOIN agent_mcp_server_settings AS m ON m.agent_id = a.id AND m.server_id = s.id
+         WHERE s.id = $2`,
+        [agentId, id],
+      )
+    ).rows.map(({ tool, permission }) => [tool, permission]),
+  );
+/** A person's save of the agent's blocks of a server, as v0.11.0 writes it. */
+const savedByV0110 = (id: string, blocked: readonly string[]) =>
+  client.query(
+    `INSERT INTO agent_mcp_server_settings (agent_id, workspace_id, server_id, blocked_tools, blocked_by_user_id, blocked_at)
+     VALUES ($1, $2, $3, $4, $5, now())
+     ON CONFLICT (agent_id, server_id) DO UPDATE SET blocked_tools = excluded.blocked_tools, blocked_by_user_id = excluded.blocked_by_user_id, blocked_at = excluded.blocked_at`,
+    [agentId, workspaceId, id, blocked, idOf(owner)],
+  );
+
+/** One server's tools `one` and `two`, as they stood before going back. */
+const BEFORE_V0110: [string, (name: string, id: string) => Promise<unknown>][] =
+  [
+    ["allowed", async () => {}],
+    [
+      "always asked about",
+      (_, id) => chosen(id, { one: "ask" }, { one: "allow" }),
+    ],
+    [
+      "always asked about among the few opened",
+      async (name, id) => {
+        await denying(name, `mcp__${name}__*`);
+        await chosen(id, { one: "ask" }, { one: "block" });
+      },
+    ],
+    ["denied by name", (name) => denying(name, `mcp__${name}__one`)],
+    ["denied whole", (name) => denying(name, `mcp__${name}__*`)],
+    [
+      "one of the few opened",
+      async (name, id) => {
+        await denying(name, `mcp__${name}__*`);
+        await chosen(id, { one: "allow" }, { one: "block" });
+      },
+    ],
+  ];
+
+test.each(BEFORE_V0110)(
+  "[보안] a tool a person blocks on v0.11.0 is blocked on this release again, %s before",
+  async (_, before) => {
+    for (const how of ["at once", "opened first"]) {
+      const name = `back-${randomUUID().slice(0, 8)}`;
+      const id = await register(name, ["one", "two"]);
+      await before(name, id);
+      await save(undefined, `${name} other words`);
+      // Already blocked there, one is blocked by a person once it was opened.
+      if ((await asV0110Read(id)).one === "block" && how === "at once")
+        continue;
+      if (how === "opened first") await savedByV0110(id, ["two"]);
+      await savedByV0110(id, ["one", "two"]);
+      const blocked = { one: "block", two: "block" };
+      expect([how, await asV0110Read(id)]).toEqual([how, blocked]);
+      expect([how, await screen(id)]).toEqual([how, blocked]);
+    }
+  },
+);
+
+test("[보안] of the tools always asked about, the one a person opens on v0.11.0 stays open on this release again and the others are asked about", async () => {
+  const id = await register("open-asked", ["one", "two", "three"]);
+  await denying("open-asked");
+  await chosen(id, { one: "ask", two: "ask" }, { one: "allow", two: "allow" });
+  expect(await asV0110Read(id)).toEqual({
+    one: "block",
+    two: "block",
+    three: "allow",
+  });
+  await savedByV0110(id, ["three", "two"]);
+  const after = { one: "allow", two: "ask", three: "block" };
+  expect(await screen(id)).toEqual(after);
+  await save(undefined, "words after the upgrade");
+  await relist(id, ["one", "two", "three", "later"]);
+  expect(await screen(id)).toEqual({ ...after, later: "allow" });
+});
+
+test("[보안] a tool always asked about stays so through every save and list that is not of it", async () => {
+  const name = "asks-stay";
+  const whole = "asks-stay-few";
+  const id = await register(name, ["one", "two", "three"]);
+  const few = await register(whole, ["one", "two"]);
+  await denying(name, `mcp__${whole}__*`);
+  await chosen(id, { one: "ask" }, { one: "allow" });
+  await chosen(few, { one: "ask" }, { one: "block" });
+  const asked = async (step: string) =>
+    expect([step, (await screen(id)).one, (await screen(few)).one]).toEqual([
+      step,
+      "ask",
+      "ask",
+    ]);
+  const steps: [string, () => Promise<unknown>][] = [
+    ["another blocked", () => chosen(id, { two: "block" }, { two: "allow" })],
+    ["another opened", () => chosen(id, { two: "allow" }, { two: "block" })],
+    [
+      "another of the few",
+      () => chosen(few, { two: "allow" }, { two: "block" }),
+    ],
+    [
+      "a card that blocks another",
+      () =>
+        save(
+          {
+            per_tool: {
+              [`mcp__${name}__one`]: "ask",
+              [`mcp__${name}__two`]: "block",
+              [`mcp__${whole}__one`]: "ask",
+            },
+          },
+          "with a card",
+        ),
+    ],
+    [
+      "settings that deny another",
+      async () => {
+        await deny(await settingsNow(), `mcp__${name}__three`);
+        await save(undefined, "past the tools' own rules");
+      },
+    ],
+    [
+      "a settings file that denies another",
+      async () => {
+        await denyIn(await settingsNow(), {
+          denied: [],
+          inConfig: [`mcp__${whole}__two`],
+        });
+        await save(undefined, "past the file");
+      },
+    ],
+    [
+      "a list with one more",
+      async () => {
+        await relist(id, ["one", "two", "three", "later"]);
+        await relist(few, ["one", "two", "later"]);
+      },
+    ],
+    [
+      "a list without it, then with it",
+      async () => {
+        for (const tools of [["two"], ["one", "two", "newest"]]) {
+          await relist(id, tools);
+          await relist(few, tools);
+        }
+      },
+    ],
+    [
+      "an account's own list",
+      async () => {
+        for (const of of [id, few]) {
+          await listedTo(of, `agent:${agentId}`, ["one", "own"]);
+        }
+      },
+    ],
+  ];
+  for (const [step, run] of steps) {
+    await run();
+    await asked(step);
+  }
+});
+
+test("[보안] a write of the blocked tools alone takes no tool it leaves there from those asked about, in either order", async () => {
+  const id = await register("apart", ["one", "two"]);
+  await denying("apart");
+  const write = (column: "ask_tools" | "blocked_tools", tools: string[]) =>
+    client.query(
+      `INSERT INTO agent_mcp_server_settings (agent_id, workspace_id, server_id, ${column}) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (agent_id, server_id) DO UPDATE SET ${column} = excluded.${column}`,
+      [agentId, workspaceId, id, tools],
+    );
+  for (const order of [
+    ["ask_tools", "blocked_tools"],
+    ["blocked_tools", "ask_tools"],
+  ] as const) {
+    await client.query(
+      "DELETE FROM agent_mcp_server_settings WHERE server_id = $1",
+      [id],
+    );
+    for (const column of order) await write(column, ["one"]);
+    expect([order, await screen(id)]).toEqual([
+      order,
+      { one: "ask", two: "allow" },
+    ]);
+    await write("blocked_tools", ["one", "two"]);
+    expect(await screen(id)).toEqual({ one: "ask", two: "block" });
+  }
+});
+
+test.each(["tool rules", "settings file"])(
+  "[보안] a tool a person opens on v0.11.0 is blocked on this release again where the agent's %s denied the server whole",
+  async (by) => {
+    const name = `open-${by.replace(" ", "-")}`;
+    const id = await register(name, ["one", "two"]);
+    const whole = [`mcp__${name}__*`];
+    await denying(name);
+    await denyIn(
+      await settingsNow(),
+      by === "settings file"
+        ? { denied: [], inConfig: whole }
+        : { denied: whole, inConfig: [] },
+    );
+    await save(undefined, "other words");
+    expect(await asV0110Read(id)).toEqual({ one: "block", two: "block" });
+    await savedByV0110(id, ["two"]);
+    expect(await asV0110Read(id)).toEqual({ one: "allow", two: "block" });
+    expect(await screen(id)).toEqual({ one: "block", two: "block" });
+    // A list with a tool more is there what it is here.
+    await relist(id, ["one", "two", "later"]);
+    const blocked = { one: "block", two: "block", later: "block" };
+    expect(await asV0110Read(id)).toEqual(blocked);
+    expect(await screen(id)).toEqual(blocked);
+  },
+);
+
 test("[보안] an agent that may use a few tools of a server keeps to those when other settings deny one more", async () => {
   const id = await register("fewer", ["one", "two"]);
   await denying("few-and-denied", "mcp__fewer__*");

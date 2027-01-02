@@ -219,4 +219,15 @@ BEGIN
         "blocked" = excluded."blocked", "changed_by_user_id" = excluded."changed_by_user_id", "changed_at" = excluded."changed_at";
   END IF;
   RETURN NULL;
-END $$;
+END $$;--> statement-breakpoint
+-- A tool of "ask_tools" is one of "blocked_tools" too, so one a write takes out
+-- of the blocked is asked about no more. Every other stays as it is.
+CREATE FUNCTION "agent_mcp_asks_follow_blocks"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  NEW."ask_tools" := ARRAY(
+    SELECT t FROM unnest(NEW."ask_tools") AS t
+    WHERE t = ANY (NEW."blocked_tools") OR NOT t = ANY (OLD."blocked_tools")
+    ORDER BY t);
+  RETURN NEW;
+END $$;--> statement-breakpoint
+CREATE TRIGGER "agent_mcp_asks_follow_blocks" BEFORE UPDATE OF "blocked_tools" ON "agent_mcp_server_settings" FOR EACH ROW WHEN (OLD."blocked_tools" IS DISTINCT FROM NEW."blocked_tools" AND NEW."ask_tools" <> '{}') EXECUTE FUNCTION "agent_mcp_asks_follow_blocks"();
