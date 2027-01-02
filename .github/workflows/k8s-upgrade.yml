@@ -23,10 +23,12 @@ env:
   # What that run named its artifacts: chart and image-digests-published on
   # main, both with -release at the end for a release.
   TARGET_SUFFIX: '-release'
-  WANT_CHART_SHA256: 'bf341979a2ec69ffc650445a56fd54bbaa9a3434166daa85044214c5a9740999'
-  WANT_CONTROL_HOST: 'sha256:2756ddbd3abbe301d1782513bcead2b24a7ed14845a5e1c3dc14ecab33f9ae4b'
-  WANT_EGRESS_PROXY: 'sha256:178303c7c0d64f74aa85027577756f6fd8e6c01b24f2248b1b1e781940dab1ff'
-  WANT_WORKER: 'sha256:05c4f80d79cdc4c28885d3bb62e212f57f20b771607f15566a6ac2d600d490db'
+  WANT_CHART_SHA256: 'bee9afc56fe1161ff66a285807a8e55ff3f63b29700ed638a27b2da28e5a8f55'
+  WANT_CONTROL_HOST: 'sha256:7f2615d717683c05fb9600984b5c74a06a20b39e6f99351bd1d6165321c33b09'
+  WANT_EGRESS_PROXY: 'sha256:38218fb469fd37f5ee1c46eaa31ac1446eb2e6cccc2bf2c63fd262f1a6178ebb'
+  WANT_WORKER: 'sha256:c0af54d60a1439eaf952d03a419cdb66979702a36a4c1a3cd5b619650dd931c7'
+  # The earlier engine builds the target's chart names.
+  WANT_EARLIER_RUNTIMES: '[]'
   # The release before, as published.
   VIA_RELEASE: v0.10.0
   VIA_CHART_SHA256: 'decd852a65d5e38134bb8035e7026f23f2fb8e975ebe17e2915d568a7aa77b32'
@@ -117,7 +119,7 @@ jobs:
             echo "WANT_CHART_SHA256=$WANT_CHART_SHA256" >>"$GITHUB_ENV"
             echo "the trial's copy of the chart: $WANT_CHART_SHA256, earlier runtimes $(runtimes "$chart")"
           fi
-          check "earlier runtimes of the chart" "$(runtimes "$chart")" '[{"sdkVersion":"0.3.334","cliVersion":"2.1.334"}]'
+          check "earlier runtimes of the chart" "$(runtimes "$chart")" "$WANT_EARLIER_RUNTIMES"
           # The control host and the worker stay in no store of the cluster's.
           docker image prune -af >/dev/null
           helm show chart "$chart"
