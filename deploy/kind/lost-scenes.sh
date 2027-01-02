@@ -35,17 +35,17 @@ workers
 pass
 
 step "the api down and the workers gone, as the page says"
-[ "$SCENE" = lost ] || wipe_bucket
+[ "$SCENE" != lost-quick ] || wipe_bucket
 down
 deleted_at=$SECONDS
-[ "$SCENE" != lost ] || sleep 90
+[ "$SCENE" = lost-quick ] || sleep 90
 versions
 saved() { state | awk -F'|' '{print $1 "|" $5 "|" $7}'; }
 state
 saved >"$STATE_DIR/state.before"
 pass
 
-if [ "$SCENE" = lost ]; then
+if [ "$SCENE" != lost-quick ]; then
 step "with objects left in the bucket"
 run_line "${lines[5]//<bucket>/claude-sessions}"
 check "objects left: it stops" "$([ "$code" != 0 ] && echo yes || echo no)" yes

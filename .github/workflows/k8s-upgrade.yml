@@ -144,7 +144,7 @@ jobs:
           } >>"$GITHUB_ENV"
           [ "$bad" = 0 ]
       - name: Upgrade and way back
-        if: "!contains(fromJSON('[\"replicas\",\"netpol\",\"fresh\",\"lost\",\"lost-quick\"]'), matrix.scene)"
+        if: "!contains(fromJSON('[\"replicas\",\"netpol\",\"fresh\",\"lost\",\"lost-quick\",\"lost-both\"]'), matrix.scene)"
         id: upgrade
         env:
           UPGRADE_RUNTIME_REPLICAS: '2'

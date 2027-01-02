@@ -124,6 +124,14 @@ run_line() {
   echo "[exit $code]"
 }
 replicas=""
+# lost-both: the api and the scheduler down together, and up again together.
+if [ "$SCENE" = lost-both ]; then
+  lines[0]='kubectl -n werft get deploy werft-api werft-scheduler'
+  lines[1]='kubectl -n werft scale deploy/werft-api deploy/werft-scheduler --replicas=0'
+  lines[2]="kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,scheduler)'"
+  lines[6]="kubectl -n werft scale deploy/werft-api --replicas=<api-replicas> && kubectl -n werft scale deploy/werft-scheduler --replicas=$(k get deploy "$fullname-scheduler" -o jsonpath='{.spec.replicas}')"
+  printf 'line tried: %s\n' "${lines[@]}"
+fi
 down() {
   replicas="$(k get deploy "$fullname-api" -o jsonpath='{.spec.replicas}')"
   run_line "${lines[0]}"
