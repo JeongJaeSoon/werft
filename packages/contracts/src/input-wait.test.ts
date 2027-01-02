@@ -77,7 +77,7 @@ const wait = {
 };
 
 describe("the public wait contract", () => {
-  test("detail carries the whole wait and why it paused; a list row only the stage", () => {
+  test("detail carries the whole wait and why it paused; a list row only the stage and since when", () => {
     expect(
       sessionDetailSchema.parse({
         ...detail,
@@ -85,12 +85,16 @@ describe("the public wait contract", () => {
         pause_reason: "awaiting_input",
       }),
     ).toMatchObject({ input_wait: wait, pause_reason: "awaiting_input" });
-    expect(
-      sessionSummarySchema.parse({
-        ...summary,
-        input_wait: { state: "parked" },
-      }).input_wait,
-    ).toEqual({ state: "parked" });
+    // The first is an older server's.
+    for (const listed of [
+      { state: "parked" },
+      { state: "parked", since: wait.since },
+    ]) {
+      expect(
+        sessionSummarySchema.parse({ ...summary, input_wait: listed })
+          .input_wait as object,
+      ).toEqual(listed);
+    }
     // A list row never carries what it waits on.
     expect(
       sessionSummarySchema.safeParse({ ...summary, input_wait: wait }).success,

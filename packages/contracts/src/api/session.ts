@@ -690,10 +690,15 @@ export const sessionSummarySchema = z.object({
   }),
   // Optional, so a summary from an older server parses; the detail carries
   // the whole wait.
-  input_wait: inputWaitSchema.pick({ state: true }).nullable().optional().meta({
-    description:
-      "Which stage the session's wait for an answer is in; null when it waits on none. `GET /v1/sessions/{id}` says what it waits on. Absent from a server older than the field.",
-  }),
+  input_wait: inputWaitSchema
+    .pick({ state: true, since: true })
+    .partial({ since: true })
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "Which stage the session's wait for an answer is in, and `since` when the oldest of its requests was raised; null when it waits on none. `GET /v1/sessions/{id}` says what it waits on. Absent from a server older than the field, as is `since`.",
+    }),
   wait_reason: sessionWaitReasonSchema.nullable().optional().meta({
     description:
       "Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room (on Kubernetes, a Pod marked Unschedulable; on Docker, no worker network free); the input waits however long that lasts and never fails for it. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back with input queued, to another owner or after 15 minutes with no node for its Pod; `waiting_for_isolation` while it is held because the installation cannot run the lowest isolation level it requires; `fetching_history` while its worker, which restores the session, takes long to fetch the history from the session's repositories again. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field.",
