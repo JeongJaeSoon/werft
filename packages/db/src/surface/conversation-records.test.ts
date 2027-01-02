@@ -13,6 +13,7 @@ import {
   type ConversationTurnId,
   conversationIdSchema,
   conversationTurnIdSchema,
+  type HandoffId,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -654,6 +655,70 @@ describe("a delete of a conversation's records", () => {
           ]),
         ),
       );
+
+    test("goes: the ask of handed work whose request is emptied, and of no other", async () => {
+      const receiver = await releaseAgent(
+        db,
+        await makeFixtureRelease(db, { workspaceId: WORKSPACE }),
+      );
+      const handed = async (
+        title: string | null,
+        messages: { request?: string | null; answer?: null },
+      ) => {
+        const id = randomUUID() as HandoffId;
+        await db.insert(schema.agentHandoffs).values({
+          id,
+          workspaceId: WORKSPACE,
+          giverAgentId: AGENT,
+          receiverAgentId: receiver.agentId,
+          giverTopicId: DELETED.topic,
+          giverTurnId: randomUUID(),
+          giverSourceTs: "1700000001.000001",
+          conversationId: DELETED.id,
+          sendKey: "call",
+          title,
+          askedText: "Have them added up.",
+          askedByUserId: ADMIN,
+          personWroteAt: new Date(),
+          nextOpenAt: new Date(),
+        });
+        for (const [i, kind] of (["request", "answer"] as const).entries()) {
+          const body = messages[kind];
+          if (body === undefined) continue;
+          await db.insert(schema.handoffMessages).values({
+            handoffId: id,
+            sequence: i + 1,
+            kind,
+            writtenKey: kind,
+            body,
+          });
+        }
+        return id;
+      };
+      const emptied = await handed(null, { request: null });
+      const others = [
+        await handed("The numbers", { request: "Add them up." }),
+        // No request of it was emptied: it has none, or one all the same.
+        await handed(null, {}),
+        await handed(null, { request: "Add them up.", answer: null }),
+      ];
+      await finish();
+      const left = await db
+        .select({
+          id: schema.agentHandoffs.id,
+          asked: schema.agentHandoffs.askedText,
+        })
+        .from(schema.agentHandoffs);
+      expect(new Map(left.map(({ id, asked }) => [id, asked]))).toEqual(
+        new Map([
+          [emptied, null],
+          ...others.map((id): [HandoffId, string] => [
+            id,
+            "Have them added up.",
+          ]),
+        ]),
+      );
+    });
 
     test("goes: the answers' posts, the routine turns that were over and the tasks an introduction offered", async () => {
       const gone = await answered(DELETED, "deleted answer");

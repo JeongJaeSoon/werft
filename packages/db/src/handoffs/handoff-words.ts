@@ -38,6 +38,17 @@ async function emptyMessages(tx: Database, which: SQL): Promise<number> {
   return emptied.length;
 }
 
+/**
+ * Empties the ask of every handoff whose request a release that did not know
+ * of asks has emptied, which empties the title too: read by that one's index.
+ */
+export const emptyAsksLeft = (db: Database) =>
+  db.execute(sql`
+    UPDATE agent_handoffs h SET asked_text = NULL
+    FROM handoff_messages m
+    WHERE h.asked_text IS NOT NULL AND h.title IS NULL
+      AND m.handoff_id = h.id AND m.kind = 'request' AND m.body IS NULL`);
+
 /** All of one handoff: the work rested on a message that is deleted. */
 export const emptyHandoffWords = (
   tx: Database,

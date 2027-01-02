@@ -137,6 +137,10 @@ export const agentHandoffs = pgTable(
     index("agent_handoffs_untold_idx")
       .on(table.endedAt)
       .where(sql`${table.state} = 'ended' AND ${table.endToldAt} IS NULL`),
+    // Emptied by a release that did not know the ask; none, otherwise.
+    index("agent_handoffs_ask_left_idx")
+      .on(table.id)
+      .where(sql`${table.askedText} IS NOT NULL AND ${table.title} IS NULL`),
     index("agent_handoffs_giver_idx").on(
       table.workspaceId,
       table.giverAgentId,
