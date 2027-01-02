@@ -263,14 +263,16 @@ function scanLine(
  * replaced. Markers a person quotes are text. A body without such a pair
  * (from before the end marker, or one a person cut or edited) keeps all it
  * has and gets the tail added, after closing any block it leaves open. Text
- * around the tail is kept as written.
+ * around the tail is kept as written, but for what `change` makes of the text
+ * above it.
  */
-export function withPullRequestTail(body: string, tail: string): string {
+export function withPullRequestTail(
+  body: string,
+  tail: string,
+  change: (above: string) => string = (above) => above,
+): string {
   const split = splitTail(body);
-  if (!split.found) {
-    return split.head === "" ? tail : `${split.head}\n\n${tail}`;
-  }
-  return [split.head, tail, split.rest]
+  return [change(split.head), tail, split.found ? split.rest : ""]
     .filter((part) => part !== "")
     .join("\n\n");
 }

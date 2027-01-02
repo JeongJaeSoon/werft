@@ -17,9 +17,11 @@ import type { PullRequestSource } from "../ports/pull-requests.ts";
 import type { SessionAttributionStore } from "../ports/session-attribution.ts";
 import {
   createAgentLineOf,
+  renamedAgentLine,
   withAgentLine,
   withoutAgentLine,
 } from "./agent-line.ts";
+import { withSections } from "./pull-request-sections.ts";
 import {
   closeOpenBlocks,
   pullRequestTail,
@@ -81,6 +83,12 @@ const HEADINGS: Record<UserLocale, Record<SectionName, string>> = {
     notes: "備考",
   },
 };
+
+const OWN_HEADINGS: ReadonlyMap<string, SectionName> = new Map(
+  Object.values(HEADINGS).flatMap((headings) =>
+    SECTION_NAMES.map((name) => [headings[name], name] as const),
+  ),
+);
 
 const OMITTED: Record<UserLocale, string> = {
   ko: "…(생략)",
@@ -287,8 +295,10 @@ export function renderPullRequestBody(input: {
     repositories: Readonly<Record<string, { url: string }>>;
   };
   template?: PreparedTemplate | null | undefined;
+  /** The body to change: only the fields given are written in it anew. */
+  onto?: string | undefined;
 }): { body: string; relatedDropped: number; templateUsed: boolean } {
-  const { fields, locale, tail, maxLength, redact } = input;
+  const { fields, locale, tail, maxLength, redact, onto } = input;
   const redactRow = lineRedactor(redact);
   let template: PreparedTemplate | null =
     input.template == null
@@ -353,15 +363,26 @@ export function renderPullRequestBody(input: {
     related,
   };
   const marker = OMITTED[locale];
-  const render = () =>
-    withPullRequestTail(assemble(cleaned, locale, template), tail);
+  const render = () => {
+    if (onto === undefined) {
+      return withPullRequestTail(assemble(cleaned, locale, template), tail);
+    }
+    const given = Object.fromEntries(
+      Object.entries(blocksOf(cleaned)).filter(
+        ([name]) => fields[name as SectionName] !== undefined,
+      ),
+    );
+    return withPullRequestTail(onto, tail, (above) =>
+      withSections(above, given, HEADINGS[locale], OWN_HEADINGS, template),
+    );
+  };
   let body = render();
   const shrinkable = (field: ShrinkField) =>
     field === "changes" ? cleaned.changes.length > 0 : cleaned[field] !== "";
   while (body.length > maxLength) {
     const field = SHRINK_ORDER.find(shrinkable);
     if (field === undefined) {
-      if (template !== null) {
+      if (template !== null && onto === undefined) {
         template = null;
         return renderPullRequestBody({ ...input, template: null });
       }
@@ -416,6 +437,12 @@ export type PullRequestBodyDeps = {
   };
 };
 
+export type WrittenBody = {
+  body: string;
+  source: PullRequestBodySource;
+  template: PullRequestTemplateRecord | null;
+};
+
 export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
   const { catalog, redact, logger } = deps;
   const lineOf = createAgentLineOf(deps);
@@ -453,24 +480,34 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
     });
   }
 
+  /**
+   * Reads what the body needs and answers how it is written: a new one, or
+   * with `onto` the body GitHub holds, changed in the fields given alone.
+   */
   async function bodyFor(
     forge: RepositoryReadable & Pick<PullRequestWritable, "maxBodyLength">,
     source: Pick<PullRequestSource, "sessionId" | "repositoryId">,
     content: PullRequestFields & { body?: string | undefined },
     tail: string,
-  ): Promise<{
-    body: string;
-    source: PullRequestBodySource;
-    template: PullRequestTemplateRecord | null;
-  }> {
+  ): Promise<(onto?: string) => WrittenBody> {
     const { repositoryId } = source;
     const line = await lineOf(source);
-    if (hasStructuredFields(content)) {
-      const read = await readRepositoryTemplate(forge);
-      if (read.kind === "skipped" && read.error !== undefined) {
-        logger.warn("Pull request template not read", { error: read.error });
-      }
+    if (!hasStructuredFields(content)) {
+      const text = stripEngineSignatures(unwrapped(content.body) ?? "");
+      const cleaned = cleanBody(text, forge.maxBodyLength - 2_000, redact);
+      return () => ({
+        template: null,
+        body: withAgentLine(line, withPullRequestTail(cleaned, tail)),
+        source: { kind: content.body === undefined ? "platform" : "agent" },
+      });
+    }
+    const read = await readRepositoryTemplate(forge);
+    if (read.kind === "skipped" && read.error !== undefined) {
+      logger.warn("Pull request template not read", { error: read.error });
+    }
+    return (onto) => {
       const rendered = renderPullRequestBody({
+        onto,
         fields: {
           ...content,
           summary: unwrapped(content.summary),
@@ -490,7 +527,10 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
           ? { commit: read.commit, path: read.path, skipped: "too_large" }
           : templateRecord(read);
       return {
-        body: withAgentLine(line, rendered.body),
+        body:
+          onto === undefined
+            ? withAgentLine(line, rendered.body)
+            : renamedAgentLine(line, rendered.body),
         source: {
           kind: rendered.templateUsed ? "repository" : "platform",
           ...(record.path === undefined ? {} : { path: record.path }),
@@ -501,13 +541,6 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
         },
         template: record,
       };
-    }
-    const text = stripEngineSignatures(unwrapped(content.body) ?? "");
-    const cleaned = cleanBody(text, forge.maxBodyLength - 2_000, redact);
-    return {
-      template: null,
-      body: withAgentLine(line, withPullRequestTail(cleaned, tail)),
-      source: { kind: content.body === undefined ? "platform" : "agent" },
     };
   }
 

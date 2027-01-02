@@ -534,7 +534,8 @@ describe("the text of a pull request", () => {
       expect(world.receipts.at(-1)).toMatchObject({
         template: { commit: "c1", path: ".github/pull_request_template.md" },
       });
-      // Read again for an update, which writes the whole body.
+      // Read again for an update, which writes the field given alone.
+      const before = world.pulls.get(7)?.body ?? "";
       repository.move({ "docs/pull_request_template.md": "## Testing\n" });
       const updated = await update(world, { testing: "bun test" });
       expect(updated.body_source).toEqual({
@@ -542,7 +543,7 @@ describe("the text of a pull request", () => {
         path: "docs/pull_request_template.md",
       });
       expect(world.pulls.get(7)?.body).toBe(
-        `## Testing\n\nbun test\n\n${TAIL}`,
+        before.replace(TAIL, `## Testing\nbun test\n\n${TAIL}`),
       );
       expect(world.receipts.at(-1)?.result.template).toMatchObject({
         commit: "c2",
@@ -722,7 +723,7 @@ describe("changing a pull request", () => {
     }
   });
 
-  test("writes a title alone, or the whole body again with its tail", async () => {
+  test("writes a title alone, or the fields given alone, and keeps its tail", async () => {
     const world = opened();
     const before = world.pulls.get(7)?.body;
     expect(await update(world, { title: "Final, @team" })).toMatchObject({
@@ -739,7 +740,11 @@ describe("changing a pull request", () => {
     expect(await update(world, { summary: "Second" })).toMatchObject({
       body_source: { kind: "platform" },
     });
-    expect(world.pulls.get(7)?.body).toBe(`## Summary\nSecond\n\n${TAIL}`);
+    expect(world.pulls.get(7)?.body).toBe(
+      `## Summary\nSecond\n\n## Notes\nOld note\n\n${TAIL}`,
+    );
+    await update(world, { body: "All of it" });
+    expect(world.pulls.get(7)?.body).toBe(`All of it\n\n${TAIL}`);
   });
 
   test("closes and reopens it, in the same write as its title, each with a receipt", async () => {
