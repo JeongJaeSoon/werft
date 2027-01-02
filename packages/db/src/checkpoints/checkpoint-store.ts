@@ -8,6 +8,7 @@ import type {
 import {
   and,
   asc,
+  countDistinct,
   desc,
   eq,
   gt,
@@ -106,6 +107,15 @@ export async function hasUncollectedCheckpoint(db: Database): Promise<boolean> {
     .where(isNull(checkpoints.collectedAt))
     .limit(1);
   return row !== undefined;
+}
+
+/** How many sessions hold one: those forgetLostCheckpoints would give up. */
+export async function countUncollectedSessions(db: Database): Promise<number> {
+  const [row] = await db
+    .select({ sessions: countDistinct(checkpoints.sessionId) })
+    .from(checkpoints)
+    .where(isNull(checkpoints.collectedAt));
+  return row?.sessions ?? 0;
 }
 
 /** What forgetLostCheckpoints gave up, by session id. */

@@ -510,18 +510,24 @@ echo '{"status":"ready"}'
     expect(result.stderr).not.toContain("local.sh: deleted");
   });
 
-  test("forget-lost-checkpoints runs its CLI in a one-off api container and deletes nothing", async () => {
-    await writeFile(config, rendered("local"));
-    const result = await run(["forget-lost-checkpoints"]);
-    expect(result.exitCode).toBe(0);
-    expect(await calls("docker-calls")).toEqual([
-      `${noMode} config --format json`,
-      `${noMode} run --rm -T --build api bun run apps/control-host/src/cli/forget-lost-checkpoints.ts`,
-    ]);
-    // Its `run` starts migrate and the api: on the project's kept values,
-    // not compose.core.yml's public fallbacks.
-    expect((await calls("stack-secrets-env")).at(-1)).toBe("48 32");
-  });
+  test.each([
+    { given: [], passed: "" },
+    { given: ["--bucket", "sessions"], passed: " --bucket sessions" },
+  ])(
+    "forget-lost-checkpoints runs its CLI in a one-off api container, with the bucket named as $given, and deletes nothing",
+    async ({ given, passed }) => {
+      await writeFile(config, rendered("local"));
+      const result = await run(["forget-lost-checkpoints", ...given]);
+      expect(result.exitCode).toBe(0);
+      expect(await calls("docker-calls")).toEqual([
+        `${noMode} config --format json`,
+        `${noMode} run --rm -T --build api bun run apps/control-host/src/cli/forget-lost-checkpoints.ts${passed}`,
+      ]);
+      // Its `run` starts migrate and the api: on the project's kept values,
+      // not compose.core.yml's public fallbacks.
+      expect((await calls("stack-secrets-env")).at(-1)).toBe("48 32");
+    },
+  );
 
   test("up and status read /readyz where compose publishes the api", async () => {
     await writeFile(config, rendered("local"));

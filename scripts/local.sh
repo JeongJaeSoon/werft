@@ -16,8 +16,9 @@
 #                                        made through the key route with the owner's web login
 #   scripts/local.sh demo-agent <agent slug>
 #                                        print the id of a demo agent (e.g. release-notes), the agent_id a session names
-#   scripts/local.sh forget-lost-checkpoints
-#                                        after a Docker restart: give up the lost checkpoints, keep the rest
+#   scripts/local.sh forget-lost-checkpoints [--bucket <name>]
+#                                        after a Docker restart: name the emptied bucket and count the sessions
+#                                        that lost checkpoints; with that name, give those up and keep the rest
 #   scripts/local.sh demo-accounts       add whichever demo account, agent or session is missing to a running stack
 #   scripts/local.sh store-keys          store the settings' keys as the owner whose session cookie is on stdin
 #   scripts/local.sh dev [--fake-model]  up with infra/compose.dev.yml: a saved control host file restarts
@@ -29,10 +30,10 @@
 # `down --keep-volumes`, preserve both. Plain `down` and `reset` still
 # delete the installation's data. The API refuses
 # to start on a bucket emptied behind the database's back.
-# `forget-lost-checkpoints` is the way on without a reset: it marks those
-# checkpoints collected and holds their open sessions in recovery_required,
-# prints them, and acts only on a bucket with no object version left; `up`
-# follows.
+# `forget-lost-checkpoints` is the way on without a reset: given the bucket's
+# name, it marks those checkpoints collected and holds their open sessions in
+# recovery_required, prints them, and acts only on a bucket with no object
+# version left; `up` follows.
 #
 # `up` runs the real Messages API: tests/fixtures/settings/real-model.json,
 # which migrate imports, the caller's ANTHROPIC_API_KEY, stored on the
@@ -638,7 +639,7 @@ demo_agent() {
 # public fallbacks.
 forget_lost_checkpoints() {
   untraced stack_secrets
-  compose run --rm -T --build api bun run apps/control-host/src/cli/forget-lost-checkpoints.ts
+  compose run --rm -T --build api bun run apps/control-host/src/cli/forget-lost-checkpoints.ts "$@"
 }
 
 # Vite reads the files on this machine, so `bun install` must have run here.
@@ -661,7 +662,7 @@ case "${1:-}" in
   logs) shift; logs "$@" ;;
   demo-key) shift; demo_key "$@" ;;
   demo-agent) shift; demo_agent "$@" ;;
-  forget-lost-checkpoints) forget_lost_checkpoints ;;
+  forget-lost-checkpoints) shift; forget_lost_checkpoints "$@" ;;
   demo-accounts) demo_accounts ;;
   store-keys) store_keys ;;
   *) usage ;;

@@ -6,6 +6,7 @@ import {
   CHECKPOINT_OBJECTS_LOST_REASON,
   checkpoints,
   closeLostCheckpointNotices,
+  countUncollectedSessions,
   events,
   forgetLostCheckpoints,
   forgetLostCheckpointsAtStart,
@@ -760,17 +761,31 @@ describe("forgetting the checkpoints an emptied bucket lost", () => {
   const closed = crypto.randomUUID();
   const pauseReceipt = crypto.randomUUID();
   let listed = 0;
-  const forget = (page: Record<string, unknown>) =>
+  const forget = (
+    page: Record<string, unknown>,
+    bucket: string | undefined = config.bucket,
+  ) =>
     forgetLostCheckpointObjects(config, {
+      bucket,
       client: {
         async send() {
           listed += 1;
           return page;
         },
       },
-      hasUncollectedCheckpoint: () => hasUncollectedCheckpoint(db),
+      countSessions: () => countUncollectedSessions(db),
       forget: () => forgetLostCheckpoints(db, new Date()),
     });
+  // Every row the command may write to.
+  const stored = async () => ({
+    sessions: await db.select().from(sessions).orderBy(asc(sessions.id)),
+    checkpoints: await db
+      .select()
+      .from(checkpoints)
+      .orderBy(asc(checkpoints.sessionId)),
+    receipts: await db.select().from(receipts),
+    events: await db.select().from(events),
+  });
   const sessionRow = async (id: string) => {
     const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
     return row;
@@ -827,9 +842,35 @@ describe("forgetting the checkpoints an emptied bucket lost", () => {
     expect((await sessionRow(restorable))?.admissionState).toBe("stopped");
   });
 
-  test("on an empty bucket, collects every checkpoint and holds every open session that would restore one", async () => {
+  test("without the bucket's name, says how many sessions would be given up and changes nothing", async () => {
+    const before = await stored();
+    expect(
+      await forgetLostCheckpointObjects(config, {
+        bucket: undefined,
+        client: { send: async () => ({}) },
+        countSessions: () => countUncollectedSessions(db),
+        forget: () => forgetLostCheckpoints(db, new Date()),
+      }),
+    ).toEqual({ sessions: 4 });
+    expect(await stored()).toEqual(before);
+  });
+
+  test.each(["claude-sessions-old", "CLAUDE-SESSIONS", ""])(
+    "given another bucket's name (%p), names the one it looks at and changes nothing",
+    async (named) => {
+      const before = await stored();
+      await expect(forget({}, named)).rejects.toThrow(
+        `The checkpoint bucket is claude-sessions, not ${named}; the checkpoints of 4 session(s) would be given up, and nothing was changed`,
+      );
+      expect(await stored()).toEqual(before);
+    },
+  );
+
+  test("given the empty bucket's name, collects every checkpoint and holds every open session that would restore one", async () => {
     const before = await sessionRow(restorable);
-    const lost = await forget({});
+    const { sessions: counted, lost = { held: [], unchanged: [] } } =
+      await forget({});
+    expect(counted).toBe(4);
     expect([...lost.held].sort()).toEqual(
       [restorable, pausing, restoresFailed].sort(),
     );
@@ -907,7 +948,7 @@ describe("forgetting the checkpoints an emptied bucket lost", () => {
 
   test("a second run finds nothing lost and reads no bucket", async () => {
     listed = 0;
-    expect(await forget({})).toEqual({ held: [], unchanged: [] });
+    expect(await forget({})).toEqual({ sessions: 0 });
     expect(listed).toBe(0);
   });
 });
