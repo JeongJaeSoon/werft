@@ -265,8 +265,10 @@ export function wireWorkerGateway(
 
 export function workerGatewayRoutes(
   router: ApiRouter,
-  parts: Access & Sessions & WorkerGateway,
+  parts: Access & GitHubApp & Sessions & WorkerGateway,
 ) {
-  const { packageSecurity, authorization, sessions } = parts;
+  const { packageSecurity, authorization, sessions, environments, github } =
+    parts;
   packageSecurity.screenRoutes(router, authorization, sessions);
+  environments.screenRoutes(router, { authorization, sessions, gate: github });
 }

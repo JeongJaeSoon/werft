@@ -325,7 +325,7 @@ export const createPackageFindingsStoreWith = (
 
 /** The open pull request of the update session `u`, the latest of several. */
 export const openPullRequest = (): SQL => sql`
-  SELECT o.external_id, o.url FROM ${sessionOutcomes} o
+  SELECT o.external_id, o.url, o.metadata FROM ${sessionOutcomes} o
   WHERE o.session_id = u.session_id AND o.repository_id = u.repository_id
     AND o.type = 'github_pull_request' AND o.state = 'open'
     AND o.external_id ~ '^[0-9]{1,15}$'

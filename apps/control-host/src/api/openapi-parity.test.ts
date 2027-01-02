@@ -47,6 +47,7 @@ import type {
   EgressDestinationService,
   EgressLogReadService,
   EndingNoticeService,
+  EnvironmentScreen,
   ExecutionRevocationAdminService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -175,6 +176,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerRepositoryEnvironmentRoutes } from "./routes/github/repository-environments.ts";
 import { registerSessionHandoffRoutes } from "./routes/handoffs/session-handoffs.ts";
 import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
@@ -470,6 +472,7 @@ function apiApp() {
         router,
         {} as Parameters<typeof registerGitHubPackagesRoutes>[1],
       );
+      registerRepositoryEnvironmentRoutes(router, {} as EnvironmentScreen);
       registerAgentGitHubRoutes(router, {} as AgentGitHubService);
       registerAgentWorkspaceMcpRoutes(
         router,

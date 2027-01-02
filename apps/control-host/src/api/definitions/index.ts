@@ -48,6 +48,7 @@ import { githubSettingsApi } from "./github/github-settings.ts";
 import { githubWebhookApi } from "./github/github-webhook.ts";
 import { githubWebhookSettingsApi } from "./github/github-webhook-settings.ts";
 import { githubWorkApi } from "./github/github-work.ts";
+import { repositoryEnvironmentsApi } from "./github/repository-environments.ts";
 import { sessionHandoffsApi } from "./handoffs/session-handoffs.ts";
 import { conversationRuntimeTokensApi } from "./limits/conversation-runtime-tokens.ts";
 import { installationConfigApi } from "./limits/installation-config.ts";
@@ -238,5 +239,6 @@ export const API = {
   ...receiptsApi,
   ...modelCallsApi,
   ...packageSecurityApi,
+  ...repositoryEnvironmentsApi,
   ...autoModeAllowRulesApi,
 };

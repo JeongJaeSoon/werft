@@ -1,25 +1,34 @@
-import type { Database } from "@werft-ai/db";
+import {
+  createPostgresCatalogRepositoryStore,
+  type Database,
+} from "@werft-ai/db";
 import {
   createPostgresEnvironmentPlanStore,
   createPostgresEnvironmentRunStore,
+  createPostgresEnvironmentScreenStore,
   createPostgresSessionEnvironmentStore,
 } from "@werft-ai/db/environments";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type AuthorizationPolicy,
+  createEnvironmentScreen,
   createEnvironmentUpkeep,
   createSessionEnvironments,
   ENVIRONMENT_OBJECTS,
   environmentGrants,
   type GitHubLockfileReadGate,
   type GitHubPush,
+  type SessionService,
   startPolling,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { createUnheldObjects } from "@werft-ai/storage";
+import type { ApiRouter } from "../api/app.ts";
 import {
   type CheckpointStorageConfig,
   checkpointS3Client,
 } from "../api/checkpoints.ts";
+import { registerRepositoryEnvironmentRoutes } from "../api/routes/github/repository-environments.ts";
 
 /** How often a replica looks for a branch to read and a file to delete. */
 const LOOK_MS = 60_000;
@@ -83,6 +92,26 @@ export function wireEnvironments(
   return {
     runs,
     start: sessions.start,
+    /** The repository's page and the lists' marks. */
+    screenRoutes: (
+      router: ApiRouter,
+      of: {
+        authorization: AuthorizationPolicy;
+        gate: GitHubLockfileReadGate;
+        sessions: Pick<SessionService, "createSession">;
+      },
+    ) =>
+      registerRepositoryEnvironmentRoutes(
+        router,
+        createEnvironmentScreen({
+          authorization: of.authorization,
+          store: createPostgresEnvironmentScreenStore(db),
+          repositories: createPostgresCatalogRepositoryStore(db),
+          open: of.gate.lockfileRead,
+          startSession: of.sessions.createSession,
+          minReleaseAgeDays: judging.minReleaseAgeDays,
+        }),
+      ),
     grants: (
       gateway: WorkerGateway,
       of: Omit<
