@@ -546,22 +546,9 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // none to name. Top-level so an older worker drops it; an older API names none.
   object_prefix: z.string().min(1).optional(),
   // The packages route's capability: public package registries, read
-  // through the egress proxy with no credential.
-  // `github` names the GitHub Packages owners the workspace allows, so the
-  // worker can point their npm scopes and gem sources at the route; whether
-  // a request is allowed is still the authorizer's to decide.
-  packages: z
-    .object({
-      access: egressTokenAuthSchema,
-      github: z
-        .object({
-          npm: z.array(z.string().min(1).max(39)).max(200),
-          rubygems: z.array(z.string().min(1).max(39)).max(200),
-        })
-        .strict()
-        .optional(),
-    })
-    .strict(),
+  // through the egress proxy with no credential. Not strict: an older API
+  // names GitHub Packages owners here too, which nothing reads.
+  packages: z.object({ access: egressTokenAuthSchema }),
   principal: claimPrincipalSchema,
   restore: checkpointRefSchema.nullable(),
   // With `restore` null: the checkpoint of the `workspace_restore` capability.

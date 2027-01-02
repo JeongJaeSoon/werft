@@ -192,7 +192,7 @@ export const skillGateFindingSchema = z
   .object({
     rule: z.string().meta({
       description:
-        "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more.",
+        "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `media_run` (a text has a command that runs an image, a font or another media file of the skill), `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more.",
     }),
     paths: z.array(z.string()).meta({
       description:

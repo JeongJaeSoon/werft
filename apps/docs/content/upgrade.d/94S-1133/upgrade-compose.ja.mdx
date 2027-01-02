@@ -1,0 +1,24 @@
+#### GitHub Packages のトークンをシークレットに移したリリース [#github-packages-토큰을-비밀-값으로-옮긴-릴리스]
+
+GitHub Packages のトークンと許可リストを入れていた専用の機能がなくなりました。トークンは、ほかのキーと同じく[シークレット](/agents/secrets#github-packages)として登録します。**上げると保存したトークンは削除され、移されません。** 登録し直すまで、プライベートな npm パッケージと gem は取得できません。
+
+**上げる前に**、該当するインストールかを確認します。0 なら、することはありません。
+
+```sql
+SELECT count(*) FROM secret_values WHERE purpose = 'github_packages_token';
+```
+
+**上げた後に**、次を順に行います。
+
+1. **ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**の「パッケージファイルの追加アドレス」から、`pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を外します。そこではもう使いません。
+2. [GitHub Packages を使う](/agents/secrets#github-packages)に沿ってトークンをシークレットに登録します。ファイルをダウンロードする二つのアドレスはそのとき一緒に開くので、許可アドレスには入れません。npm と RubyGems の両方を使う場合は、トークンをそれぞれ登録します。
+3. 以前は、リポジトリの `.npmrc` から `@<owner>:registry` の行を消すよう案内していました。同じページにある `.npmrc`、`.yarnrc.yml`、`Gemfile` の行を、リポジトリに入れ直します。
+
+ほかにも変わることがあります。
+
+- パッケージごとに許可するリストはありません。トークンで読めるパッケージはすべて取得できます。絞るには、必要なパッケージだけを見られるアカウントのトークンを使います。
+- Werft はトークンの権限と有効期限を確認しません。`read:packages` だけを付けたかを GitHub で確認します。
+- `GITHUB_PACKAGES_API_URL`、`GITHUB_PACKAGES_NPM_URL`、`GITHUB_PACKAGES_RUBYGEMS_URL` は読まれなくなりました。書いてあってもそのまま上がるので、消してください。GitHub Enterprise Server を使う場合は、シークレットの接続先にそのサーバーのパッケージのアドレスを入れます。使えるのは `https` だけです。
+- `/v1/workspaces/{id}/github-packages` と、その下の `token`、`allowlist` の API がなくなりました。
+
+**`vPREVIOUS` に戻すと**、許可リストは残っていますが、トークンはありません。トークンを入れ直すと、以前のように取得できます。戻している間に入れたトークンは、次に上げるときには削除されません。上げる前に、その画面で削除してください。

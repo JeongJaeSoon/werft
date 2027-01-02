@@ -544,7 +544,7 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
     const type = (label: string, text: string) =>
       user.type(within(dialog).getByLabelText(label), text);
     await type("이름", "DEPLOY_HOOK_KEY");
-    await type("주소", "hooks.example.com");
+    await type("보낼 주소", "hooks.example.com");
     await type("값", crypto.randomUUID());
     expect(reads(api, REVIEW_ROUTE)).toBe(1);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));

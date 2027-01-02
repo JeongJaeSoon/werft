@@ -489,13 +489,13 @@ function BranchDialog({
   const role = useRole();
   const workspaceId = useMe()?.workspace?.id ?? "";
   const refresh = useRefreshRepositories();
-  const [invalid, setInvalid] = useState(false);
+  const [invalid, setInvalid] = useState<"name" | "missing" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inputId = useId();
   const hintId = useId();
   const name = row?.full_name ?? row?.id ?? "";
   const close = () => {
-    setInvalid(false);
+    setInvalid(null);
     setError(null);
     onClose();
   };
@@ -517,17 +517,20 @@ function BranchDialog({
       await refresh();
     },
     onError: async (failure) => {
+      const reason = reasonCode(failure);
       if (
         isApiError(failure, "BAD_REQUEST") &&
-        reasonCode(failure) === undefined
+        (reason === undefined || reason === "branch_not_found")
       ) {
-        setInvalid(true);
+        setInvalid(reason === undefined ? "name" : "missing");
         return;
       }
       setError(
         isApiError(failure, "REVISION_CONFLICT")
           ? t("github.repo.conflict")
-          : refusalText(t, failure, "workspace.manage", role),
+          : reason === "not_installed"
+            ? t("github.repo.branchUnread")
+            : refusalText(t, failure, "workspace.manage", role),
       );
       await refresh();
     },
@@ -540,10 +543,10 @@ function BranchDialog({
       branch.length > REPOSITORY_BRANCH_MAX ||
       !REPOSITORY_BRANCH_PATTERN.test(branch)
     ) {
-      setInvalid(true);
+      setInvalid("name");
       return;
     }
-    setInvalid(false);
+    setInvalid(null);
     if (branch === row?.branch) close();
     else if (!save.isPending) save.mutate(branch);
   };
@@ -569,14 +572,18 @@ function BranchDialog({
               spellCheck={false}
               defaultValue={row?.branch}
               aria-describedby={hintId}
-              aria-invalid={invalid || undefined}
+              aria-invalid={invalid !== null || undefined}
             />
             <FieldDescription id={hintId}>
               {t("github.repo.branchHint")}
             </FieldDescription>
             {invalid ? (
               <FieldError>
-                {t("github.repo.branchInvalid", { max: REPOSITORY_BRANCH_MAX })}
+                {invalid === "missing"
+                  ? t("github.repo.branchMissing")
+                  : t("github.repo.branchInvalid", {
+                      max: REPOSITORY_BRANCH_MAX,
+                    })}
               </FieldError>
             ) : null}
           </Field>

@@ -50,6 +50,7 @@ import {
   AddTables,
   KeptLines,
   LeaveTable,
+  OutputPeriod,
   PartTitle,
   ReadyTable,
   UnusedCosts,
@@ -811,6 +812,7 @@ function Preview({
         </>
       )}
       <AddTables lines={add} />
+      <OutputPeriod added={add} />
       <ZeroCost models={zeroed} added={add} />
       <UnusedCosts names={unused} added={add} />
       <KeptLines lines={keep} open={add.length === 0 && leave.length === 0} />

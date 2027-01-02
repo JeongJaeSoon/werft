@@ -104,6 +104,26 @@ describe("request deadline", () => {
     expect(ofItsOwn).toBeGreaterThan(0);
   });
 
+  test("what a handler sent outside is cut when its request times out, and not when it answers", async () => {
+    const signals: Record<string, AbortSignal | undefined> = {};
+    const { app } = appWith({
+      registerRoutes: (router) => {
+        router.get("/stuck", async () => {
+          signals.stuck = currentDeadline()?.signal;
+          return await never;
+        });
+        router.get("/quick", async (context) => {
+          signals.quick = currentDeadline()?.signal;
+          return context.json({ ok: true });
+        });
+      },
+    });
+    await app.request("/v1/quick", { headers: owner });
+    await app.request("/v1/stuck", { headers: owner });
+    expect(signals.stuck?.aborted).toBe(true);
+    expect(signals.quick?.aborted).toBe(false);
+  });
+
   test("statements see the budget while the handler runs and none once it has answered", async () => {
     let during: number | undefined;
     let afterward: number | undefined = -1;
@@ -257,13 +277,15 @@ describe("readBodyWithin", () => {
     expect(read.kind).toBe("read");
     if (read.kind !== "read") return;
     expect(new TextDecoder().decode(read.bytes)).toBe('{"a":1}');
-    expect(read.size).toBe(7);
   });
 
-  test("drains an oversized body but keeps none of it", async () => {
-    const read = await readBodyWithin(post("x".repeat(2048)), 1_000, 1024);
-    expect(read).toMatchObject({ kind: "read", size: 2048 });
-    if (read.kind !== "read") return;
-    expect(read.bytes.byteLength).toBe(0);
+  test("a body of the limit is read, and one a byte longer is not", async () => {
+    for (const [size, kind] of [
+      [1024, "read"],
+      [1025, "too_large"],
+    ] as const) {
+      const read = await readBodyWithin(post("x".repeat(size)), 1_000, 1024);
+      expect(read.kind).toBe(kind);
+    }
   });
 });

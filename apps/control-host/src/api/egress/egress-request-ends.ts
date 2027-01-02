@@ -1,14 +1,13 @@
-import { timingSafeEqual } from "node:crypto";
 import {
   type ApiErrorCode,
   EGRESS_REQUEST_END_REASONS,
 } from "@werft-ai/contracts";
 import type { EgressRequestEnd } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { hashToken } from "@werft-ai/platform";
 import { z } from "zod";
 import { listenerProblem } from "../listener-problem.ts";
 import { readAtMost } from "./http.ts";
+import { type ProxyToken, proxyBearer } from "./proxy-bearer.ts";
 
 /**
  * Where the egress proxy tells how API connection requests ended, so their
@@ -41,10 +40,10 @@ const batchSchema = z.strictObject({
 export function createEgressRequestEndsHandler(deps: {
   end: (ends: EgressRequestEnd[]) => Promise<void>;
   logger: StructuredLogger;
-  token: string;
+  token: ProxyToken;
   deadlineMs?: number;
 }): (request: Request) => Promise<Response> {
-  const expected = hashToken(`Bearer ${deps.token}`);
+  const fromProxy = proxyBearer(deps.token);
   const problem = (
     status: number,
     code: ApiErrorCode,
@@ -56,13 +55,7 @@ export function createEgressRequestEndsHandler(deps: {
     if (request.method !== "POST") {
       return problem(405, "BAD_REQUEST", "POST only");
     }
-    // Compared as digests, as the authorizer does.
-    if (
-      !timingSafeEqual(
-        hashToken(request.headers.get("authorization") ?? ""),
-        expected,
-      )
-    ) {
+    if (!fromProxy(request)) {
       return problem(401, "UNAUTHORIZED", "Egress authorizer token required");
     }
     const bytes = await readAtMost(request, MAX_BODY_BYTES);

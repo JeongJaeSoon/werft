@@ -34,9 +34,9 @@ function refName(ref: string): string {
 }
 
 /**
- * A session branch is `agent/<session uuid>`; the full uuid says nothing the
- * first block does not, so the name is cut there and the whole one is the
- * hover title.
+ * An earlier release named the branch `agent/<session uuid>`, and its pushes are
+ * still listed; the full uuid says nothing the first block does not, so the
+ * name is cut there and the whole one is the hover title.
  */
 function shortRef(name: string): string {
   return name.replace(/^(agent\/[0-9a-f]{8})[0-9a-f-]{20,}$/i, "$1…");

@@ -633,14 +633,37 @@ describe("the GitHub repository API", () => {
 
   test("an owner changes a resolved row's branch; a file entry and bad branches are refused", async () => {
     const owner = cookieFor("owner");
+    const main = (await github.refs("acme", "App"))["refs/heads/main"] ?? "";
+    await github.setRef("acme", "App", "refs/heads/team/develop", main);
+    // A tag of that name is no branch.
+    await github.setRef("acme", "App", "refs/tags/v1", main);
+    for (const missing of ["develop", "v1", "team"]) {
+      const refused = await call("PATCH", workspacePath("/app"), {
+        cookie: owner,
+        body: { branch: missing, version: 1 },
+      });
+      expect(refused.status, missing).toBe(400);
+      expect(code(refused.json).details).toEqual({
+        reason_code: "branch_not_found",
+      });
+    }
+    github.failApp(APP_ID, 500);
+    const unread = await call("PATCH", workspacePath("/app"), {
+      cookie: owner,
+      body: { branch: "team/develop", version: 1 },
+    });
+    github.failApp(APP_ID, undefined);
+    expect(unread.status).toBe(502);
+    expect(code(unread.json).code).toBe("GITHUB_UNAVAILABLE");
+
     const branch = await call("PATCH", workspacePath("/app"), {
       cookie: owner,
-      body: { branch: "develop", version: 1 },
+      body: { branch: "team/develop", version: 1 },
     });
     expect(branch.status).toBe(200);
     expect(
       githubRepositoryWriteResponseSchema.parse(branch.json).repository,
-    ).toMatchObject({ branch: "develop", version: 2, installed: true });
+    ).toMatchObject({ branch: "team/develop", version: 2, installed: true });
 
     const stale = await call("PATCH", workspacePath("/app"), {
       cookie: owner,

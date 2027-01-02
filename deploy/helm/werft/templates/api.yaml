@@ -78,6 +78,12 @@ spec:
             - name: API_MAX_REPLICAS
               value: {{ ternary .Values.api.autoscaling.maxReplicas .Values.api.replicas .Values.api.autoscaling.enabled | int | quote }}
             {{- include "ap.secretEnv" (dict "root" . "key" "EGRESS_AUTHORIZER_TOKEN") | nindent 12 }}
+            - name: EGRESS_AUTHORIZER_TOKEN_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.name }}
+                  key: EGRESS_AUTHORIZER_TOKEN_PREVIOUS
+                  optional: true
             - name: PLATFORM_SECRET_KEY
               valueFrom:
                 secretKeyRef:

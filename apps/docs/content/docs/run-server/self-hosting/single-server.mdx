@@ -307,7 +307,7 @@ docker network ls --filter label=werft.worker-network=true \
 
 ```bash
 PROJECT='<this-installation-project>'
-printf '%s\n' '{"services":{"x":{"image":"alpine:3"}},"networks":{"default":{}}}' \
+printf '%s\n' '{"services":{"x":{"image":"alpine:3","networks":["default","postgres"]}},"networks":{"default":{},"postgres":{}}}' \
   | docker compose --project-name "$PROJECT" -f - down --remove-orphans
 ```
 

@@ -3,6 +3,7 @@ import {
   type AgentGitHubRepositoryChoice,
   type AgentInstalledGitHubRepository,
   type CatalogGitHubRepository,
+  catalogIdOfRef,
   type GetGitHubRepositoryAppPinsResponse,
   GITHUB_APP_ROLE_VALUES,
   type GitHubAppRole,
@@ -37,6 +38,8 @@ import type { AgentStore } from "../../agents/ports/agent-store.ts";
 import type {
   CatalogRepositoryRow,
   CatalogRepositoryStore,
+  HeldName,
+  RepositoryNow,
 } from "../../catalog/ports/catalog-repository-store.ts";
 import {
   GitHubAppCheckError,
@@ -62,6 +65,9 @@ type Credential = Pick<
   GitHubAppCredential,
   "id" | "appId" | "apiBase" | "privateKey"
 >;
+
+const cloneUrlOf = ({ owner, name }: { owner: string; name: string }) =>
+  `https://github.com/${owner}/${name}.git`;
 
 /** How many resolved rows the list asks GitHub about, one call each. */
 export const CATALOG_INSTALLED_CHECK_MAX = 100;
@@ -470,11 +476,19 @@ export function createGitHubRepositoryService(deps: {
     rows: readonly CatalogRepositoryRow[],
   ): AgentInstalledGitHubRepository => {
     const picked = pickedOf(repository, rows);
+    const name = fullNameOf(repository.owner, repository.name);
+    const holder = rows.find(
+      (row) =>
+        row.id !== picked.catalog_id &&
+        fullNameOf(row.owner, row.name) === name,
+    );
     return {
       ...picked,
       repository: picked.full_name,
       ref:
         picked.catalog_id === null ? null : repositoryRefOf(picked.catalog_id),
+      name_held_by: holder === undefined ? null : repositoryRefOf(holder.id),
+      name_holder_unnumbered: holder?.github_repository_id === null,
     };
   };
 
@@ -523,6 +537,35 @@ export function createGitHubRepositoryService(deps: {
       ({ id }) => id === found.id,
     );
     return installation !== undefined && installation.suspendedAt === null;
+  }
+
+  /** Refuses a branch GitHub does not say the repository has. */
+  async function requireBranch(
+    workspaceId: string,
+    row: CatalogRepositoryRow,
+    branch: string,
+  ): Promise<void> {
+    let failure: unknown = null;
+    for (const app of await credentials(workspaceId)) {
+      const exists = await directory
+        .branchExists(app, row, branch)
+        .catch((error: unknown) => {
+          failure = error;
+          return null;
+        });
+      if (exists === true) return;
+      if (exists === false) {
+        throw refused(
+          "branch_not_found",
+          "The repository has no branch of that name on GitHub",
+        );
+      }
+    }
+    if (failure !== null) throw githubFailure(failure, "app");
+    throw refused(
+      "not_installed",
+      "No installation of an author App covers the repository, so its branches cannot be read",
+    );
   }
 
   async function installedByAny(
@@ -639,7 +682,11 @@ export function createGitHubRepositoryService(deps: {
     workspaceId: string,
     agentId: string,
     body: PickAgentGitHubRepositoryRequest,
-  ): Promise<{ repository: GitHubInstallationRepository; app: Credential }> {
+  ): Promise<{
+    repository: GitHubInstallationRepository;
+    app: Credential;
+    replaces?: HeldName | undefined;
+  }> {
     if ((await installedCeiling(workspaceId, agentId)) !== null) {
       throw refused(
         "repository_not_allowed",
@@ -690,7 +737,72 @@ export function createGitHubRepositoryService(deps: {
         "That installation of the author App does not cover the repository",
       );
     }
-    return picked;
+    return body.replaces === undefined
+      ? picked
+      : {
+          ...picked,
+          replaces: await heldName(picked, body.installation_id, body.replaces),
+        };
+  }
+
+  /**
+   * The row a person chose `picked` in the place of, with the name GitHub has
+   * for its repository now. Undefined while GitHub still gives that one the
+   * picked name: the two answers disagree, and the pick is refused.
+   */
+  async function heldName(
+    picked: { repository: GitHubInstallationRepository; app: Credential },
+    installationId: number,
+    ref: string,
+  ): Promise<HeldName | undefined> {
+    const id = catalogIdOfRef(ref);
+    if (id === null) {
+      throw refused("invalid_ref", "`replaces` names no catalog repository");
+    }
+    const rows = await store.listActive();
+    const row = rows.find((one) => one.id === id);
+    if (row === undefined || row.github_repository_id === null) {
+      return { id, now: null };
+    }
+    /** What GitHub calls the row's repository now; null when it has none. */
+    const nameNow = async (number: number): Promise<RepositoryNow | null> => {
+      const found = await directory
+        .repositoryById(picked.app, installationId, number)
+        .catch((error: unknown) => {
+          throw githubFailure(error, "installation");
+        });
+      return found === null
+        ? null
+        : { owner: found.owner, name: found.name, url: cloneUrlOf(found) };
+    };
+    const now = await nameNow(row.github_repository_id);
+    if (now === null) return { id, now };
+    const taken = new Set([
+      fullNameOf(picked.repository.owner, picked.repository.name),
+    ]);
+    if (taken.has(fullNameOf(now.owner, now.name))) return undefined;
+    // The name it takes can be one a third row has, whose repository was
+    // renamed as well. One that is gone, or has the name still, is left.
+    const moved = new Set([
+      id,
+      rows.find((one) => one.github_repository_id === picked.repository.id)?.id,
+    ]);
+    const next: { id: string; now: RepositoryNow }[] = [];
+    for (let last = now; ; ) {
+      const wanted = fullNameOf(last.owner, last.name);
+      taken.add(wanted);
+      const held = rows.find(
+        (one) =>
+          !moved.has(one.id) && fullNameOf(one.owner, one.name) === wanted,
+      );
+      if (held === undefined || held.github_repository_id === null) break;
+      const its = await nameNow(held.github_repository_id);
+      if (its === null || taken.has(fullNameOf(its.owner, its.name))) break;
+      moved.add(held.id);
+      next.push({ id: held.id, now: its });
+      last = its;
+    }
+    return { id, now, ...(next.length === 0 ? {} : { next }) };
   }
 
   return {
@@ -710,7 +822,7 @@ export function createGitHubRepositoryService(deps: {
       return {
         ...picked,
         base: repositoryIdBase(picked.repository.name),
-        url: `https://github.com/${picked.repository.owner}/${picked.repository.name}.git`,
+        url: cloneUrlOf(picked.repository),
         pinning: deps.pins !== null,
         reload,
         newId,
@@ -766,6 +878,7 @@ export function createGitHubRepositoryService(deps: {
     ): Promise<GitHubRepositoryWriteResponse> {
       const write = await managed(caller, workspaceId);
       const body = await readBody();
+      await requireBranch(workspaceId, await ownRow(repositoryId), body.branch);
       const receiptId = newId();
       const result = stored(
         await store.setBranch({
@@ -831,7 +944,7 @@ export function createGitHubRepositoryService(deps: {
       await manageAgent(caller, agentId);
       const write = writer(caller);
       const body = await readBody();
-      const { repository, app } = await verifiedPick(
+      const { repository, app, replaces } = await verifiedPick(
         write.workspaceId,
         agentId,
         body,
@@ -846,13 +959,14 @@ export function createGitHubRepositoryService(deps: {
         githubRepositoryId: repository.id,
         owner: repository.owner,
         name: repository.name,
-        url: `https://github.com/${repository.owner}/${repository.name}.git`,
+        url: cloneUrlOf(repository),
         branch: repository.defaultBranch,
+        replaces,
       });
       if (result.outcome === "name_held") {
         throw refused(
           "name_held",
-          `Catalog row ${result.id} holds that name, for another GitHub repository or not yet tied to one; picking the repository it was, now renamed, frees the name`,
+          `Catalog row ${result.id} holds that name, for another GitHub repository or not yet tied to one; name it in \`replaces\` to pick this repository in its place`,
         );
       }
       if (result.outcome === "outranked") throw OUTRANKED();

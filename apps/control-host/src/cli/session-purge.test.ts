@@ -51,12 +51,16 @@ beforeEach(async () => {
   await client.exec(
     "DELETE FROM receipts; DELETE FROM session_cleanups; DELETE FROM events; DELETE FROM sessions; DELETE FROM installation_config",
   );
+  await saved(30);
 });
 
-const saved = (value: unknown) =>
-  createPostgresInstallationConfigStore(
+/** The cleanup's period as an owner saved it, over what was saved before. */
+const saved = async (value: unknown) => {
+  await client.exec("DELETE FROM installation_config");
+  await createPostgresInstallationConfigStore(
     drizzle(client, { schema }),
   ).importValue("session_cleanup_after_days", value);
+};
 
 const rows = async <T>(query: string, params: unknown[] = []) =>
   (await client.query<T>(query, params)).rows;
@@ -245,7 +249,7 @@ test("a run that cannot read the cleanup's setting touches no object or row, wri
   expect(JSON.stringify(log.lines)).not.toContain(sessionId);
 });
 
-test("the next run that can read the setting purges the same session, a run late and nothing lost, whatever the setting says", async () => {
+test("the next run that can read the setting purges the same session, a run late and nothing lost", async () => {
   const sessionId = await dueSession();
   await saved({ refused_env: "X" });
   const { connect } = stores(async () => ({ archiveObjects: 0, objects: 2 }));
@@ -253,10 +257,7 @@ test("the next run that can read the setting purges the same session, a run late
     await runSessionPurge({ connect, environment: locked, logger: logger() }),
   ).toBe(1);
 
-  // An owner saves it as off: a session deleted before is still purged.
-  await client.query(
-    "UPDATE installation_config SET value = '0'::jsonb WHERE key = 'session_cleanup_after_days'",
-  );
+  await saved(30);
   expect(
     await runSessionPurge({ connect, environment: locked, logger: logger() }),
   ).toBe(0);
@@ -267,6 +268,33 @@ test("the next run that can read the setting purges the same session, a run late
     receipts: [{ objects: 2, archive_objects: 0, objects_left: 0 }],
   });
 });
+
+test.each([0, 90])(
+  "with the period now %d days, one it would not delete is let go and keeps its objects, and a purge that began goes on",
+  async (days) => {
+    const kept = await dueSession();
+    const begun = await dueSession();
+    await client.query(
+      `UPDATE session_cleanups SET state = 'purging',
+         purge_claimed_at = now() - interval '1 day' WHERE session_id = $1`,
+      [begun],
+    );
+    await saved(days);
+    const { calls, connect } = stores(async () => ({
+      archiveObjects: 0,
+      objects: 2,
+    }));
+    expect(
+      await runSessionPurge({ connect, environment: locked, logger: logger() }),
+    ).toBe(0);
+    expect(calls).toEqual([`objects ${begun}`, "close"]);
+    expect(await stateOf(kept)).toMatchObject({
+      cleanup: "restored",
+      title: "a title a person wrote",
+    });
+    expect((await stateOf(begun)).cleanup).toBe("purged");
+  },
+);
 
 test.each([
   [{ CHECKPOINT_OBJECT_STORE: "disabled" }, "CHECKPOINT_OBJECT_STORE=disabled"],

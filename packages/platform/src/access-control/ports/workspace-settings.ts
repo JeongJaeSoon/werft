@@ -1,6 +1,7 @@
 import type {
   ChannelReadingRequest,
   ChannelReadingSetting,
+  OutputRetentionRequest,
   SharedChannelsRequest,
   SharedChannelsSetting,
   WebSearchSetting,
@@ -55,6 +56,21 @@ export interface AuditChatTextSettingStore {
     actorUserId: string;
     principal: Principal;
     hidden: boolean;
+  }): Promise<string | null>;
+}
+
+export interface OutputRetentionSettingStore {
+  /**
+   * Saves the setting with its `set_output_retention` receipt and returns the
+   * receipt's id. A null also takes off every end set before, for good. Null
+   * when the workspace does not exist or `actorUserId` is no longer its
+   * primary owner when the write commits.
+   */
+  setOutputRetentionDays(input: {
+    workspaceId: string;
+    actorUserId: string;
+    principal: Principal;
+    days: OutputRetentionRequest["output_retention_days"];
   }): Promise<string | null>;
 }
 

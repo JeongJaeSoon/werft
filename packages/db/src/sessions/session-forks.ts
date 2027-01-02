@@ -36,15 +36,11 @@ import {
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import {
-  checkpointOutputs,
-  checkpoints,
-  sessionForks,
-  sessions,
-} from "../schema.ts";
+import { checkpoints, sessionForks, sessions } from "../schema.ts";
 import { readCheckpointPointer } from "./checkpoint-pointer.ts";
 import { sessionCleanedUp, sessionHidingOf } from "./cleanup-hidden.ts";
 import { earlierConfigs } from "./legacy-configs.ts";
+import { endedOutputs, recordCheckpointOutputs } from "./output-expiry.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { actionableOfSession } from "./pending-status.ts";
 import { routineTitleWithheld } from "./routine-titles.ts";
@@ -54,10 +50,6 @@ import { sessionStateWord } from "./session-state-sql.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 const WAITING_ON_COPY: SessionForkStatus[] = ["requested", "copying"];
-// As a finalize writes them: one statement for a manifest's whole list would
-// pass PostgreSQL's 65,535 bind parameters.
-const OUTPUT_ROWS_PER_INSERT = 5_000;
-
 /** What a fork that opens no session is left with. */
 const FAILED = {
   status: "failed" as const,
@@ -115,6 +107,8 @@ export function createPostgresSessionForks(
 ): SessionForkStore & SessionForkCopyStore & SessionForkCleanupStore {
   return {
     leavesOut: PARTS_NOT_FORKED,
+
+    endedOutputs: (sessionId) => endedOutputs(db, sessionId),
 
     request(input) {
       const { asker } = input;
@@ -428,7 +422,10 @@ export async function openFork(
       | typeof checkpoints.remoteBaseAttached,
   ) =>
     sql`(SELECT ${column} FROM ${checkpoints} WHERE ${checkpoints.sessionId} = ${fork.sourceSessionId} AND ${checkpoints.revision} = ${fork.sourceRevision})`;
-  const { takenOutputs, ...settled } = copied;
+  const { takenOutputs, ...settled } = {
+    ...copied,
+    outputs: copied.outputs.map(({ key, bytes }) => ({ key, bytes })),
+  };
   await tx.insert(checkpoints).values({
     sessionId,
     revision: FORK_REVISION,
@@ -449,22 +446,18 @@ export async function openFork(
     remoteBaseCommit: ofSource(checkpoints.remoteBaseCommit),
     remoteBaseAttached: ofSource(checkpoints.remoteBaseAttached),
   });
-  for (
-    let start = 0;
-    start < copied.outputs.length;
-    start += OUTPUT_ROWS_PER_INSERT
-  ) {
-    await tx.insert(checkpointOutputs).values(
-      copied.outputs
-        .slice(start, start + OUTPUT_ROWS_PER_INSERT)
-        .map(({ key, bytes }) => ({
-          sessionId,
-          revision: FORK_REVISION,
-          objectKey: key,
-          bytes,
-        })),
-    );
-  }
+  const [opened] = await tx
+    .select({ workspaceId: sessions.workspaceId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  // Its copies are collected here, whatever end their originals had.
+  await recordCheckpointOutputs(tx, {
+    sessionId,
+    revision: FORK_REVISION,
+    workspaceId: opened?.workspaceId ?? null,
+    collectedUnder: "",
+    outputs: copied.outputs,
+  });
   const columns = getTableColumns(sessions);
   const [source] = await tx
     .select(

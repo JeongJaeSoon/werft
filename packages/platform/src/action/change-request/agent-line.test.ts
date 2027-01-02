@@ -73,6 +73,10 @@ describe("the line an agent's text opens with", () => {
     }
     expect(renamedAgentLine("**B**", `${LINE}\n\nText`)).toBe("**B**\n\nText");
     expect(renamedAgentLine("**B**", "Text")).toBe("Text");
+    // The line endings under it stay as they are.
+    expect(renamedAgentLine("**B**", `${LINE}\r\n\r\nOne\r\nTwo`)).toBe(
+      "**B**\n\nOne\r\nTwo",
+    );
   });
 });
 

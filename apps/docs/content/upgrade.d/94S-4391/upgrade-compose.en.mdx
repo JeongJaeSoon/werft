@@ -1,0 +1,7 @@
+#### Release that looks up when a Maven version was published [#maven-버전이-공개된-때를-사본에서-확인하는-릴리스]
+
+The wait on new package versions now counts from publication for Maven too. The egress proxy looks that time up at `maven-central.storage-download.googleapis.com:443`.
+
+**If a firewall narrows where your installation may connect, add this address before you upgrade.** When it cannot be reached, agents cannot get Maven and Gradle packages, and they say why and name the address. It is not asked when package downloads are off, or when the wait on new package versions is `0`.
+
+After a rollback to `vPREVIOUS`, the address is not used.

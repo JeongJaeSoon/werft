@@ -1,4 +1,4 @@
-import type { UsingAgent } from "@werft-ai/contracts";
+import type { SkillAgent } from "@werft-ai/platform";
 import { and, asc, eq } from "drizzle-orm";
 import { agentsByUse, agentsNamedTo, usingAgent } from "../../agents/index.ts";
 import type { Database } from "../../queries.ts";
@@ -9,10 +9,16 @@ export async function agentsUsingSkills(
   db: Database,
   workspaceId: string,
   userId: string,
-): Promise<Map<string, UsingAgent[]>> {
+): Promise<Map<string, SkillAgent[]>> {
   return agentsByUse(
     await db
-      .select({ use: extensionAttachments.name, agent: usingAgent })
+      .select({
+        use: extensionAttachments.name,
+        agent: {
+          ...usingAgent,
+          pinnedVersionId: extensionAttachments.bundleId,
+        },
+      })
       .from(extensionAttachments)
       .innerJoin(agents, eq(agents.id, extensionAttachments.agentId))
       .where(

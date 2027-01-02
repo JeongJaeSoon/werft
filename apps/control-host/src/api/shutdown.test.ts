@@ -240,6 +240,14 @@ describe("createShutdown", () => {
     expect((await ask({ connection: "close" })).headers.get("connection")).toBe(
       null,
     );
+    const givenUp = shutdown.front(
+      () => new Response("no", { headers: { connection: "close" } }),
+    );
+    expect(
+      (await givenUp(new Request("http://api.test/x"))).headers.get(
+        "connection",
+      ),
+    ).toBe("close");
     const server = listener(steps);
     const done = shutdown.run("SIGTERM", [server], []);
     expect((await ask()).headers.get("connection")).toBe("close");

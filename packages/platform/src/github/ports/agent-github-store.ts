@@ -8,6 +8,7 @@ import type {
   RepositoryCeiling,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
+import type { HeldName } from "../../catalog/ports/catalog-repository-store.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 
 /** `outranked`: the right to manage the agent ended before the write. */
@@ -136,6 +137,7 @@ export interface AgentGitHubStore {
             url: string;
             branch: string;
             receiptId: string;
+            replaces?: HeldName | undefined;
           };
           /** Null when the API runs without an App store: nothing to pin. */
           pin: {

@@ -1183,7 +1183,6 @@ describe("테스트 로그인이 돌아온 화면", () => {
     // wrapping in its own, stacked on a phone.
     const list = document.querySelector("dl") as HTMLElement;
     expect(list.dataset.variant).toBe("grid");
-    expect(list.dataset.stack).toBe("sm");
     expect(list.innerHTML).not.toContain("text-right");
     expect(
       screen

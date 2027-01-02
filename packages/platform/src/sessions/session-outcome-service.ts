@@ -1,6 +1,7 @@
 import {
   type ListSessionGitHubRefusalsResponse,
   type ListSessionOutcomesResponse,
+  type PaginationQuery,
   SESSION_GITHUB_REFUSALS_LIMIT,
 } from "@werft-ai/contracts";
 import {
@@ -21,20 +22,17 @@ export function createSessionOutcomeService(deps: {
       kind: "session",
       id: sessionId,
     });
-  const found = <T>(items: T[] | null): { items: T[] } => {
-    if (items === null) {
-      throw NOT_FOUND();
-    }
-    return { items };
-  };
   return {
     async list(
       caller: Caller,
       rawSessionId: string,
+      page: PaginationQuery,
     ): Promise<ListSessionOutcomesResponse> {
       const sessionId = rawSessionId.toLowerCase();
       await read(caller, sessionId);
-      return found(await deps.store.list(caller.ownerId, sessionId));
+      const listed = await deps.store.list(caller.ownerId, sessionId, page);
+      if (listed === null) throw NOT_FOUND();
+      return listed;
     },
 
     async refusals(
@@ -43,13 +41,13 @@ export function createSessionOutcomeService(deps: {
     ): Promise<ListSessionGitHubRefusalsResponse> {
       const sessionId = rawSessionId.toLowerCase();
       await read(caller, sessionId);
-      return found(
-        await deps.store.refusals(
-          caller.ownerId,
-          sessionId,
-          SESSION_GITHUB_REFUSALS_LIMIT,
-        ),
+      const items = await deps.store.refusals(
+        caller.ownerId,
+        sessionId,
+        SESSION_GITHUB_REFUSALS_LIMIT,
       );
+      if (items === null) throw NOT_FOUND();
+      return { items };
     },
   };
 }

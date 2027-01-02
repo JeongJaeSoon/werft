@@ -21,7 +21,11 @@ export const sessionOutputSchema = z.object({
   omitted: z.enum(OUTPUT_OMITTED_VALUES).nullable(),
   lines: z.number().int().nonnegative().nullable().optional().meta({
     description:
-      "Its line count when it is text. Null for a binary or omitted file and for one its checkpoint did not count. Absent from a server older than the field.",
+      "Its line count when it is text. Null for a binary, omitted or expired file and for one its checkpoint did not count. Absent from a server older than the field.",
+  }),
+  expired: z.literal(true).optional().meta({
+    description:
+      "True once the workspace's retention period for output files is over for this file, and absent otherwise. Its bytes are given to nobody any more, and `sha256` is null.",
   }),
 });
 

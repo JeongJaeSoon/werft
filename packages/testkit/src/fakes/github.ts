@@ -669,6 +669,7 @@ export async function startFakeGitHub(
   let suspended = false;
   let deleted = false;
   let firstSuspended = false;
+  let installationEvents = 0;
   const installationDeleted = (appId: number) =>
     appId === options.appId && deleted;
   const installationSuspended = (appId: number) =>
@@ -1309,6 +1310,15 @@ export async function startFakeGitHub(
             commit: { sha: commit, commit: { tree: { sha: tree } } },
           });
     }
+    const exactRef = /^\/git\/ref\/(.+)$/.exec(rest);
+    if (exactRef?.[1] && method === "GET") {
+      if (!can("contents", "read")) return forbidden();
+      const ref = `refs/${decodeURIComponent(exactRef[1])}`;
+      const sha = (await gitOr404(["rev-parse", "--verify", ref]))?.trim();
+      return sha === undefined
+        ? notFound()
+        : Response.json({ ref, object: { type: "commit", sha } });
+    }
     const commitOf = /^\/commits\/(.+)$/.exec(rest);
     if (commitOf?.[1] && method === "GET") {
       if (!can("contents", "read")) return forbidden();
@@ -1576,6 +1586,9 @@ export async function startFakeGitHub(
             app_id: app.id,
             permissions: app.permissions,
             suspended_at: suspendedAt,
+            updated_at: new Date(
+              Date.parse("2026-11-01T00:00:00Z") + installationEvents * 1000,
+            ).toISOString(),
           })
         : Response.json({ message: "Not Found" }, { status: 404 });
     }
@@ -1647,6 +1660,7 @@ export async function startFakeGitHub(
         }
         deleted = action === "deleted";
         firstSuspended = action === "suspend";
+        installationEvents += 1;
         if (deleted || firstSuspended) {
           for (const [token, credential] of issued) {
             if (

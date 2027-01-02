@@ -1,9 +1,8 @@
-import { timingSafeEqual } from "node:crypto";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { hashToken } from "@werft-ai/platform";
 import { z } from "zod";
 import { listenerProblem } from "../listener-problem.ts";
+import { type ProxyToken, proxyBearer } from "./proxy-bearer.ts";
 
 /**
  * Where the egress proxy asks for a leaf certificate: one host and the
@@ -35,10 +34,10 @@ export function createEgressLeafHandler(deps: {
     publicKey: Uint8Array;
   }) => Promise<Signed | null>;
   logger: StructuredLogger;
-  token: string;
+  token: ProxyToken;
   deadlineMs?: number;
 }): (request: Request) => Promise<Response> {
-  const expected = hashToken(`Bearer ${deps.token}`);
+  const fromProxy = proxyBearer(deps.token);
   const deadlineMs = deps.deadlineMs ?? ANSWER_DEADLINE_MS;
   const problem = (
     status: number,
@@ -51,13 +50,7 @@ export function createEgressLeafHandler(deps: {
     if (request.method !== "POST") {
       return problem(405, "BAD_REQUEST", "POST only");
     }
-    // Compared as digests, as the authorizer does.
-    if (
-      !timingSafeEqual(
-        hashToken(request.headers.get("authorization") ?? ""),
-        expected,
-      )
-    ) {
+    if (!fromProxy(request)) {
       return problem(401, "UNAUTHORIZED", "Egress authorizer token required");
     }
     const declared = Number(request.headers.get("content-length") ?? "0");

@@ -208,8 +208,16 @@ integration("worker gateway on PostgreSQL", () => {
             return {
               status: "verified",
               outputs: [
-                { key: `${checkpoint.manifest_ref}/a`, bytes: 7 },
-                { key: "outputs/inherited", bytes: 11 },
+                {
+                  key: `${checkpoint.manifest_ref}/a`,
+                  bytes: 7,
+                  paths: ["out/a"],
+                },
+                {
+                  key: "outputs/inherited",
+                  bytes: 11,
+                  paths: ["out/inherited"],
+                },
               ],
               outputsDigest: "d".repeat(64),
             };

@@ -3,6 +3,7 @@ import type {
   PutSkillAttachmentRequest,
   RegisterSkillRequest,
   RegisterSkillResponse,
+  RevertSkillRequest,
   RevertSkillResponse,
   ReviewSkillVersionRequest,
   SkillAttachmentResponse,
@@ -21,6 +22,7 @@ import {
   consoleUserOf,
   NOT_FOUND,
   OUTRANKED,
+  requireAllowedUnrecorded,
   requirePermitted,
   SessionServiceError,
 } from "../../access-control/index.ts";
@@ -100,8 +102,8 @@ const refused = (reasonCode: string, message: string, details = {}) =>
 const REPOSITORY_SKILL = (message: string) =>
   refused("repository_skill", message);
 
-/** An approval of a registered repository's version that does not hold now. */
-const APPROVAL_CONFLICT = (reasonCode: string, message: string) =>
+/** An approval or a change of the current version that does not hold now. */
+const VERSION_CONFLICT = (reasonCode: string, message: string) =>
   new SessionServiceError("REVISION_CONFLICT", message, undefined, {
     reason_code: reasonCode,
   });
@@ -168,34 +170,38 @@ const REFUSALS = {
       "version_attached",
       "A version a workspace or agent attaches is not archived; take it back first",
     ),
-  in_use: () =>
-    refused("version_in_use", "A session that has not ended runs this version"),
+  in_use: ({ sessions }: { sessions: number }) =>
+    refused(
+      "version_in_use",
+      "A session that has not ended runs this version",
+      { sessions },
+    ),
   current: () =>
     refused(
       "version_current",
       "The skill's current version is not archived; revert or reject it first",
     ),
-  no_previous_version: () =>
-    refused(
-      "no_previous_version",
-      "No approved version that is not archived comes before the current one",
-    ),
   repository_skill: () =>
     REPOSITORY_SKILL(
       "This skill follows its repository, so a step back would be undone by the next check; reject the current version instead",
     ),
+  moved: () =>
+    VERSION_CONFLICT(
+      "version_moved",
+      "The skill's current version is not the one the change was made on; read it again",
+    ),
   not_latest: () =>
-    APPROVAL_CONFLICT(
+    VERSION_CONFLICT(
       "not_latest",
       "Only the one version of this skill waiting for approval can be approved",
     ),
   repository_changed: () =>
-    APPROVAL_CONFLICT(
+    VERSION_CONFLICT(
       "repository_changed",
       "The repository or the skill's switch changed since its automatic check passed this version; check the repository again",
     ),
   repository_unreadable: () =>
-    APPROVAL_CONFLICT(
+    VERSION_CONFLICT(
       "repository_unreadable",
       "GitHub no longer answers for the repository as it was registered, or the skill is switched off or gone from it; nothing of it is approved",
     ),
@@ -518,7 +524,12 @@ export function createSkillService(deps: SkillServiceDeps) {
                       follows: attached.follows,
                       mode: attached.mode,
                     },
-              agents: using?.get(name) ?? [],
+              agents: (using?.get(name) ?? []).map(
+                ({ pinnedVersionId, ...agent }) => ({
+                  ...agent,
+                  pinned_version_id: pinnedVersionId,
+                }),
+              ),
             };
           }),
       };
@@ -683,12 +694,16 @@ export function createSkillService(deps: SkillServiceDeps) {
       request: ReviewSkillVersionRequest,
     ): Promise<SkillVersionChangeResponse> {
       webUser(caller);
-      await requirePermitted(authorization, caller, "workspace.manage", {
-        ...workspace(caller),
-      });
+      const decision = await requireAllowedUnrecorded(
+        authorization,
+        caller,
+        "workspace.manage",
+        workspace(caller),
+      );
       const result = accepted(
         await bundles.review({
           principal: caller,
+          decision,
           bundleId: id,
           review: request.decision,
           ...(request.checked_at === undefined
@@ -713,7 +728,7 @@ export function createSkillService(deps: SkillServiceDeps) {
             "An archived version is not reviewed",
           );
         case "baseline_changed":
-          throw APPROVAL_CONFLICT(
+          throw VERSION_CONFLICT(
             "baseline_changed",
             "The version before it is no longer the one its automatic check compared it with; check the repository again, then approve the version that check leaves waiting",
           );
@@ -729,15 +744,19 @@ export function createSkillService(deps: SkillServiceDeps) {
       id: string,
     ): Promise<SkillVersionChangeResponse> {
       webUser(caller);
-      await requirePermitted(authorization, caller, "workspace.manage", {
-        ...workspace(caller),
-      });
+      const decision = await requireAllowedUnrecorded(
+        authorization,
+        caller,
+        "workspace.manage",
+        workspace(caller),
+      );
       const result = accepted(
         await store.archive({
           receiptId: newId(),
           workspaceId: caller.ownerId,
           bundleId: id,
           principal: caller,
+          decision,
         }),
       );
       switch (result.outcome) {
@@ -750,8 +769,12 @@ export function createSkillService(deps: SkillServiceDeps) {
       }
     },
 
-    /** Moves the current version one step back. */
-    async revert(caller: Caller, name: string): Promise<RevertSkillResponse> {
+    /** Makes another approved version the current one. */
+    async revert(
+      caller: Caller,
+      name: string,
+      request: RevertSkillRequest,
+    ): Promise<RevertSkillResponse> {
       webUser(caller);
       await requirePermitted(authorization, caller, "workspace.manage", {
         ...workspace(caller),
@@ -761,10 +784,24 @@ export function createSkillService(deps: SkillServiceDeps) {
           receiptId: newId(),
           workspaceId: caller.ownerId,
           name,
+          bundleId: request.version_id,
+          seenBundleId: request.expected_version_id,
           principal: caller,
         }),
+        {
+          not_approved: () =>
+            refused(
+              "version_not_approved",
+              "Only an approved version becomes the current one",
+            ),
+        },
       );
       switch (result.outcome) {
+        case "archived":
+          throw refused(
+            "version_archived",
+            "An archived version does not become the current one",
+          );
         case "reverted":
           return {
             name,

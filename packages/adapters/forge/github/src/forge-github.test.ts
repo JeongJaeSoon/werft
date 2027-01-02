@@ -19,6 +19,8 @@ import {
   GitHubCallError,
   type GitHubConnectionSource,
   GitHubPermissionError,
+  type RepoRef,
+  RepositoryReplacedError,
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
@@ -58,12 +60,28 @@ afterAll(async () => {
   await github.stop();
 });
 
-function appConnection(options: { now?: () => Date; apiBase?: string } = {}) {
+function appConnection(
+  options: {
+    now?: () => Date;
+    apiBase?: string;
+    numbered?: (repo: Required<RepoRef>) => void;
+    fetch?: typeof fetch;
+    /** The console's App, which looks each repository's installation up. */
+    console?: boolean;
+  } = {},
+) {
   const warnings: Array<Record<string, unknown>> = [];
   const connection = createGitHubConnection({
     apiBase: options.apiBase ?? github.origin,
-    credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
+    credentials: {
+      kind: "app",
+      appId: 101,
+      ...(options.console ? {} : { installationId: 1 }),
+      privateKey,
+    },
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.numbered === undefined ? {} : { numbered: options.numbered }),
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     retryAfterBaseMs: 1,
     paced: false,
     logger: {
@@ -219,6 +237,151 @@ describe("a GitHub App connection", () => {
     expect(
       await clone(`${github.origin}/acme/outside.git`, authorization),
     ).toBe(null);
+  });
+
+  test("a token is for the repository GitHub numbers as the catalog does, and none is handed out for another under its name", async () => {
+    const numbers: Required<RepoRef>[] = [];
+    const { connection } = appConnection({
+      numbered: (found) => numbers.push(found),
+    });
+    const other = { owner: "acme", name: "other" };
+    const issue = connection.sessionCredential;
+    if (issue === undefined) throw new Error("no session credential");
+    await issue([repo, other], READ);
+    const [app, second] = numbers;
+    if (app === undefined || second === undefined) throw new Error("no number");
+    expect(numbers.map(({ name }) => name)).toEqual(["app", "other"]);
+    expect(app.githubId).not.toBe(second.githubId);
+
+    expect((await connection.credential(app, READ, "session")).fresh).toBe(
+      true,
+    );
+    // The number of what was deleted under the name, or renamed away from it.
+    const gone = { ...repo, githubId: second.githubId };
+    const shared = appConnection({ console: true }).connection;
+    for (const [ask, ownApp] of [
+      [() => connection.credential(gone, READ, "session"), true],
+      [() => issue([other, gone], READ), true],
+      [() => shared.credential(gone, READ, "session"), false],
+    ] as const) {
+      const refused: unknown = await (ask() as Promise<unknown>).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(RepositoryReplacedError);
+      expect(refused).toMatchObject({
+        repositories: ["acme/app"],
+        noAccess: true,
+        ownApp,
+      });
+    }
+    // Only what was asked for without a number is told.
+    expect(numbers.length).toBe(2);
+  });
+
+  test("a token is asked for once, by the name and then by the number GitHub told, and no other number gets it", async () => {
+    const numbers: Required<RepoRef>[] = [];
+    const { connection } = appConnection({
+      numbered: (found) => numbers.push(found),
+    });
+    const before = github.tokenRequests.length;
+    const asked = () => github.tokenRequests.length - before;
+    const first = await connection.credential(repo, READ, "session");
+    const [app] = numbers;
+    if (app === undefined) throw new Error("no number");
+    const again = await connection.credential(app, READ, "session");
+    expect(again.fresh).toBe(false);
+    expect(again.credential).toBe(first.credential);
+    expect(asked()).toBe(1);
+    // Another use or permission of it is a token of its own, as before.
+    expect((await connection.credential(app, WRITE, "session")).fresh).toBe(
+      true,
+    );
+    expect(asked()).toBe(2);
+    await expect(
+      connection.credential(
+        { ...repo, githubId: app.githubId + 1 },
+        READ,
+        "session",
+      ),
+    ).rejects.toBeInstanceOf(RepositoryReplacedError);
+    expect(asked()).toBe(3);
+
+    // Each of a bundle by its own number.
+    const other = { owner: "acme", name: "other" };
+    const issue = connection.sessionCredential;
+    if (issue === undefined) throw new Error("no session credential");
+    const bundle = await issue([app, other], READ);
+    const second = numbers.at(-1);
+    if (second?.name !== "other") throw new Error("no number");
+    const held = await issue([second, app], READ);
+    expect(held.fresh).toBe(false);
+    expect(held.credential).toBe(bundle.credential);
+    expect(asked()).toBe(4);
+    await expect(
+      issue(
+        [
+          { ...repo, githubId: second.githubId },
+          { ...other, githubId: app.githubId },
+        ],
+        READ,
+      ),
+    ).rejects.toBeInstanceOf(RepositoryReplacedError);
+  });
+
+  test("a repository renamed on GitHub keeps its token under the name it is registered with, and is numbered by it", async () => {
+    const was = { owner: "acme", name: "before" };
+    // GitHub follows the rename and answers with the name it has now.
+    const answered = (ids: Record<string, number>) => {
+      const fetched: typeof fetch = Object.assign(
+        async (...[input, init]: Parameters<typeof fetch>) => {
+          const answer = await fetch(input, init);
+          const { pathname } = new URL(new Request(input).url);
+          if (!pathname.endsWith("/access_tokens")) return answer;
+          return Response.json(
+            {
+              ...((await answer.json()) as object),
+              repositories: Object.entries(ids).map(([name, id]) => ({
+                id,
+                name,
+              })),
+            },
+            { status: 201 },
+          );
+        },
+        { preconnect: fetch.preconnect },
+      );
+      return fetched;
+    };
+    await github.createRepository("acme", "before", { "README.md": "b\n" });
+    const numbers: Required<RepoRef>[] = [];
+    const single = appConnection({
+      fetch: answered({ after: 41 }),
+      numbered: (found) => numbers.push(found),
+    }).connection;
+    await single.credential(was, READ, "session");
+    expect(numbers).toEqual([{ ...was, githubId: 41 }]);
+    await single.credential({ ...was, githubId: 41 }, READ, "session");
+    await expect(
+      single.credential({ ...was, githubId: 40 }, READ, "session"),
+    ).rejects.toBeInstanceOf(RepositoryReplacedError);
+
+    const both = appConnection({
+      fetch: answered({ after: 41, app: 50 }),
+      numbered: (found) => numbers.push(found),
+    }).connection;
+    await both.sessionCredential?.([{ ...was, githubId: 41 }, repo], READ);
+    // Of two, the one without a name in the answer stays without a number.
+    await both.sessionCredential?.([was, repo], READ);
+    const one = appConnection({
+      fetch: answered({ after: 41 }),
+      numbered: (found) => numbers.push(found),
+    }).connection;
+    await one.sessionCredential?.([was, repo], READ);
+    expect(numbers.slice(1)).toEqual([
+      { ...repo, githubId: 50 },
+      { ...repo, githubId: 50 },
+    ]);
   });
 
   test("a session token is cached for its whole bundle: a smaller bundle with the same permissions asks anew", async () => {
@@ -495,6 +658,45 @@ describe("a GitHub App connection", () => {
       await fake.stop();
     }
   });
+
+  test.each(["nothing asked while suspended", "one check while suspended"])(
+    "without a webhook, a suspension ends the tokens before it: %s",
+    async (seen) => {
+      const fake = await startFakeGitHub({
+        appId: 101,
+        publicKey,
+        control: true,
+      });
+      const { connection } = appConnection({ apiBase: fake.origin });
+      const event = (action: string) =>
+        fetch(`${fake.origin}/_fake/installation/event`, {
+          method: "POST",
+          body: JSON.stringify({ action }),
+        });
+      try {
+        await fake.createRepository("acme", "app", { "README.md": "hello\n" });
+        await connection.credential(repo, WRITE, "session");
+        await event("suspend");
+        if (seen.startsWith("one check")) {
+          await expect(connection.installed(repo)).rejects.toThrow("suspended");
+        }
+        await event("unsuspend");
+        const { credential } = await connection.credential(
+          repo,
+          WRITE,
+          "session",
+        );
+        expect(
+          await clone(
+            `${fake.origin}/acme/app.git`,
+            basic(credential.username, credential.password),
+          ),
+        ).toBe("hello\n");
+      } finally {
+        await fake.stop();
+      }
+    },
+  );
 
   test.each(["/installation", "/access_tokens"])(
     "a lifecycle event discards a credential while %s is in flight",
@@ -930,6 +1132,65 @@ describe("connectionsOf", () => {
 
     changing.repositories = catalog.repositories;
     expect(fixedOf(connections("app", "author"))).not.toBe(first);
+  });
+
+  test("a connection stays while its App does, whatever else of the settings is read again", () => {
+    const { app } = catalog.repositories;
+    if (app?.auth?.kind !== "github_app" || "registered" in app.auth) {
+      throw new Error("no App of its own");
+    }
+    const { auth } = app;
+    const changing = { ...catalog };
+    const connections = connectionsOf(changing);
+    const read = (next: SessionCatalog["repositories"]) => {
+      changing.repositories = structuredClone(next);
+      return fixedOf(connections("app", "author"));
+    };
+    const first = read({ app });
+    expect(first).not.toBeNull();
+    expect(read({ app: { ...app, githubId: 41 } })).toBe(first);
+    expect(read({ app, other: { ...app, githubId: 42 } })).toBe(first);
+    expect(fixedOf(connections("other", "author"))).not.toBe(first);
+
+    const other = generateKeyPairSync("rsa", { modulusLength: 2048 })
+      .privateKey.export({ type: "pkcs1", format: "pem" })
+      .toString();
+    for (const change of [
+      { app_id: 102 },
+      { installation_id: 203 },
+      { api_base: "https://ghe.example.com/api/v3" },
+      { value: other },
+    ]) {
+      const before = read({ app });
+      const after = read({ app: { ...app, auth: { ...auth, ...change } } });
+      expect([change, after === before]).toEqual([change, false]);
+    }
+  });
+
+  test("a repository with another number gets no token of the connection that stays", async () => {
+    const { app } = catalog.repositories;
+    const entry = {
+      ...app,
+      auth: { ...app?.auth, installation_id: 1, api_base: github.origin },
+    } as SessionCatalog["repositories"][string];
+    const changing = { ...catalog, repositories: { app: entry } };
+    const told: number[] = [];
+    const connections = connectionsOf(changing, {
+      numbered: ({ githubId }) => told.push(githubId),
+    });
+    const ask = (number?: number) => {
+      const known = number === undefined ? {} : { githubId: number };
+      changing.repositories = { app: { ...entry, ...known } };
+      const connection = fixedOf(connections("app", "author"));
+      if (connection === null) throw new Error("no connection");
+      return connection.credential({ ...repo, ...known }, READ, "session");
+    };
+    expect((await ask()).fresh).toBe(true);
+    const [number = 0] = told;
+    expect((await ask(number)).fresh).toBe(false);
+    await expect(ask(number + 1)).rejects.toBeInstanceOf(
+      RepositoryReplacedError,
+    );
   });
 });
 
@@ -1375,6 +1636,18 @@ describe("createGitHubAppDirectory", () => {
     });
     expect(
       await directory.installationFor(app(), { owner: "acme", name: "absent" }),
+    ).toBeNull();
+  });
+
+  test("says whether a repository has a branch of that very name, and nothing of one the App does not reach", async () => {
+    expect(await directory.branchExists(app(), repo, "main")).toBe(true);
+    expect(await directory.branchExists(app(), repo, "mai")).toBe(false);
+    expect(
+      await directory.branchExists(
+        app(),
+        { owner: "acme", name: "absent" },
+        "main",
+      ),
     ).toBeNull();
   });
 

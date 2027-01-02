@@ -213,7 +213,14 @@ function useKeyWrite<V>(
   };
 }
 
-function PrivateKeyDialog(props: KeyDialogProps) {
+/** Saves the private key of a repository's own GitHub App: its first, or a new one. */
+export function PrivateKeyDialog({
+  action,
+  ...props
+}: KeyDialogProps & {
+  /** What the button that opened it says, where it is not the first key. */
+  readonly action?: string;
+}) {
   const { t } = useI18n();
   const [file, setFile] = useState<File | null>(null);
   const { error, pending, save } = useKeyWrite(
@@ -234,7 +241,7 @@ function PrivateKeyDialog(props: KeyDialogProps) {
       pending={pending}
       title={t("settingsTransfer.todo.for", {
         id: props.id,
-        action: t("settingsTransfer.todo.enterPrivateKey"),
+        action: action ?? t("settingsTransfer.todo.enterPrivateKey"),
       })}
       description={
         props.api === null

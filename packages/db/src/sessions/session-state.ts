@@ -403,6 +403,7 @@ export const SESSION_TABLE_ITEM = {
   authz_decisions: "audit",
   checkpoint_bundle_verdicts: "workspace",
   checkpoint_file_changes: "workspace",
+  checkpoint_output_expiries: "outputs",
   checkpoint_output_objects: "outputs",
   checkpoint_outputs: "outputs",
   checkpoint_restore_check: "lifecycle",

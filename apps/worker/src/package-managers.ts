@@ -59,15 +59,8 @@ export const PACKAGE_DIRECTORIES = [
  */
 export const temporaryDirectory = (home: string) => join(home, ".cache/tmp");
 
-/** GitHub Packages owners per registry, lowercase, as the claim names them. */
-export type GitHubOwners = { npm: string[]; rubygems: string[] };
-
-// Bundler's own spelling of a setting's name in its config file. It reads
-// the name back lowercased, so a Gemfile source must name the owner in
-// lowercase to meet its mirror.
-function bundlerKey(setting: string): string {
-  return `BUNDLE_${setting.replaceAll(".", "__").replaceAll("-", "___").toUpperCase()}`;
-}
+/** The name a GitHub Packages npm token is registered under. */
+export const GITHUB_NPM_SECRET = "NODE_AUTH_TOKEN";
 
 /**
  * Sends Maven Central to the packages route wherever a build names it, and
@@ -106,22 +99,10 @@ beforeProject { project ->
  */
 export function packageManagerFiles(
   relayOrigin: string,
-  github: GitHubOwners = { npm: [], rubygems: [] },
   privateModules: readonly string[] = [],
+  githubNpm = false,
 ): Record<keyof typeof PACKAGE_MANAGER_FILES, string> {
   const base = `${relayOrigin}/packages`;
-  const npmGitHub =
-    github.npm.length === 0
-      ? []
-      : [
-          // npm resolves a tarball's location against the default registry,
-          // so GitHub's `/download/@owner/...` reaches the npm route, where
-          // the authorizer hands it to GitHub Packages.
-          "replace-registry-host=always",
-          ...github.npm.map(
-            (owner) => `@${owner}:registry=${base}/github-npm/`,
-          ),
-        ];
   return {
     // Else npm asks for its own newest version beside any command, and breaks
     // the answer off as the command ends: a package nobody asked for would be
@@ -129,16 +110,16 @@ export function packageManagerFiles(
     npm: [
       `registry=${base}/npm/`,
       "update-notifier=false",
-      ...npmGitHub,
+      // pnpm 10 and later take a login from no file of the repository. Only
+      // with the variable there: Yarn 1 stops at one it cannot fill in.
+      ...(githubNpm
+        ? [`//npm.pkg.github.com/:_authToken=\${${GITHUB_NPM_SECRET}}`]
+        : []),
       "",
     ].join("\n"),
     bundler: [
       "---",
       `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/: "${base}/rubygems"`,
-      ...github.rubygems.map(
-        (owner) =>
-          `${bundlerKey(`mirror.https://rubygems.pkg.github.com/${owner}/`)}: "${base}/github-rubygems/${owner}"`,
-      ),
       "",
     ].join("\n"),
     go: [
@@ -167,6 +148,10 @@ export function packageManagerFiles(
       `npmRegistryServer: "${base}/npm"`,
       "unsafeHttpWhitelist:",
       `  - "${new URL(relayOrigin).hostname}"`,
+      // It reads no proxy from the environment, and a registry other than
+      // the relay is reached through one.
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: Yarn fills it in.
+      'httpsProxy: "${HTTPS_PROXY-}"',
       "",
     ].join("\n"),
     cargo: [
@@ -332,10 +317,10 @@ export async function releasePackageDirectories(
 export async function writePackageManagerConfig(
   home: string,
   relayOrigin: string,
-  github?: GitHubOwners,
-  privateModules: readonly string[] = [],
+  privateModules?: readonly string[],
+  githubNpm?: boolean,
 ): Promise<void> {
-  const contents = packageManagerFiles(relayOrigin, github, privateModules);
+  const contents = packageManagerFiles(relayOrigin, privateModules, githubNpm);
   for (const [manager, relative] of Object.entries(PACKAGE_MANAGER_FILES)) {
     await replaceFile(
       join(home, relative),

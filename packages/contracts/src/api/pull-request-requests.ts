@@ -141,8 +141,9 @@ export const openPullRequestRequestSchema = z
   .superRefine(checkContent);
 
 // What the session's agent may change on a pull request it opened: the
-// platform's tail stays in the body either way. Structured fields replace the
-// whole body (a field left out is empty); a title alone leaves the body.
+// platform's tail stays in the body either way. Structured fields are written
+// anew each in its own section (a field left out stays as it is, an empty one
+// is taken out); `body` replaces the whole.
 export const updatePullRequestRequestSchema = z
   .object({
     ...inRepository,

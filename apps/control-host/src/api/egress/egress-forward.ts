@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import {
@@ -20,6 +19,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   createApiConnectionRequestService,
   createEgressForwardService,
+  createSecretPlaces,
   type EgressForwardService,
   type EgressMarkedBy,
   type EgressMarkRefusal,
@@ -52,6 +52,7 @@ import {
   createEgressRequestEndsHandler,
   EGRESS_REQUEST_ENDS_PATH,
 } from "./egress-request-ends.ts";
+import { type ProxyToken, proxyBearer } from "./proxy-bearer.ts";
 import {
   createToldErrorsHandler,
   EGRESS_TOLD_ERRORS_PATH,
@@ -147,10 +148,10 @@ export function egressTraceElsewhereLine(
 export function createEgressForwardHandler(deps: {
   service: EgressForwardService;
   logger: StructuredLogger;
-  token: string;
+  token: ProxyToken;
   deadlineMs?: number;
 }): (request: Request) => Promise<Response> {
-  const expected = hashToken(`Bearer ${deps.token}`);
+  const fromProxy = proxyBearer(deps.token);
   const deadlineMs = deps.deadlineMs ?? ANSWER_DEADLINE_MS;
   const problem = (status: number, code: ApiErrorCode, message: string) =>
     listenerProblem(deps.logger, status, code, message);
@@ -275,13 +276,7 @@ export function createEgressForwardHandler(deps: {
     if (request.method !== "POST") {
       return problem(405, "BAD_REQUEST", "POST only");
     }
-    // Compared as digests, as the authorizer does.
-    if (
-      !timingSafeEqual(
-        hashToken(request.headers.get("authorization") ?? ""),
-        expected,
-      )
-    ) {
+    if (!fromProxy(request)) {
       return problem(401, "UNAUTHORIZED", "Egress authorizer token required");
     }
     const declared = Number(request.headers.get("content-length") ?? "0");
@@ -382,7 +377,7 @@ export function routeEgressReports(
   deps: {
     db: Database;
     logger: StructuredLogger;
-    token: string;
+    token: ProxyToken;
     installationHosts: () => Promise<readonly string[] | null>;
     /** Where the object store route sends; null with checkpoints off. */
     objectStoreUrl: string | null;
@@ -406,6 +401,14 @@ export function routeEgressReports(
     credentialRoute: credential.route,
     credentialHosts: credential.hosts,
     modelEndpoint: credential.modelEndpoint,
+    takesSecret: createSecretPlaces({
+      store: createPostgresApiConnectionRequests(
+        db,
+        () => deps.secretKey,
+        logger,
+      ),
+      tools: deps.tools,
+    }),
     installationHosts: deps.installationHosts,
     recordDenial: record,
     recordFailed: (error) =>

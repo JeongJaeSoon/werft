@@ -198,6 +198,10 @@ export const PULL_REQUEST_REFUSAL_VALUES = [
   // Merging: GitHub will not merge it now (checks, reviews, conflicts, draft).
   "merge_blocked",
   "pull_request_closed",
+  // Changing a part of the body: where the part ends cannot be told, or the
+  // body has no room for it.
+  "body_part_unclear",
+  "body_full",
   // The text holds what looks like a secret; `places` says where.
   "secret_found",
   "secret_check_unfinished",

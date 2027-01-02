@@ -442,6 +442,7 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 | `release_conversation_deletions` | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
 | `set_audit_retention` | 워크스페이스 | 예 | — | — | — | — | 결과만 | — | — |
 | `set_audit_slack_text` | 워크스페이스 | 예 | — | — | — | — | 결과만 | — | — |
+| `set_output_retention` | 워크스페이스 | 예 | — | — | — | — | 결과만 | — | — |
 | `delete_departed_memory` | 다른 사람 | 예 | — | — | — | — | 결과만 | — | — |
 | `bootstrap_admin`, `recover_admin`, `set_emergency_admin`, `takeover`, `request_push`, `resolve_push`, `decide_push`, `reopen_pull_request`, `revoke_egress_token`, `resolve_session_env`, `reject_session_env`, `resolve_session_engine_settings`, `refuse_hide_request`, `delete_conversation_records`, `set_agent_access_settings`, `set_agent_engine_settings`, `set_agent_pull_request_settings`, `add_agent_admin`, `remove_agent_admin`, `assign_ownerless_agent_admin`, `bind_credential`, `unbind_credential`, `approve_slack_notice`, `revoke_slack_notice`, `set_team_budget_limit`, `set_github_pull_request_settings`, `set_connection_auto_mode`, `import_mcp_server`, `create_mcp_server`, `disable_mcp_server`, `set_mcp_server_workspaces`, `set_personal_mcp_review_all`, `set_agent_api_connection`, `acknowledge_skill_repository_notice`, `update_extension_sync`, `set_workspace_engine_settings`, `set_env_variable`, `delete_env_variable`, `set_env_variable_grants` | 어느 것이든 | — | — | — | — | — | 결과만 | — | — |
 
@@ -494,6 +495,7 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 1. 워크스페이스가 게스트를 허용해도 콘솔에서는 지금 들어가 있는 채널의 대화와 세션만 보인다.
 2. 게스트가 시킨 일은 연결된 도구와 GitHub를 쓰지 못한다.
 3. 게스트는 멤버의 작업을 승인하지 못한다. 에이전트 관리자나 워크스페이스 오너로 임명된 게스트도 같다.
+4. Slack에서 게스트나 다른 조직 사람으로 확인된 사람은 에이전트 관리자나 팀 멤버여도 접속 기록, 막힌 기록, 주소 허용 요청을 읽지 못하고 요청을 만들지 못한다. 기록과 요청을 읽는 것은 워크스페이스 오너만 예외다. 규칙은 `action-rules.ts`의 `membersOnly`이다.
 
 ## 변경 검토
 

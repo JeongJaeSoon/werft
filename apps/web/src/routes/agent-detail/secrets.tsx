@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { unwrap } from "@werft-ai/client";
+import { isApiError, unwrap } from "@werft-ai/client";
 import type {
   Agent,
   EgressDenialSummary,
@@ -115,11 +115,13 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
     const note =
       request?.state === "open"
         ? "secrets.blocked.asked"
-        : refused.isError
-          ? "secrets.blocked.unchecked"
-          : line === undefined && refused.isSuccess
-            ? "secrets.blocked.noRecord"
-            : "secrets.blocked.ask";
+        : isApiError(refused.error, "FORBIDDEN")
+          ? "secrets.blocked.notAMember"
+          : refused.isError
+            ? "secrets.blocked.unchecked"
+            : line === undefined && refused.isSuccess
+              ? "secrets.blocked.noRecord"
+              : "secrets.blocked.ask";
     return {
       note: (
         <>
@@ -157,6 +159,7 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
         <span className="flex flex-wrap justify-end gap-2 md:flex-nowrap">
           {blocked.map(({ action }) => action)}
           <RowAction
+            data-opens-row=""
             aria-label={t("secrets.change.for", { name: secretName(secret) })}
             onClick={(event) => change(secret, event.currentTarget)}
           >

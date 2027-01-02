@@ -35,13 +35,9 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 | `AUTH_IP_REQUEST_LIMIT` | `30` | `1`–`1000000` 回 | ログイン・招待・setup・リセット token route へのネットワーク 1 つあたりのリクエスト数とその窓 |
 | `AUTH_IP_REQUEST_WINDOW_SEC` | `60` | `1`–`86400` 秒 | token route 要求集計ウィンドウ |
 | `CLIENT_IP_HEADER` | なし（ソケット peer アドレス） | HTTP ヘッダー名（英数字・`-`） | 前段 proxy が上書きするクライアント IP ヘッダー（例: `CF-Connecting-IP`） |
-| `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | GitHub Packages token スコープ確認先（`GET /user`） |
-| `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | `github-npm` route の upstream |
-| `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | `github-rubygems` route の upstream |
 | `PACKAGE_ADVISORIES_URL` | Werft リポジトリの `package-security-data` ブランチにあるファイル | `https` URL | 悪意があると知られているパッケージの一覧を取得するアドレス。そのファイルをそのまま置く社内のアドレスに変えるときに使う。ツールバージョンの一覧は同じフォルダーの `tool-versions-v1.gz` から取得するので、`tool-version-data` ブランチのそのファイルも並べて置く。空なら既定値で、オフにする値はない（[悪意があると知られているバージョン](/agents/web-reading#malicious-packages)） |
 
 - **前段に proxy があれば `CLIENT_IP_HEADER` を決める**: ソケットの相手がプライベートアドレスか loopback だと、ネットワークごとのログイン制限を飛ばします。ヘッダーに値が複数あれば、末尾の項目だけを信頼します。
-- **GitHub Packages のアドレス**: `GITHUB_PACKAGES_API_URL` を自分で決めると、プライベートアドレスと `http` も使えます。メタデータのアドレス、link-local のアドレス、リダイレクトは拒否します。
 - **受信アドレス**: オーナーがコンソールの **ワークスペース設定 > 接続 > GitHub** で決めます。
 - **DB のアドレス**: scheduler と reconciler は `DATABASE_URL` が空なら `QUEUE_DATABASE_URL` を使います。
 - **object store のアドレス**: `AWS_ENDPOINT_URL` が空なら `AWS_ENDPOINT_URL_S3` を使います。
@@ -49,7 +45,7 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 
 ## Web で決めるセッションルール [#웹에서-정하는-실행-한도]
 
-オーナーがコンソールの **ワークスペース設定 > 実行環境 > セッションルール**で決めます。ほかの画面で決めるものは、その行に画面を書いています。設置全体に一つです。**使っていないセッションの削除**の期間は、プライマリーオーナーだけが変えます。保存すると API はすぐに、他の replica とループ役割は `10` 秒以内に、整理の作業は次の実行から従います。
+オーナーがコンソールの **ワークスペース設定 > 実行環境 > セッションルール**で決めます。ほかの画面で決めるものは、その行に画面を書いています。設置全体に一つで、**成果物の保存期間**だけはワークスペースごとです。**使っていないセッションの削除**と**成果物の保存期間**は、プライマリーオーナーだけが変えます。保存すると API はすぐに、他の replica とループ役割は `10` 秒以内に、整理の作業は次の実行から従います。
 
 | 設定（キー） | 既定値 | 範囲・単位 | 超過・ブロック時の動作 |
 | --- | --- | --- | --- |
@@ -71,6 +67,7 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 | 終了したセッションの Slack 連携を解除（`slack_close_links`） | `true` | `true`・`false` | **接続 > Slack** で決める。`true` は自然に終わったセッションのスレッドの接続を切る。人が終了したセッションの接続は、この設定に関係なく切れる |
 | 監査ログのコピー（`audit_export_enabled`） | `false` | `true`・`false` | セッションルールではなく**監査ログ > 記録の保管**で決めます。`true` なら監査行を checkpoint bucket にコピー（[監査記録のコピー](/run-server/self-hosting/reference/storage#감사-기록의-사본)）。object store をオフにした設置ではオンにできません |
 | 使っていないセッションの削除（`session_cleanup_after_days`、変更はプライマリオーナーのみ） | `0`（オフ） | `0`（オフ）または `30`–`3650` 日 | 削除予定と通知 → `7` 日後に削除（[使っていないセッションの削除](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)） |
+| 成果物の保存期間（`output_retention_days`、ワークスペースごとにプライマリオーナーが決める） | `null`（削除しない） | `null`、`7`、`30`、`90` 日 | その後に集まった成果物を、期間が過ぎたら削除（[成果物の保存期間](/run-server/self-hosting/reference/storage#결과물-보존-기간)） |
 | 停止中のセッションの作業スペース保管期間（`workspace_stopped_ttl_sec`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 経過後に scheduler が workspace 回収（[ストレージ](/run-server/self-hosting/reference/storage)） |
 | 一時停止中のセッションの作業スペース保管期間（`workspace_paused_ttl_sec`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 復元可能な `paused` セッションの workspace 回収 |
 | 待機中のセッションの作業スペース保管期間（`workspace_detached_ttl_sec`） | `86400`（`1` 日） | `0`–`315360000` 秒 | worker が離れた開いたセッションのうち、最後のターンまで checkpoint が覆っているものの workspace 回収 |
@@ -238,6 +235,7 @@ Werft が自分で遮断するのは、自身の構成要素のアドレスだ�
 | `DATABASE_URL` | migrate, upgrade-check | 必須。表の所有者のrole |
 | `APP_DATABASE_URL` | api, scheduler, reconciler, slack, GC, metrics, archive, purge, cut-turn hook（それぞれの `DATABASE_URL` として）、migrate（パスワード） | 必須。role `werft_app`（[DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)） |
 | `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | 最小 `32` 文字の同一シークレット。Compose ファイルのローカルスタック用既定値だと api は起動を拒否します（`INSTALLATION_PROFILE=test` は例外） |
+| `EGRESS_AUTHORIZER_TOKEN_PREVIOUS` | api | 任意。[トークンを変える間](/run-server/self-hosting/recover#proxy-token)だけ置く前の値。長さと既定値の規則は上と同じです |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive | `secrets.objectStoreKeys: true` 時のみ（`false` は IRSA） |
 | `PLATFORM_SECRET_KEY` / `PLATFORM_SECRET_KEY_FILE` | api, slack | 必須 `64` 文字 hex master key（両方指定時は一致必須） |
 
@@ -310,9 +308,9 @@ usage がない応答や途中で切れた応答は、多めに見積もって `
 
 | 変数 | 既定値 | 説明 |
 | --- | --- | --- |
-| `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | egress proxy credential route URL（空で無効化） |
+| `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | egress proxy credential route URL。空にすると下の設定の既定値が `false` になり、成果を判定しません |
 
-タイトルを決めていないセッションは最初のメッセージの先頭 `80` 文字をタイトルに使い、最初のターンが終わるとモデルが一度だけ付け直します。人が決めたり直したりしたタイトルは上書きしません。
+タイトルを決めていないセッションは最初のメッセージの先頭 `80` 文字をタイトルに使います。**ワークスペース設定 > 実行環境 > セッションルール**の**セッションのタイトルをモデルが付ける**（`session_title_by_model`）がオンなら、最初のターンが終わった後にモデルをもう 1 回呼び出してタイトルを付け、その費用はセッションに加わります。人が決めたり直したりしたタイトルは上書きしません。
 
 ## 応答サーバー [#대화-런타임]
 

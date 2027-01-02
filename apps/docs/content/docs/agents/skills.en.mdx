@@ -33,11 +33,18 @@ Until you approve a new version, the previous one stays current.
 
 ### Go back to an earlier version [#revert]
 
-1. Open the current version in the skill's **Versions**.
-2. Click **Reject**. The approved version just before it becomes current.
-3. On agents attached to the rejected version itself, pick another version.
+For an uploaded skill, click **Go back to v2** above **Versions**. The dialog names the agents that change and those that do not.
 
-For an uploaded skill, a signed-in owner can also go back through the API ([`revertSkill`](/reference/http-api/workspace-settings/revertSkill)). That does not reject the version.
+- Agents that follow the current version use the earlier one from their next turn. Agents pinned to a version keep it.
+- The version you left stays approved. **Use as current version** in its row's menu returns to it.
+
+Revert a repository's skill in its repository. If it cannot wait, open the current version's files from **Versions** and click **Reject**. The approved version just before it becomes current, and agents pinned to the rejected version need another one.
+
+### Retire a version [#retire]
+
+To stop using a version for good, open its row's menu in **Versions** and click **Retire**. It can no longer be chosen, and this cannot be undone. Its history stays.
+
+You cannot retire the current version, a version something is pinned to, or one that an unfinished session uses.
 
 ## Attach skills to an agent [#attach-skills]
 

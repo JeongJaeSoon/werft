@@ -22,6 +22,7 @@ import {
   type DecisionLog,
   type GitHubSetupSkipSettingStore,
   type NewAgentPackagesSettingStore,
+  type OutputRetentionSettingStore,
   type Principal,
   type PublicWebReadSettingStore,
   requireSeen,
@@ -32,7 +33,10 @@ import {
 } from "@werft-ai/platform";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
-import { adminIsPrimaryOwner } from "../../test-support/primary-owner.ts";
+import {
+  adminIsPrimaryOwner,
+  primaryOwnerIs,
+} from "../../test-support/primary-owner.ts";
 import { registerWorkspaceRoutes } from "./workspaces.ts";
 
 const createApiApp = recordRouteErrors(
@@ -126,6 +130,16 @@ const auditSlackText: AuditChatTextSettingStore = {
   },
 };
 
+const OUTPUT_RECEIPT = "019a0000-0000-7000-8000-00000000f005";
+const outputDays = new Map<string, number | null>([[WORKSPACE, null]]);
+const outputRetention: OutputRetentionSettingStore = {
+  async setOutputRetentionDays({ workspaceId, days }) {
+    if (!outputDays.has(workspaceId)) return null;
+    outputDays.set(workspaceId, days);
+    return OUTPUT_RECEIPT;
+  },
+};
+
 const publicWebReadWrites: { workspaceId: string; enabled: boolean }[] = [];
 const PUBLIC_WEB_READ_RECEIPT = "019a0000-0000-7000-8000-00000000f003";
 const publicWebRead: PublicWebReadSettingStore = {
@@ -200,26 +214,82 @@ const workspaceName: WorkspaceNameStore = {
   },
 };
 
-const app = createApiApp({
-  identity,
-  keyStore,
-  registerRoutes: (router) =>
-    registerWorkspaceRoutes(router, {
-      workspaceName,
-      authorization: createAuthorizationPolicy({
-        identity: adminIsPrimaryOwner,
-        decisions,
+const appWith = (owners: typeof adminIsPrimaryOwner) =>
+  createApiApp({
+    identity,
+    keyStore,
+    registerRoutes: (router) =>
+      registerWorkspaceRoutes(router, {
+        workspaceName,
+        authorization: createAuthorizationPolicy({
+          identity: owners,
+          decisions,
+        }),
+        retention,
+        outputRetention,
+        auditSlackText,
+        webFetchPreflight,
+        webSearch,
+        publicWebRead,
+        newAgentPackages,
+        githubSetupSkip,
+        channelReading,
+        sharedChannels,
       }),
-      retention,
-      auditSlackText,
-      webFetchPreflight,
-      webSearch,
-      publicWebRead,
-      newAgentPackages,
-      githubSetupSkip,
-      channelReading,
-      sharedChannels,
-    }),
+  });
+const app = appWith(adminIsPrimaryOwner);
+
+test("[보안] only the primary owner sets how long outputs are kept, to one of its periods", async () => {
+  const primary = crypto.randomUUID();
+  const server = appWith(primaryOwnerIs(primary));
+  const set = (
+    who: Record<string, string>,
+    body: unknown,
+    workspaceId = WORKSPACE,
+  ) =>
+    server.request(`/v1/workspaces/${workspaceId}/output-retention`, {
+      method: "POST",
+      headers: {
+        ...who,
+        [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+        "Content-Type": "application/json",
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const owner = { Cookie: cookieFor("owner", { userId: primary }) };
+  for (const days of [7, 30, 90, null]) {
+    const response = await set(owner, { output_retention_days: days });
+    expect(response.status, String(days)).toBe(200);
+    expect(await response.json()).toEqual({
+      output_retention_days: days,
+      receipt_id: OUTPUT_RECEIPT,
+    });
+    expect(outputDays.get(WORKSPACE)).toBe(days);
+  }
+  for (const body of [
+    ...[1, 60, 365, 0, "30"].map((days) => ({ output_retention_days: days })),
+    {},
+    { output_retention_days: 30, extra: 1 },
+  ]) {
+    expect((await set(owner, body)).status, JSON.stringify(body)).toBe(400);
+  }
+  expect(
+    (await set(owner, " ".repeat(REQUEST_BODY_MAX_BYTES + 1))).status,
+  ).toBe(413);
+  for (const who of [
+    { Cookie: cookieFor("owner") },
+    { Cookie: cookieFor("member") },
+    { Authorization: `Bearer ${key.plaintext}` },
+  ]) {
+    expect((await set(who, { output_retention_days: 7 })).status).toBe(403);
+    // Refused before the body is read.
+    expect((await set(who, "not json")).status).toBe(403);
+  }
+  expect((await set({}, { output_retention_days: 7 })).status).toBe(401);
+  expect(
+    (await set(owner, { output_retention_days: 7 }, OTHER_WORKSPACE)).status,
+  ).toBe(404);
+  expect(outputDays.get(WORKSPACE)).toBe(null);
 });
 
 function setAuditSlackText(
@@ -943,6 +1013,7 @@ test("an API key is refused the shared channels' switches even by a policy that 
         authorization: allowing,
         workspaceName,
         retention,
+        outputRetention,
         auditSlackText,
         webFetchPreflight,
         webSearch,

@@ -42,17 +42,35 @@ const TRAILING = /[.,;:!?)\]"'`*_~]/;
 const count = (text: string, char: string): number =>
   text.split(char).length - 1;
 
-/** The host a client reaches, or null when no URL parser would take it. */
-function parsedHost(scheme: string, authority: string): string | null {
-  // A parser's IDN mapping of a long non-ASCII (or percent-escaped) host, such
-  // as a run of combining marks, takes time quadratic in its length, and no
-  // such DNS name passes 253 characters. ASCII hosts parse in linear time.
-  const host = authority.slice(authority.lastIndexOf("@") + 1);
-  if (host.length > 253 + 6 && /[^\x20-\x7e]|%/.test(host)) return null;
+/** The host with its percent-escapes read, or as written when they are broken. */
+function unescaped(host: string): string {
+  try {
+    return decodeURIComponent(host);
+  } catch {
+    return host;
+  }
+}
+
+/** The sample of a file, or of a URL, whose hosts cannot be judged. */
+export const UNREADABLE = "unreadable";
+
+/**
+ * The host a client reaches at `scheme//authority`, lower-case and without a
+ * final dot, null when no URL parser would take it, or UNREADABLE when it is
+ * too long to read.
+ */
+export function parsedHost(scheme: string, authority: string): string | null {
+  // A parser's IDN mapping of a long non-ASCII host, such as a run of
+  // combining marks, takes time quadratic in its length. ASCII hosts parse in
+  // linear time. What it maps to may still be a short name, so it is told of.
+  const host = unescaped(authority.slice(authority.lastIndexOf("@") + 1));
+  if (host.length > 253 + 6 && /[^\x20-\x7e]/.test(host)) return UNREADABLE;
   try {
     // Userinfo, ports, percent-escapes, quotes and IDN spellings resolve as
     // a client resolves them.
-    return new URL(`${scheme}//${authority}`).hostname;
+    return new URL(`${scheme}//${authority}`).hostname
+      .toLowerCase()
+      .replace(/\.$/, "");
   } catch {
     return null;
   }
@@ -82,8 +100,6 @@ function withoutTrailing(authority: string): string {
  */
 export function plainTextHosts(text: string): Set<string> {
   const hosts = new Set<string>();
-  const add = (host: string) =>
-    hosts.add(host.toLowerCase().replace(/\.$/, ""));
   for (const start of text.matchAll(URL_START)) {
     const scheme = start[0].slice(0, start[0].indexOf(":") + 1);
     // The parser skips extra slashes before the host. Each authority stops
@@ -102,17 +118,15 @@ export function plainTextHosts(text: string): Set<string> {
     // No URL parser takes it, so no client reaches it: a placeholder such as
     // "https://<host>/" or "example.com:PORT" names no host.
     const host = parsedHost(scheme, authority);
-    if (host !== null) add(host);
+    if (host !== null) hosts.add(host);
   }
   return hosts;
 }
 
-/** The new_url sample of a file whose hosts cannot be judged. */
-export const UNREADABLE = "unreadable";
-
 /**
  * Reads the hosts a file's URLs reach, for `new_url`, the same way for the
- * approved and the new version. null: the file cannot be judged (too large,
+ * approved and the new version; UNREADABLE stands for one it did not read,
+ * which is no host the approved version had. null: the file cannot be judged (too large,
  * or its renderer failed); in the new version it fails `new_url`, in the
  * approved one it names no host as approved.
  */
@@ -212,7 +226,7 @@ export function checkSkillVersion(
   for (const file of before ?? []) {
     // A file that cannot be read names no host as approved.
     for (const host of readHosts(file.path, file.bytes) ?? []) {
-      beforeHosts.add(host);
+      if (host !== UNREADABLE) beforeHosts.add(host);
     }
   }
 

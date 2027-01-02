@@ -23,11 +23,12 @@ import { RevisionDiff } from "../../components/revision-diff.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { type Placed, PlacedOutcome, TakesFocus } from "./placement.tsx";
 import { SettingsHistory } from "./settings-history.tsx";
+import { useWholeHistory } from "./whole-history.ts";
 
 /** What the screen showed when its activation lost the race. */
 interface Conflict {
   readonly seenRevision: number;
-  readonly seenActiveSettingsId: string | null;
+  readonly seenActive: SavedSettings | null;
 }
 
 /** Activating saved settings. */
@@ -46,15 +47,14 @@ export function useSettingsActivation({
   const role = useRole();
   const { agent } = detail;
   const [conflict, setConflict] = useState<Conflict | null>(null);
-  const settingsLabel = (settingsId: string | null) => {
-    const settings = detail.settings_history.find((r) => r.id === settingsId);
-    return settings
+  // From the row itself: the agent's answer holds only the newest ones.
+  const settingsLabel = (settings: SavedSettings | null) =>
+    settings
       ? t("agent.settingsLabel", {
           settings: formatSettingLabel(settings.label, locale),
           connection: settings.connection_id,
         })
       : t("agent.noActive");
-  };
   const rolledBack = (settings: string) =>
     `${t("agent.rolledBack", { settings })} ${t("agent.rollback.settingsKept")}`;
 
@@ -74,7 +74,7 @@ export function useSettingsActivation({
     {
       settings: SavedSettings;
       expected: number;
-      seenActive: string | null;
+      seenActive: SavedSettings | null;
     }
   >({
     mutationFn: ({ settings, expected }) =>
@@ -85,7 +85,7 @@ export function useSettingsActivation({
         }),
       ),
     onMutate: () => onOutcome(null),
-    onSuccess: async (result) => {
+    onSuccess: async (result, { settings: target }) => {
       setConflict(null);
       if (result.receipt_id === null) {
         onOutcome({ kind: "notice", text: t("agent.alreadyActive") });
@@ -99,7 +99,7 @@ export function useSettingsActivation({
       } else {
         // Every row of the history was in use once, newer or older.
         const after = await readAfterRollback();
-        const settings = settingsLabel(result.active_settings_id);
+        const settings = settingsLabel(target);
         onOutcome({
           kind: "notice",
           text: after
@@ -122,13 +122,13 @@ export function useSettingsActivation({
             ? {
                 kind: "error",
                 text: t("agent.rollback.unknown", {
-                  settings: settingsLabel(settings.id),
+                  settings: settingsLabel(settings),
                 }),
               }
             : done
               ? {
                   kind: "notice",
-                  text: rolledBack(settingsLabel(settings.id)),
+                  text: rolledBack(settingsLabel(settings)),
                 }
               : after.agent.activation_revision === expected
                 ? {
@@ -140,7 +140,7 @@ export function useSettingsActivation({
                     // may have applied and then been replaced.
                     kind: "error",
                     text: t("agent.rollback.movedMeanwhile", {
-                      settings: settingsLabel(settings.id),
+                      settings: settingsLabel(settings),
                     }),
                   },
         );
@@ -153,10 +153,7 @@ export function useSettingsActivation({
       // a fresh revision would silently undo their choice, so stop and let
       // the person look at what changed first.
       if (error.code === "REVISION_CONFLICT") {
-        setConflict({
-          seenRevision: expected,
-          seenActiveSettingsId: seenActive,
-        });
+        setConflict({ seenRevision: expected, seenActive });
         openHistory();
         return;
       }
@@ -177,7 +174,7 @@ export function useSettingsActivation({
       activate.mutate({
         settings,
         expected: agent.activation_revision,
-        seenActive: agent.active_settings_id,
+        seenActive: detail.active_settings,
       }),
   };
 }
@@ -199,11 +196,11 @@ export function HistorySection({
   const { t } = useI18n();
   const { agent } = detail;
   const { conflict, settingsLabel } = activation;
-  const seenSettings = detail.settings_history.find(
-    (settings) => settings.id === conflict?.seenActiveSettingsId,
-  );
   const reloaded =
     conflict !== null && agent.activation_revision !== conflict.seenRevision;
+  const { versions } = useWholeHistory(detail, shown).detail;
+  const cardOf = (settings: SavedSettings | null) =>
+    versions.find((v) => v.id === settings?.version_id)?.card ?? null;
   return (
     <SettingsHistory
       detail={detail}
@@ -221,28 +218,17 @@ export function HistorySection({
                   <AlertDescription>
                     {reloaded
                       ? t("agent.conflict.reloaded", {
-                          seen: settingsLabel(conflict.seenActiveSettingsId),
-                          now: settingsLabel(agent.active_settings_id),
+                          seen: settingsLabel(conflict.seenActive),
+                          now: settingsLabel(detail.active_settings),
                         })
                       : t("agent.conflict.body")}
                   </AlertDescription>
                   {reloaded ? (
                     <RevisionDiff
-                      before={
-                        detail.versions.find(
-                          (v) => v.id === seenSettings?.version_id,
-                        )?.card ?? null
-                      }
-                      after={
-                        detail.active_settings
-                          ? (detail.versions.find(
-                              (v) =>
-                                v.id === detail.active_settings?.version_id,
-                            )?.card ?? null)
-                          : null
-                      }
-                      beforeLabel={settingsLabel(conflict.seenActiveSettingsId)}
-                      afterLabel={settingsLabel(agent.active_settings_id)}
+                      before={cardOf(conflict.seenActive)}
+                      after={cardOf(detail.active_settings)}
+                      beforeLabel={settingsLabel(conflict.seenActive)}
+                      afterLabel={settingsLabel(detail.active_settings)}
                     />
                   ) : (
                     <AlertActions>

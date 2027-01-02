@@ -47,6 +47,20 @@ export type OutputIndex = {
 };
 
 /**
+ * The outputs of the checkpoint before, by digest, that the next one may name
+ * where they are: not one whose time is over, which is uploaded again.
+ */
+export const reusableOutputs = (
+  before: { outputs: readonly StoredOutput[] } | undefined,
+  ended: readonly string[] = [],
+): ReadonlyMap<string, StoredOutput> =>
+  new Map(
+    before?.outputs
+      .filter((ref) => ref.version !== undefined && !ended.includes(ref.sha256))
+      .map((ref) => [ref.sha256, ref]),
+  );
+
+/**
  * Indexes the regular files under `<workspaceRoot>/out/`, whatever git makes
  * of them. Never fails a checkpoint over what the engine put there: a
  * symlink, a FIFO, a name no manifest could carry or a file that changes

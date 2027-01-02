@@ -173,6 +173,7 @@ export const putAgentGitHubRepositoryAccessRequestSchema = z
         .object({
           installation_id: z.number().int().positive(),
           github_repository_id: z.number().int().positive(),
+          replaces: repositoryRefSchema.optional(),
         })
         .strict(),
     ]),
