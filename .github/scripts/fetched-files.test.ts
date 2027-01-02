@@ -274,6 +274,14 @@ describe("the maker's checksum", () => {
       again: "engine",
     });
     expect(later.list.files[URL_]?.state).toBe("disputed");
+    // Nor is another word of the one that said so.
+    const unsaid = settle(later.list, {
+      seen: [seen("engine", { from: READER, maker: "same" })],
+      again: "engine",
+    });
+    expect(unsaid.list.files[URL_]).toEqual(
+      later.list.files[URL_] as FetchedFile,
+    );
   });
 
   test("[보안] holds a file it would have ended, once another package downloads it", () => {
@@ -428,6 +436,54 @@ describe("[보안] the room in the list", () => {
     expect(Object.keys(after.files)).toHaveLength(count + 1);
   });
 
+  test("does not decide what is said against a line", () => {
+    const flood = many(OF_A_PACKAGE.files + 10, READER);
+    const held = settle(list({ [URL_]: line() }), { seen: [flood] }).list;
+    // The package has no room left, and its install had a file refused first.
+    const against = (content: string, more: Partial<Seen["files"][number]>) => {
+      const one = seen(content, { from: READER, with: ["zip@2.0.0"], ...more });
+      const fresh = { ...one.files[0], url: address(-1) };
+      return { ...one, files: [fresh as Seen["files"][number], ...one.files] };
+    };
+    const differs = against("engine", { maker: "other" });
+
+    const told = settle(held, { seen: [differs], again: "engine" });
+    expect(told.list.files[URL_]).toEqual(
+      line({ state: "disputed", since: ago(0), doubted: true }),
+    );
+    expect(told.failed).toContain(
+      `${URL_} is not what its maker's checksum says`,
+    );
+    const read = unpackFetchedFiles(packFetchedFiles(told.list));
+    expect(settle(read, { again: "engine" }).list).toBe(read);
+
+    const changed = settle(held, { seen: [against("other", {})] });
+    expect(changed.list.files[URL_]?.state).toBe("changed");
+    expect(changed.failed).toContain(
+      `${URL_} is not what it was written down as`,
+    );
+
+    // Words that are not against it are left out, and so are a malicious one's.
+    const agreed = against("engine", { maker: "same" });
+    for (const found of [
+      { seen: [agreed] },
+      { seen: [differs], malicious: ["zip@2.0.0"] },
+    ]) {
+      const { list: next } = settle(held, { ...found, again: "engine" });
+      expect(next.files[URL_]).toEqual(
+        line({ state: "listed", since: ago(0) }),
+      );
+    }
+
+    const listed = structuredClone(held);
+    listed.files[URL_] = line({ state: "listed" });
+    const kept = settle(listed, { seen: [differs] });
+    expect(kept.list.files[URL_]?.state).toBe("listed");
+    expect(kept.failed).toContain(
+      `${URL_} is not what a checksum in ${READER} says`,
+    );
+  });
+
   test("is not one package's for the packages that come with it", () => {
     const others = Array.from({ length: 100_000 }, (_, n) => `part-${n}@1.0.0`);
     const { list: next, failed } = settle(NO_LIST, {
@@ -453,6 +509,11 @@ describe("[보안] the room in the list", () => {
       line({ state: "listed", since: ago(0) }),
     );
     expect(waiting.list.tried).toEqual({});
+    const doubted = settle(held, {
+      seen: [seen("engine", { from: READER, maker: "other" })],
+      again: "engine",
+    });
+    expect(doubted.list.files[URL_]?.state).toBe("disputed");
     const gone = settle(held, { malicious: [ENGINE] }).list;
     expect(
       Object.values(gone.files).every(({ state }) => state === "withdrawn"),
@@ -881,6 +942,12 @@ describe("what goes through the proxy", () => {
     const plain =
       await $`curl -s -o /dev/null -w ${"%{http_code}"} --proxy http://127.0.0.1:${port} http://cdn.example.com/`.text();
     expect(plain).toBe("403");
+    // The notes of one install have an end, and say so.
+    await $`curl -s --proxy http://127.0.0.1:${port} --cacert ${ca}/ca.crt ${`${URL_}?[1-60]`}`.quiet();
+    expect(notes.at(-1)).toEqual({
+      url: "",
+      unanswered: "more than 50 downloads",
+    });
   });
 });
 
@@ -937,6 +1004,11 @@ case "$*" in
   "logs fetched-files-3-proxy") echo '{"url": cut short' ;;
   "logs fetched-files-5-proxy") echo '${note("https://cdn.example.com/%zz")}' ;;
   "logs fetched-files-6-proxy") echo '${note(URL_)}' ;;
+  "logs fetched-files-7-proxy") echo '${note(`${URL_}?cut`)}'; echo '{"url":"","unanswered":"more"}' ;;
+  "logs fetched-files-8-proxy") echo '${note(`${URL_}?unread`)}' ;;
+  *" --name fetched-files-8 --network none "*) exit 1 ;;
+  "logs fetched-files-9-proxy") echo '${note(`${URL_}?wordy`)}' ;;
+  *" --name fetched-files-9 --network none "*) head -c 4000001 /dev/zero | tr '\\0' x ;;
 esac
 `,
     );
@@ -951,6 +1023,9 @@ esac
       "loud",
       "percent",
       "good",
+      "cut",
+      "unread",
+      "wordy",
     ];
     const asks = names.map((name) => ({
       name,
@@ -982,12 +1057,18 @@ esac
       "loud@1.0.0": false,
       "percent@1.0.0": true,
       "good@1.0.0": true,
+      "cut@1.0.0": false,
+      "unread@1.0.0": false,
+      "wordy@1.0.0": false,
     });
     expect(read?.files.map(({ url }) => url).sort()).toEqual([
       "https://cdn.example.com/%zz",
       URL_,
+      `${URL_}?cut`,
     ]);
-    expect(read?.installs.at(-1)?.with).toEqual(["zip@2.0.0"]);
+    expect(
+      read?.installs.find(({ from }) => from === "good@1.0.0")?.with,
+    ).toEqual(["zip@2.0.0"]);
 
     const calls = (await Bun.file(join(folder, "calls")).text()).split("\n");
     const networks = calls.filter((call) => call.startsWith("network create"));
@@ -1002,6 +1083,24 @@ esac
       expect(call).toMatch(/ --network (fetched-files-\d+|none) /);
       expect(call).not.toContain("ca.key");
     }
+
+    // What a package holds is read before its code runs, or from where that
+    // code does not get to.
+    const own = runs.filter((call) =>
+      call.includes(" --name fetched-files-6 "),
+    );
+    expect(own).toHaveLength(3);
+    const [came, ran, words] = own;
+    expect(came).toMatch(
+      / --volume fetched-files-6-packages:\/workspace .* --ignore-scripts .* lock good@1\.0\.0/,
+    );
+    expect(ran).toMatch(
+      / --volume fetched-files-6:\/workspace .* install good@1\.0\.0/,
+    );
+    expect(ran).not.toContain("-packages");
+    expect(words).toContain(
+      " --volume fetched-files-6-packages:/workspace:ro ",
+    );
   }, 30_000);
 });
 
@@ -1036,6 +1135,19 @@ describe("the maker's words on a file", () => {
     const at = `${URL_}?platform=linux.sha256`;
     expect(said("", { [at]: `${sha256}\n` })).toBe("same");
     expect(said("", { [at]: `${other}\n` })).toBe("other");
+  });
+
+  test("[보안] in a file beside it count only when the packages say nothing", () => {
+    const sums = { "https://cdn.example.com/SUMS": `${sha256}  engine.zip` };
+    expect(said("", sums)).toBe("same");
+    expect(said(`"engine.zip": "${other}"`, sums)).toBe("other");
+    expect(
+      said(`"engine.zip": "${other}"`, {
+        [`${URL_}?platform=linux.sha256`]: sha256,
+      }),
+    ).toBe("other");
+    const others = { "https://cdn.example.com/SUMS": `${other}  engine.zip` };
+    expect(said(`"engine.zip": "${sha256}"`, others)).toBe("same");
   });
 
   test("are not those on another file", () => {

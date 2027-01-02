@@ -71,7 +71,7 @@ const MAX_LIST_BYTES = 16 * 1024 * 1024;
 const MAX_SEEN_BYTES = 256 * 1024 * 1024;
 /**
  * Nothing is added to a list this long. The rest is for what its lines still
- * become.
+ * become, and for what is said against them.
  */
 export const FULL_CHARS = 12 * 1024 * 1024;
 /** What the installs of one package may add to the list, over all its time. */
@@ -88,7 +88,10 @@ const STATES = [
   "changed",
   /** The checksum in the one package that downloads it is of other bytes. */
   "disowned",
-  /** The same, in some of the packages that download it. */
+  /**
+   * The same, in some of the packages that download it, or in one there was no
+   * room to write down.
+   */
   "disputed",
   /** A malicious package was in every install it came from. */
   "withdrawn",
@@ -104,6 +107,8 @@ export type FetchedFile = {
   since: string;
   /** How often it could not be downloaded again. */
   missed?: number;
+  /** A checksum differs, in an install there was no room to write down. */
+  doubted?: true;
   /** The installs it came from, by their place in the list. */
   from: Evidence[];
 };
@@ -286,6 +291,7 @@ export function unpackFetchedFiles(packed: Uint8Array): FetchedFileList {
       !isDate(line.since) ||
       !STATES.includes(line.state as FetchedFile["state"]) ||
       !(line.missed === undefined || Number.isSafeInteger(line.missed)) ||
+      !(line.doubted === undefined || line.doubted === true) ||
       !Array.isArray(line.from) ||
       !line.from.every(
         (one) =>
@@ -412,6 +418,8 @@ export function settled(
     failed.add(`${url} is not what it was written down as`);
     if (line.state !== "listed") become(line, "changed");
   };
+  const contradicted = (url: string, from: string) =>
+    failed.add(`${url} is not what a checksum in ${from} says`);
   const isMalicious = (one: string) =>
     found.advisories.malicious("npm", nameOf(one), versionOf(one)) !== null;
 
@@ -445,6 +453,7 @@ export function settled(
         all.some(isMalicious) ? [from] : [],
       ),
     );
+    const cut = new Set<string>();
     for (const { url, sha256, bytes, from, maker } of fetched) {
       const all = packagesOf.get(from);
       if (all === undefined) continue;
@@ -463,7 +472,12 @@ export function settled(
           ...(at === undefined ? { install: [all, fresh] } : {}),
         });
         if (!fits) {
-          unwell.add(from);
+          cut.add(from);
+          if (line === undefined || maker !== "other" || unwell.has(from)) {
+            continue;
+          }
+          line.doubted = true;
+          if (line.state === "listed") contradicted(url, from);
           continue;
         }
         const own = all.map(placeOf);
@@ -485,7 +499,7 @@ export function settled(
       if (maker !== undefined && evidence.maker !== "other") {
         evidence.maker = maker;
         if (maker === "other" && line?.state === "listed") {
-          failed.add(`${url} is not what a checksum in ${from} says`);
+          contradicted(url, from);
         }
       }
     }
@@ -493,7 +507,8 @@ export function settled(
       if (!asked.has(from)) continue;
       const before = tried[from]?.[platform];
       if (before === undefined && !room.forTried(from)) continue;
-      const count = ok && !unwell.has(from) ? 0 : (before ?? 0) + 1;
+      const count =
+        ok && !unwell.has(from) && !cut.has(from) ? 0 : (before ?? 0) + 1;
       tried[from] = { ...tried[from], [platform]: count };
     }
   }
@@ -518,11 +533,13 @@ export function settled(
     const names = new Set(
       from.map(({ install }) => nameOf(askedFor(list, install))),
     );
-    const state = !from.some(({ maker }) => maker === "other")
-      ? "waiting"
-      : names.size === 1
-        ? "disowned"
-        : "disputed";
+    const state = line.doubted
+      ? "disputed"
+      : !from.some(({ maker }) => maker === "other")
+        ? "waiting"
+        : names.size === 1
+          ? "disowned"
+          : "disputed";
     if (state === line.state) continue;
     if (line.state === "withdrawn") line.at = now;
     become(line, state);

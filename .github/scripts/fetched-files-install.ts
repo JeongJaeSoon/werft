@@ -28,31 +28,39 @@ const HASH =
 
 /**
  * What the maker's words say of a file: whether its hash is in them, or
- * another is given for its name; undefined when they say nothing of it.
+ * another is given for its name; undefined when they say nothing of it. The
+ * files that came with it are asked only when the packages say nothing.
  */
 export function saidOf(
   file: { url: string; sha256: string; sha512: string },
+  /** From the packages. */
   words: string,
   /** The short files that came with it, by address. */
   beside: ReadonlyMap<string, string>,
 ): "same" | "other" | undefined {
-  const all = [words, ...beside.values()].join("\n");
   const own = [file.sha256, file.sha512].flatMap((hex) => [
     hex,
     Buffer.from(hex, "hex").toString("base64"),
   ]);
-  if (own.some((hash) => all.includes(hash))) return "same";
   const name = RegExp.escape(nameOf(file.url));
   const given = new RegExp(
     `(?<![\\w.-])${name}["')\\s:=*,]{1,12}(?:sha(?:256|512)[-:])?${HASH}(?![\\w+/])|(?<![\\w+/])${HASH}["'\\s*,:]{1,12}(?:\\./)?${name}(?![\\w.-])`,
-  ).test(all);
+  );
+  const saidIn = (text: string) =>
+    own.some((hash) => text.includes(hash))
+      ? "same"
+      : given.test(text)
+        ? "other"
+        : undefined;
+  const said = saidIn(words) ?? saidIn([...beside.values()].join("\n"));
+  if (said !== undefined) return said;
   // A file of its own may hold the hash and nothing else.
   const alone = [...beside].some(
     ([url, text]) =>
       url.startsWith(`${file.url}.`) &&
       new RegExp(`^${HASH}$`).test(text.trim()),
   );
-  return given || alone ? "other" : undefined;
+  return alone ? "other" : undefined;
 }
 
 function nameOf(url: string): string {
@@ -97,8 +105,15 @@ export function packagesIn(
 /** Runs in the container: $1 is the package. Nothing of a package runs. */
 const LOCK = `
 cd /workspace && npm init -y >/dev/null || exit 1
-npm install "$1" --package-lock-only --ignore-scripts --no-audit --no-fund >&2 || exit 1
+npm install "$1" --ignore-scripts --no-audit --no-fund >&2 || exit 1
 head -c 16000000 package-lock.json
+`;
+
+const MOST_WORDS = 4_000_000;
+/** Runs in the container: $1 is what to look for. Nothing found is no failure. */
+const WORDS = `
+set -o pipefail
+{ grep -rhIoE "$1" /workspace/node_modules || [ $? = 1 ]; } | head -c ${MOST_WORDS + 1}
 `;
 
 /** Runs in the container: $1 is the package, $2 the command after it. */
@@ -115,9 +130,11 @@ async function install(
   { image, ca }: { image: string; ca: string },
 ): Promise<Pick<Seen, "files"> & { ok: boolean; with: string[]; log: string }> {
   const inside =
-    `--user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --memory 3g --pids-limit 1024 --volume ${id}:/workspace`.split(
+    `--user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --memory 3g --pids-limit 1024`.split(
       " ",
     );
+  // The packages as they came, where no install script gets to.
+  const asTheyCame = `${id}-packages:/workspace`;
   try {
     await $`docker network create --internal ${id}`.quiet();
     await $`docker create --name ${id}-proxy --memory 1g --pids-limit 1024 --volume ${resolve(import.meta.dir, "../..")}:/repo:ro --volume ${ca}:/ca:ro --workdir /repo --entrypoint bun ${image} .github/scripts/fetched-files-proxy.ts /ca 8080`.quiet();
@@ -153,17 +170,17 @@ async function install(
       ...inside,
       ...`--volume ${ca}/ca.crt:/ca.crt:ro`.split(" "),
       ...env,
-      ...`--entrypoint sh ${image} -c`.split(" "),
     ];
+    const shell = ["--entrypoint", "sh", image, "-c"];
     // Read before any of them runs, which could write what it likes.
     const lock =
-      await $`timeout --kill-after 10 120 ${run} ${LOCK} lock ${from}`.quiet();
+      await $`timeout --kill-after 10 120 ${run} --volume ${asTheyCame} ${shell} ${LOCK} lock ${from}`.quiet();
     const packages = packagesIn(
       lock.json(),
       process.arch === "arm64" ? "arm64" : "x64",
     ).filter((one) => one !== from);
     const ran =
-      await $`bash -c ${'set -o pipefail; "$@" 2>&1 | tail -c 2000'} run timeout --kill-after 10 ${INSTALL_WITHIN} ${run} ${INSTALL} install ${from} ${command}`
+      await $`bash -c ${'set -o pipefail; "$@" 2>&1 | tail -c 2000'} run timeout --kill-after 10 ${INSTALL_WITHIN} ${run} --volume ${id}:/workspace ${shell} ${INSTALL} install ${from} ${command}`
         .quiet()
         .nothrow();
     await $`docker rm --force ${id}`.quiet().nothrow();
@@ -189,12 +206,12 @@ async function install(
           ? []
           : [`.{0,160}${nameOf(url).replace(/[^\w-]/g, "\\$&")}.{0,160}`]),
       ]);
-      // In a container of its own: what the install left may not touch it.
-      words =
-        await $`timeout --kill-after 10 120 docker run --rm --name ${id} --network none ${inside}:ro --entrypoint sh ${image} -c ${'grep -rhIoE "$1" /workspace/node_modules | head -c 4000000'} words ${near.join("|")}`
-          .quiet()
-          .nothrow()
-          .text();
+      const found =
+        await $`timeout --kill-after 10 120 docker run --rm --name ${id} --network none ${inside} --volume ${asTheyCame}:ro --entrypoint bash ${image} -c ${WORDS} words ${near.join("|")}`.quiet();
+      if (found.stdout.byteLength > MOST_WORDS) {
+        throw new Error("the packages say too much of the files to be read");
+      }
+      words = found.text();
     }
     const beside = new Map(
       files.flatMap(({ url, text }) =>
@@ -219,7 +236,7 @@ async function install(
     };
   } finally {
     await $`docker rm --force --volumes ${id} ${id}-proxy`.quiet().nothrow();
-    await $`docker volume rm ${id}`.quiet().nothrow();
+    await $`docker volume rm ${id} ${id}-packages`.quiet().nothrow();
     await $`docker network rm ${id}`.quiet().nothrow();
   }
 }

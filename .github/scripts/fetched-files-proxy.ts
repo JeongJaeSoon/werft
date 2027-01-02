@@ -154,8 +154,9 @@ async function serve(host: string, ca: string, note: (note: Note) => void) {
 export function listen(
   ca: string,
   port: number,
-  note: (note: Note) => void,
+  say: (note: Note) => void,
 ): Server {
+  const note = atMostNotes(say);
   const hosts = new Map<string, ReturnType<typeof serve>>();
   return createServer((client) => {
     client.on("error", () => client.destroy());
@@ -206,5 +207,5 @@ export function atMostNotes(say: (note: Note) => void, most = MOST_NOTES) {
 if (import.meta.main) {
   const [ca = "", port] = process.argv.slice(2);
   const say = (note: Note) => console.log(JSON.stringify(note));
-  listen(ca, Number(port), atMostNotes(say));
+  listen(ca, Number(port), say);
 }
