@@ -39,6 +39,7 @@ import {
   checkWorkerNamespace,
   NOT_JUDGED,
 } from "./render-check-worker-namespace.ts";
+import { checkWorkerPods } from "./render-check-worker-pods.ts";
 
 // What the api template and values.yaml say, held here so a change to either
 // shows as a failed check.
@@ -181,7 +182,6 @@ const ISOLATION_CHECK_VM = "isolation-check-vm";
 const SCHEDULER_RULES = {
   pods: ["create", "delete", "get", "list", "patch"],
   "pods/log": ["get"],
-  secrets: ["create", "delete", "get", "list"],
   persistentvolumeclaims: ["create", "delete", "get", "list"],
 };
 const WORKER_LABELS = {
@@ -6161,8 +6161,8 @@ function checkWorkerRequestAndPriority(): string[] {
 }
 errors.push(...checkWorkerRequestAndPriority());
 
-// Cluster-scoped kinds a chart could render: a default install needs
-// namespace permissions alone.
+// Cluster-scoped kinds a chart could render: a default install makes none but
+// the rules on worker Pods.
 const CLUSTER_SCOPED_KINDS = new Set([
   "ClusterRole",
   "ClusterRoleBinding",
@@ -6188,7 +6188,11 @@ function checkNoClusterScopedByDefault(): string[] {
   const found: string[] = [];
   const kinds = (args: string[]) =>
     render(["-f", ciDigests, ...args])
-      .filter((m) => CLUSTER_SCOPED_KINDS.has(m.kind))
+      .filter(
+        (m) =>
+          CLUSTER_SCOPED_KINDS.has(m.kind) &&
+          !m.metadata.name.startsWith("ap-werft-worker-pods-"),
+      )
       .map((m) => `${m.kind}/${m.metadata.name}`);
   const plain = kinds([]);
   if (plain.length > 0) {
@@ -6936,6 +6940,7 @@ function checkTestExamples(): string[] {
 errors.push(...checkTestExamples());
 errors.push(...(await checkWorkerNamespace(chart, ciDigests)));
 errors.push(...(await checkWorkerDocker(chart, ciDigests)));
+errors.push(...(await checkWorkerPods(chart, ciDigests)));
 // The isolation check's hook, in a worker namespace of its own, mounts a token
 // and so is held to the same Pod rules as the other workloads.
 errors.push(
@@ -6953,5 +6958,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, conversation runtime, scheduler and the isolation checks alone, a second check for the highest, the conversation runtime under the standard class and never the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api rollout keeping every Pod up (NOTES warn of a single one), the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); docker sessions off and on (a namespace of its own under two admission policies, turned off, renamed, refusals); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values, a Pod that takes every connection too); the service mesh opt-out (rendered with a worker namespace and a highest-level class set, so every conditional Pod template shows up: the Pod templates of the egress proxy, conversation runtime, isolation checks, the check's hand-over Job, hooks, CronJobs and pre-pull carry both labels as strings, the api, scheduler, reconciler, Slack and metrics Pods neither, a Pod template of any other component refused, no selector naming them)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, conversation runtime, scheduler and the isolation checks alone, a second check for the highest, the conversation runtime under the standard class and never the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api rollout keeping every Pod up (NOTES warn of a single one), the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); docker sessions off and on (a namespace of its own under two admission policies, turned off, renamed, refusals); the verbs the scheduler is bound to and the rules on the Pods it makes (Kubernetes below and from 1.30, the egress proxy upgraded first, a release skipped); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values, a Pod that takes every connection too); the service mesh opt-out (rendered with a worker namespace and a highest-level class set, so every conditional Pod template shows up: the Pod templates of the egress proxy, conversation runtime, isolation checks, the check's hand-over Job, hooks, CronJobs and pre-pull carry both labels as strings, the api, scheduler, reconciler, Slack and metrics Pods neither, a Pod template of any other component refused, no selector naming them)`,
 );

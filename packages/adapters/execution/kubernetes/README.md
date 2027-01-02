@@ -61,7 +61,7 @@ worker는 자기 Pod의 ServiceAccount token으로 등록한다. token은 Werft�
 
 ## Pod 모양의 규칙
 
-chart는 scheduler가 만들고 고치는 worker Pod의 모양을 ValidatingAdmissionPolicy로 제한한다(`deploy/helm/werft/templates/_worker-pods.tpl`, Kubernetes 1.30 이상). `podFor()`가 만드는 모양만 받으므로, Pod에 필드를 더하면 그 규칙도 함께 고친다.
+chart는 scheduler가 만들고 고치는 worker Pod의 모양을 ValidatingAdmissionPolicy로 제한한다(`deploy/helm/werft/templates/worker-pods-policy.yaml`, Kubernetes 1.30 이상). `podFor()`가 만드는 모양만 받으므로, Pod에 필드를 더하면 그 규칙도 함께 고친다.
 
 ## pidsLimit
 

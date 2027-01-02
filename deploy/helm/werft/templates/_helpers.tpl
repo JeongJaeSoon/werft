@@ -813,6 +813,52 @@ scheduler would refuse.
 {{- toJson $entries -}}
 {{- end -}}
 
+{{/* The images sessions launch on, as a JSON list: what is listed and not retracted. */}}
+{{- define "ap.workerLaunchImages" -}}
+{{- $images := list -}}
+{{- if .Values.images.workers -}}
+{{- range (include "ap.workerImages" . | fromJsonArray) -}}
+{{- if not .retracted -}}
+{{- $images = append $images .image -}}
+{{- end -}}
+{{- end -}}
+{{- else -}}
+{{- $images = append $images (include "ap.image" (dict "root" . "name" "worker")) -}}
+{{- if .Values.images.workerPrevious.digest -}}
+{{- $images = append $images (include "ap.image" (dict "root" . "name" "workerPrevious")) -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $images -}}
+{{- end -}}
+
+{{/* ValidatingAdmissionPolicies are served from Kubernetes 1.30 on. */}}
+{{- define "ap.hasAdmissionPolicies" -}}
+{{- if semverCompare ">=1.30.0-0" .Capabilities.KubeVersion.Version }}true{{ end -}}
+{{- end -}}
+
+{{/*
+"true" when the scheduler this render deploys makes worker Pods that register
+with their own token. An upgrade that moves the egress proxy first keeps the
+deployed scheduler, which may be one that still hands each worker a Secret:
+it goes on as it was deployed until its own image changes. Read from the
+annotation scheduler.yaml leaves; where the cluster is not read, the new form.
+*/}}
+{{- define "ap.workerPodsRegisterThemselves" -}}
+{{- $found := lookup "apps/v1" "Deployment" .Release.Namespace (printf "%s-scheduler" (include "ap.fullname" .)) | default dict -}}
+{{- $same := false -}}
+{{- range (dig "spec" "template" "spec" "containers" list $found) -}}
+{{- if and (eq .name "scheduler") (eq .image (include "ap.image" (dict "root" $ "name" "controlHost"))) -}}
+{{- $same = true -}}
+{{- end -}}
+{{- end -}}
+{{- if or (not $same) (eq (dig "metadata" "annotations" "werft.worker-registration" "" $found) "pod-token") }}true{{ end -}}
+{{- end -}}
+
+{{/* CEL: the volume `v` is the token a worker registers with (ENROLL_VOLUME in specs.ts), and nothing beside it. */}}
+{{- define "ap.enrollVolumeRule" -}}
+has(v.projected) && has(v.projected.sources) && size(v.projected.sources) == 1 && v.projected.sources.all(s, has(s.serviceAccountToken) && has(s.serviceAccountToken.audience) && s.serviceAccountToken.audience == 'werft-worker')
+{{- end -}}
+
 {{/* The same rules as parseImageRuntime, which every reader starts with. */}}
 {{- define "ap.checkRuntime" -}}
 {{- $name := .name -}}

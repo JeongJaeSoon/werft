@@ -417,7 +417,7 @@ export function memoryRequestOf(
 /**
  * The worker Pod. It registers with a token the cluster makes for this Pod
  * alone, good for Werft's gateway and not for the cluster's own API; no
- * Secret is made for it. The chart's rules for worker Pods (_worker-pods.tpl)
+ * Secret is made for it. The chart's rules for worker Pods (worker-pods-policy.yaml)
  * admit this shape alone, so a field added here is added there too.
  *
  * `pidsLimit` has no Pod-level field — the bound is the node kubelet's

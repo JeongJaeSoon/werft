@@ -47,6 +47,9 @@ spec:
         object.spec.containers
         + (has(object.spec.initContainers) ? object.spec.initContainers : [])
         + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : [])
+    - name: enrollVolumes
+      expression: >-
+        has(object.spec.volumes) ? object.spec.volumes.filter(v, {{ include "ap.enrollVolumeRule" . }}).map(v, v.name) : []
     - name: startVolumes
       expression: >-
         has(object.spec.volumes) ? object.spec.volumes.filter(v, has(v.configMap)).map(v, v.name) : []
@@ -71,9 +74,11 @@ spec:
       message: a Pod in the docker namespace takes no host network, PID, IPC or port
     - expression: >-
         (!has(object.spec.volumes) || object.spec.volumes.all(v, has(v.persistentVolumeClaim) || has(v.ephemeral) || has(v.emptyDir)
+          || v.name in variables.enrollVolumes
           || (has(v.configMap) && v.configMap.name == {{ $start | quote }} && !has(v.configMap.items))))
+        && variables.containers.all(c, c.name == 'worker' || !has(c.volumeMounts) || c.volumeMounts.all(m, !(m.name in variables.enrollVolumes)))
         && variables.containers.all(c, !has(c.volumeDevices))
-      message: {{ printf "a Pod in the docker namespace mounts only PVCs, ephemeral volumes, emptyDir and ConfigMap %s whole, and no device" $start | quote }}
+      message: {{ printf "a Pod in the docker namespace mounts only PVCs, ephemeral volumes, emptyDir, ConfigMap %s whole and, in the worker container alone, the token it registers with, and no device" $start | quote }}
     # The start script checks for a VM before dockerd runs as root: no other
     # command, script, mount over it or path it reads from the env.
     - expression: >-
@@ -156,7 +161,7 @@ spec:
     - expression: >-
         has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken
         && has(object.spec.serviceAccountName) && object.spec.serviceAccountName == {{ printf "%s-worker" (include "ap.fullname" .) | quote }}
-      message: {{ printf "a Pod in the docker namespace runs as %s-worker and mounts no ServiceAccount token" (include "ap.fullname" .) | quote }}
+      message: {{ printf "a Pod in the docker namespace runs as %s-worker and mounts no default ServiceAccount token" (include "ap.fullname" .) | quote }}
     {{- if $docker.current }}
     - expression: >-
         object.spec.containers.filter(c, c.name == 'docker').all(c, c.image == {{ include "ap.dockerImage" . | quote }})
