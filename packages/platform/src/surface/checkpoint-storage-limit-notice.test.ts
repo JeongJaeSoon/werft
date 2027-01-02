@@ -10,13 +10,13 @@ test("a transcript past 80% says how far it went and how to move on, in each lan
   const value = Math.floor(512 * 1024 ** 2 * 0.8);
   const allowed = 512 * 1024 ** 2;
   expect(checkpointTranscriptNearFullNoticeText("ko", value, allowed)).toBe(
-    "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 그 크기에 닿으면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새로 시작'으로 이어 가 주세요.",
+    "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 대화가 요약되면 저절로 줄어요. 그 전에 512MB를 넘으면 이 세션은 더 이어갈 수 없으니, 지금 일을 마무리하고 새 세션으로 옮겨 주세요.",
   );
   expect(checkpointTranscriptNearFullNoticeText("ja", value, allowed)).toBe(
-    "会話の記録が 409.6MB になり、入る 512MB の 80% を超えました。その大きさに達すると、このセッションはこれ以上続けられません。いまの作業を仕上げて新しいセッションに移るか、Web のセッション画面の「最初からやり直す」で続けてください。",
+    "会話の記録が 409.6MB になり、入る 512MB の 80% を超えました。会話が要約されると自動で小さくなります。その前に 512MB を超えると、このセッションはこれ以上続けられません。いまの作業を仕上げて、新しいセッションに移ってください。",
   );
   expect(checkpointTranscriptNearFullNoticeText("en", value, allowed)).toBe(
-    "The conversation's transcript comes to 409.6MB, past 80% of the 512MB it may hold. Once it reaches that size this session cannot go on. Wrap up the work in hand and move to a new session, or carry on with “Start over” on the session's web page.",
+    "The conversation's transcript comes to 409.6MB, past 80% of the 512MB it may hold. It shrinks on its own once the conversation is summarized. If it passes 512MB before then, this session cannot go on, so wrap up the work in hand and move to a new session.",
   );
   expect(checkpointTranscriptNearFullNoticeText(null, value, allowed)).toBe(
     checkpointTranscriptNearFullNoticeText("en", value, allowed),

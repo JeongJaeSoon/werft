@@ -23,7 +23,7 @@ Transcripts, checkpoints, and outputs stay with secrets unmasked, and a default 
 | D6 | Change requests and results (receipts), permission decisions | PostgreSQL | Holds no secrets | Never. The screen shows only those within the set period |
 | D7 | Blocked addresses (host, port) | PostgreSQL | Holds no path or body | Never |
 | D8 | Access records of allowed connections (host, port, connection count, bytes) | PostgreSQL | Holds no path or body | Never |
-| D9 | Engine conversation transcript | bucket `sessions/<id>/` | No | Old revisions by checkpoint GC. The latest and the `3` before it by session cleanup. A bucket without object protection keeps them even after cleanup |
+| D9 | Engine conversation transcript | bucket `sessions/<id>/` | No | Old revisions by checkpoint GC. The latest, the `3` before it, and the summarized beginning left out of them (`transcript-archive/`) by session cleanup. A bucket without object protection keeps them even after cleanup |
 | D10 | Checkpoint (git bundle, untracked files that are not ignored) | bucket `sessions/<id>/` | No | Same as D9 |
 | D11 | Outputs (`out/` files) | bucket `sessions/<id>/` | No | Same as D9 |
 | D12 | Workspace (every file, ignored files included) | Docker volume / PVC | No | `24` hours by default after a session stops (a paused one only if it has a restore point). `14` days for a session closed without a decision. No limit for a `recovery_required` session |

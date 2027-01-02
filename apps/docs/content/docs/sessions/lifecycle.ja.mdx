@@ -315,7 +315,7 @@ Slack で開いたセッションは、判断がないまま 14 日たつか、�
 | --- | --- |
 | `PAUSE_BLOCKED`, `CLOSE_BLOCKED` | pause・close の drain が 60 秒を超過（`long_turn`、`pending_request` など） |
 | `BUDGET_EXCEEDED` | セッションの費用またはトークン予算を超過 |
-| `TRANSCRIPT_LIMIT` | 会話記録が最大サイズに接近または超過（新規セッションが必要） |
+| `TRANSCRIPT_LIMIT` | 会話記録が最大サイズに接近（会話が要約されると自動で小さくなる）または超過（新規セッションが必要） |
 | `STARTUP_FAILED`, `RESTORE_FAILED` | worker 起動または checkpoint 復元に失敗 |
 | `CATALOG_MISMATCH` | 接続の無効化、モデル削除、またはリポジトリ設定変更 |
 | `CONTEXT_GAP` | 復旧判断により以前の会話の一部が欠落 |

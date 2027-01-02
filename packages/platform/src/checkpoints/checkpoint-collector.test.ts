@@ -14,6 +14,8 @@ import {
   ignoredPathsKey,
   type ObjectRef,
   type RuntimeFingerprint,
+  TRANSCRIPT_ARCHIVE_DIRECTORY,
+  transcriptArchiveListKey,
 } from "@werft-ai/runtime-core";
 import {
   createMemoryCheckpointObjectStore,
@@ -369,8 +371,9 @@ async function commit(
   parts: readonly ObjectRef[],
   checkpoints = service(),
   generation = 1,
+  edit?: (manifest: CheckpointManifest) => CheckpointManifest,
 ) {
-  const published = await publish(revision, attemptId, parts);
+  const published = await publish(revision, attemptId, parts, edit);
   const result = await finalizeCheckpoint(checkpoints, session.commit, {
     checkpoint: published.checkpoint,
     fence: fenceOf(attemptId, generation),
@@ -1513,6 +1516,70 @@ describe("finalize against transcript collection", () => {
         fence: fenceOf("attempt-b", 2),
       }),
     ).toMatchObject({ status: "verified", versionsHeld: true });
+  });
+
+  test("a shortened conversation commits once its beginning is archived; collection leaves the archive, and deleting the session does not", async () => {
+    const going = (
+      revision: number,
+      parts: readonly ObjectRef[],
+      generation: number,
+    ) =>
+      commit(
+        revision,
+        `attempt-${generation}`,
+        parts,
+        service(),
+        generation,
+        sameConversation,
+      );
+    const sameConversation = (manifest: CheckpointManifest) => ({
+      ...manifest,
+      resume: "engine-session",
+    });
+    const early = [await transcriptPart(0), await transcriptPart(1)];
+    await going(0, early, 1);
+    session.state.generation = 2;
+    const late = await transcriptPart(0, 2);
+    const unarchived = await publish(1, "attempt-2", [late], sameConversation);
+
+    expect(
+      await service().verifyAttemptManifest({
+        checkpoint: unarchived.checkpoint,
+        fence: fenceOf("attempt-2", 2),
+      }),
+    ).toEqual({
+      status: "rejected",
+      reason: expect.stringMatching(/which is not in the session's archive/),
+    });
+    const archive = `${prefix}${TRANSCRIPT_ARCHIVE_DIRECTORY}/`;
+    const beginning = await upload(`${archive}part-0.jsonl`, encode("{}\n"));
+    const list = await upload(
+      transcriptArchiveListKey(archive, 0, "0".repeat(64)),
+      encode(
+        JSON.stringify({
+          replacements: [late.sha256],
+          transcripts: {
+            "": [{ ...beginning, parts: early.map(({ sha256 }) => sha256) }],
+          },
+          version: 1,
+        }),
+      ),
+    );
+    for (let revision = 1; revision < 6; revision += 1) {
+      await going(revision, [late], 2);
+    }
+
+    await collector({ maxRestoreFallbacks: 1 }).collectSession(sessionId, {
+      dryRun: false,
+    });
+    for (const part of early) {
+      expect(await present(versionOf(part))).toBe(false);
+    }
+    for (const kept of [late, beginning, list]) {
+      expect(await present(versionOf(kept))).toBe(true);
+    }
+    await collector().purgeSession(sessionId);
+    expect(await objects.listVersions(prefix)).toEqual([]);
   });
 
   test("a resumed attempt's finalize reads the pointer and its manifest once", async () => {

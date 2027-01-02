@@ -358,6 +358,17 @@ export function transcriptWarnBytes(
   return Math.floor(limits.totalBytes * 0.8);
 }
 
+/**
+ * Past this total a checkpoint leaves out what the engine has summarized and
+ * dropped from its own transcript (`TranscriptCapture.shortenTranscripts`).
+ * Half, so that what one turn adds before the next chance still fits.
+ */
+export function transcriptShortenBytes(
+  limits: TranscriptLimits = TRANSCRIPT_LIMITS,
+): number {
+  return Math.floor(limits.totalBytes / 2);
+}
+
 /** Every part of the root transcript and of each subagent's. */
 export function transcriptParts(
   transcripts: CheckpointTranscripts,

@@ -33,7 +33,7 @@ Check each node's allocatable, the requests of other Pods, and the number of slo
 
 ## 1. Worker memory [#1-복원-비용과-안전-여유]
 
-The default 4608MiB keeps memory within half the limit even when resuming a transcript that has grown to 512MiB. Lowering it shrinks that room.
+The default 4608MiB keeps memory within half the limit even when resuming a transcript that has grown to 512MiB. Lowering it shrinks that room. A transcript past 256MiB [shrinks when it is summarized](/run-server/self-hosting/reference/storage#transcript-상한), and so does the memory it takes to resume.
 
 | `worker.memoryMb` | Transcript that resumes with room to spare |
 | --- | --- |

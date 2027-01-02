@@ -315,7 +315,7 @@ Slack에서 연 세션은 결정 없이 14일이 지나거나 그 작업의 PR�
 | --- | --- |
 | `PAUSE_BLOCKED`, `CLOSE_BLOCKED` | pause·close drain이 60초를 넘김(`long_turn`, `pending_request` 등) |
 | `BUDGET_EXCEEDED` | 세션 비용 또는 토큰 예산 초과 |
-| `TRANSCRIPT_LIMIT` | 대화 기록이 최대 크기에 근접하거나 초과(새 세션 필요) |
+| `TRANSCRIPT_LIMIT` | 대화 기록이 최대 크기에 근접(대화가 요약되면 저절로 줄어듦)하거나 초과(새 세션 필요) |
 | `STARTUP_FAILED`, `RESTORE_FAILED` | worker 시작 또는 checkpoint 복원 실패 |
 | `CATALOG_MISMATCH` | 연결 비활성화, 모델 제거, 또는 저장소 설정 변경 |
 | `CONTEXT_GAP` | 복구 결정으로 이전 대화 일부 누락 |

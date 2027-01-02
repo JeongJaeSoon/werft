@@ -36,8 +36,9 @@ export type CheckpointReasonKind =
    */
   | "blocking"
   /**
-   * The transcript is past `TRANSCRIPT_LIMITS`, and it only ever grows, so no
-   * later checkpoint of this engine session can carry it. New turns are
+   * The transcript is past `TRANSCRIPT_LIMITS` even less what the engine has
+   * summarized, and only a turn could have it summarize more, so no later
+   * checkpoint of this engine session can carry it. New turns are
    * refused, as for `blocking`, but the session is not broken: the turn that
    * crossed the limit ran and is recorded completed without a checkpoint, and
    * the last committed checkpoint is still the one to resume from. It is

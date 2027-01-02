@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type FileHandle,
   mkdir,
@@ -9,7 +8,6 @@ import {
   rm,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { canonicalJsonOfJson } from "@werft-ai/contracts";
 import { digestParts } from "@werft-ai/runtime-codec-kit";
 import {
   type CheckpointObjectStore,
@@ -28,11 +26,24 @@ import {
   type TranscriptStore,
   type TranscriptStoreOptions,
   TranscriptTooLargeError,
+  transcriptBytes,
   transcriptGenerationDirectory,
+  transcriptShortenBytes,
   transcriptSizeProblem,
 } from "@werft-ai/runtime-core";
 
 import { savedCostOfEntry } from "./resumed-history.ts";
+import {
+  backToBack,
+  deduplicate,
+  deduplicator,
+  parseEntries,
+} from "./transcript-entries.ts";
+import {
+  type ShorteningLane,
+  type ShorteningSource,
+  shortenTranscripts,
+} from "./transcript-shortening.ts";
 
 /** Give up rather than spin if a slot keeps being taken from under us. */
 const SLOT_ATTEMPTS = 64;
@@ -99,6 +110,15 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
       readonly refs: readonly ObjectRef[];
     }
   >();
+  /**
+   * By a merged part's sha256, those of the parts it was made from: the
+   * checkpoint before it may still name them when the archive takes it.
+   */
+  readonly #mergedFrom = new Map<string, readonly string[]>();
+  /** Per transcript, the last of this generation's parts a capture pinned. */
+  readonly #capturedThrough = new Map<string, string>();
+  readonly #archive: string | undefined;
+  readonly #engineDirectory: string | undefined;
   /** Settles once the generation is known to be this launch's alone. */
   readonly #opened: Promise<void>;
   readonly #sequence = new Map<string, number>();
@@ -176,6 +196,9 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
     this.#resend = options.resend ?? ((write) => write());
     this.#answerWithinMs = options.answerWithinMs;
     this.#tellLost = options.lost;
+    this.#engineDirectory = options.engineDirectory;
+    this.#archive =
+      options.archivePrefix && `${options.archivePrefix.replace(/\/+$/, "")}/`;
     // Started now rather than on first use, so two stores a host opens
     // together for one generation both find it empty. Every operation awaits
     // it; the catch only keeps a store nobody used from reporting an
@@ -551,6 +574,8 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
     const revisions = new Map<string, TranscriptRevision>();
     for (const lane of lanes) {
       let { base, own: mine } = views.get(lane) as LaneView;
+      const last = mine.at(-1);
+      if (last !== undefined) this.#capturedThrough.set(lane, last);
       const count = base.length + mine.length;
       if (
         count > LANE_COMPACT_AT ||
@@ -624,15 +649,73 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
       );
     }
     const pinned = this.#inherit?.parts ?? new Map<string, never>();
-    const lanes = [...new Set([...pinned.keys(), ...own.keys()])].sort();
-    if (!lanes.includes("")) return null;
     const views = new Map(
-      lanes.map((lane) => [
-        lane,
-        this.#view(lane, (own.get(lane) ?? []).sort()),
-      ]),
+      [...new Set([...pinned.keys(), ...own.keys()])]
+        .sort()
+        .map((lane) => [lane, this.#view(lane, (own.get(lane) ?? []).sort())]),
     );
-    return { lanes, projectKeys, views };
+    if (!views.has("")) return null;
+    for (const [lane, view] of views) {
+      // A subagent's that was archived whole.
+      const left = view.base.length + view.own.length;
+      if (left === 0 && this.#merged.has(lane)) views.delete(lane);
+    }
+    return { lanes: [...views.keys()], projectKeys, views };
+  }
+
+  /**
+   * Switches what a capture pins to what the engine still needs of a long
+   * conversation (`transcript-shortening.ts`), the way a merge does: the
+   * parts it stands for are covered, and what comes after is pinned behind it.
+   */
+  async shortenTranscripts(
+    sessionId: string,
+  ): Promise<{ bytesAfter: number; bytesBefore: number } | null> {
+    if (this.#archive === undefined || this.#engineDirectory === undefined) {
+      return null;
+    }
+    const found = await this.#lanes(sessionId);
+    if (found === null) return null;
+    const { projectKeys, views } = found;
+    const bytesBefore = transcriptBytes(await this.#partSizes(views));
+    if (bytesBefore <= transcriptShortenBytes(this.#limits)) return null;
+    const projectKey =
+      [...projectKeys][0] ?? this.#projectKeyOf(views.get("")?.base[0]?.key);
+    const lanes = new Map<string, ShorteningLane>();
+    for (const [lane, { base, own }] of views) {
+      lanes.set(lane, {
+        grown: (own.at(-1) ?? "") > (this.#capturedThrough.get(lane) ?? ""),
+        sources: await this.#pinnedSources(base, own),
+      });
+    }
+    const directory = this.#keyPrefix({ projectKey, sessionId });
+    const shortened = await shortenTranscripts({
+      archive: this.#archive,
+      engineFile: join(
+        this.#engineDirectory,
+        safeSegment(projectKey),
+        `${safeSegment(sessionId)}.jsonl`,
+      ),
+      lanes,
+      objects: this.#objects,
+      partBytes: MERGED_PART_BYTES,
+      writePart: (bodies) => this.#writeMerged(directory, bodies),
+    });
+    if (shortened === null) return null;
+    const pinned = new Map<string, readonly ObjectRef[]>(
+      shortened.dropped.map((lane) => [lane, []]),
+    );
+    if (shortened.root !== undefined) pinned.set("", shortened.root);
+    for (const [lane, refs] of pinned) {
+      const covers = new Set([
+        ...(this.#merged.get(lane)?.covers ?? []),
+        ...(views.get(lane)?.own ?? []),
+      ]);
+      this.#merged.set(lane, { covers, refs });
+      this.#tallies.delete(lane);
+    }
+    const after = await this.transcriptSizes(sessionId);
+    return { bytesAfter: transcriptBytes(after ?? []), bytesBefore };
   }
 
   /**
@@ -706,26 +789,7 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
     base: readonly ObjectRef[],
     own: readonly string[],
   ): Promise<ObjectRef[]> {
-    const sources: Array<{
-      readonly bytes: number;
-      readonly body: () => Promise<Uint8Array>;
-      readonly ref: () => Promise<ObjectRef>;
-    }> = [
-      ...base.map((part) => ({
-        body: () => this.#adoptedBody(part),
-        bytes: part.bytes,
-        ref: async () => part,
-      })),
-      ...(await Promise.all(
-        own.map(async (key) => ({
-          // Not #cached: the tally already dropped this body, and the merged
-          // key it moves to would never evict it again.
-          body: () => this.#parts.get(key) ?? this.#read(key),
-          bytes: await this.#sizeOf(key),
-          ref: () => this.#ownRef(key),
-        })),
-      )),
-    ];
+    const sources = await this.#pinnedSources(base, own);
     const runs: (typeof sources)[] = [];
     let run: typeof sources = [];
     let size = 0;
@@ -747,8 +811,14 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
         continue;
       }
       const bodies: Uint8Array[] = [];
-      for (const part of parts) bodies.push(await part.body());
-      refs.push(await this.#writeMerged(directory, bodies));
+      const from: string[] = [];
+      for (const part of parts) {
+        bodies.push(await part.body());
+        from.push(...part.mergedFrom, (await part.ref()).sha256);
+      }
+      const merged = await this.#writeMerged(directory, bodies);
+      this.#mergedFrom.set(merged.sha256, from);
+      refs.push(merged);
     }
     const previous = this.#merged.get(lane);
     const covers = new Set([...(previous?.covers ?? []), ...own]);
@@ -756,17 +826,35 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
     return refs;
   }
 
+  async #pinnedSources(
+    base: readonly ObjectRef[],
+    own: readonly string[],
+  ): Promise<ShorteningSource[]> {
+    return [
+      ...base.map((part) => ({
+        body: () => this.#adoptedBody(part),
+        bytes: part.bytes,
+        mergedFrom: this.#mergedFrom.get(part.sha256) ?? [],
+        ref: async () => part,
+      })),
+      ...(await Promise.all(
+        own.map(async (key) => ({
+          // Not #cached: a counted body was dropped, and one read again for
+          // this would never be evicted.
+          body: () => this.#parts.get(key) ?? this.#read(key),
+          bytes: await this.#sizeOf(key),
+          mergedFrom: [],
+          ref: () => this.#ownRef(key),
+        })),
+      )),
+    ];
+  }
+
   async #writeMerged(
     directory: string,
     bodies: readonly Uint8Array[],
   ): Promise<ObjectRef> {
-    const bytes = Buffer.concat(
-      bodies.flatMap((body) =>
-        body.byteLength === 0 || body[body.byteLength - 1] === NEWLINE
-          ? [body]
-          : [body, LINE_BREAK],
-      ),
-    );
+    const bytes = backToBack(bodies);
     const digest = sha256Hex(bytes);
     const key = `${directory}merged-${digest}.jsonl`;
     const written = await this.#objects.putImmutable(key, bytes, {
@@ -1074,9 +1162,6 @@ type LaneView = {
   readonly own: readonly string[];
 };
 
-const NEWLINE = 0x0a;
-const LINE_BREAK = new Uint8Array([NEWLINE]);
-
 type Inheritance = {
   readonly sessionId: string;
   /** Pinned parts by subpath; the root transcript is `""`. */
@@ -1191,37 +1276,6 @@ function locate(relative: string): PartLocation | undefined {
 
 function pad(value: number): string {
   return String(value).padStart(10, "0");
-}
-
-function deduplicate(entries: readonly TranscriptEntry[]): TranscriptEntry[] {
-  return deduplicator()(entries);
-}
-
-/**
- * Deduplication across calls, for a transcript fed in part by part. Each
- * uuid is remembered by the digest of its body rather than the body itself,
- * in canonical form: key order is not meaningful in JSON.
- */
-function deduplicator(): (
-  entries: readonly TranscriptEntry[],
-) => TranscriptEntry[] {
-  const seen = new Map<string, string>();
-  return (entries) =>
-    entries.filter((entry) => {
-      if (typeof entry.uuid !== "string") return true;
-      const encoded = createHash("sha256")
-        .update(canonicalJsonOfJson(entry))
-        .digest("hex");
-      const previous = seen.get(entry.uuid);
-      if (previous !== undefined) {
-        if (previous !== encoded) {
-          throw new Error(`Conflicting transcript entry uuid: ${entry.uuid}`);
-        }
-        return false;
-      }
-      seen.set(entry.uuid, encoded);
-      return true;
-    });
 }
 
 /**
@@ -1400,14 +1454,6 @@ async function syncDirectory(path: string): Promise<void> {
   } finally {
     await directory.close();
   }
-}
-
-function parseEntries(bytes: Uint8Array): TranscriptEntry[] {
-  return new TextDecoder()
-    .decode(bytes)
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as TranscriptEntry);
 }
 
 function partIndex(key: string): number | undefined {

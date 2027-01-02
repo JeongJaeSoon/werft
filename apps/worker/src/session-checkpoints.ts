@@ -30,6 +30,7 @@ import {
   type StoredOutput,
   sha256Hex,
   storedOutputs,
+  TRANSCRIPT_ARCHIVE_DIRECTORY,
   TRANSCRIPT_LIMITS,
   TRANSCRIPT_MIRROR_DIRECTORY,
   type TranscriptLimits,
@@ -908,9 +909,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   #storeSettings(): TranscriptWriteOptions &
-    Pick<TranscriptStoreOptions, "transcriptLimits"> {
+    Pick<TranscriptStoreOptions, "archivePrefix" | "transcriptLimits"> {
     const { transcriptWrites, transcriptLimits } = this.#options;
     return {
+      archivePrefix: `${this.#options.objectPrefix()}${TRANSCRIPT_ARCHIVE_DIRECTORY}`,
       ...(transcriptLimits === undefined ? {} : { transcriptLimits }),
       ...transcriptWrites,
     };
@@ -958,7 +960,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         return null;
       }
       const limited = await timer
-        .time("limit", () => this.#limitReached(bound, preparation, context))
+        .time("shorten", () => this.#shorten(bound, preparation, context))
+        .then((notShortened) =>
+          timer.time("limit", () =>
+            this.#limitReached(bound, preparation, context, notShortened),
+          ),
+        )
         .catch((error: unknown) => {
           if (isOwnershipLost(error)) reasonCode = "ownership_lost";
           throw error;
@@ -1093,16 +1100,49 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   /**
+   * Leaves the summarized beginning of a long conversation out of this
+   * checkpoint and the ones after it, unless a turn is waiting to go on: the
+   * engine knows that turn's input by the line this could leave out. Answers
+   * with what stopped it: a transcript still within the limits is pinned as it
+   * is, and the next capture tries again.
+   */
+  async #shorten(
+    bound: Bound,
+    { checkpoint }: ReadyCheckpoint,
+    context: CheckpointCaptureContext,
+  ): Promise<{ error: unknown } | undefined> {
+    if ((context.point ?? context.workerState) !== undefined) return undefined;
+    try {
+      const done = await bound.store.shortenTranscripts?.(checkpoint.resume);
+      if (!done) return undefined;
+      this.#options.logger.info("worker.checkpoint.transcript_shortened", {
+        transcript_bytes: done.bytesAfter,
+        transcript_bytes_before: done.bytesBefore,
+      });
+      return undefined;
+    } catch (error) {
+      if (isOwnershipLost(error)) throw error;
+      this.#options.logger.warn("worker.checkpoint.transcript_not_shortened", {
+        reason: describe(error),
+      });
+      return { error };
+    }
+  }
+
+  /**
    * Sizes the transcript before anything is requested or uploaded: one past
    * the limits is reported under its reason and the publish never starts,
    * so a session past them does not pay for a workspace bundle every turn.
    * One past the warning threshold is only logged; finalize warns the
    * session once it commits. Answers the reason when it stopped the publish.
+   * `notShortened` is a failure another capture may not meet, so it is thrown
+   * rather than a limit reported that no later capture lifts.
    */
   async #limitReached(
     bound: Bound,
     preparation: ReadyCheckpoint,
     context: CheckpointCaptureContext,
+    notShortened: { error: unknown } | undefined,
   ): Promise<TranscriptSizeProblem["reason"] | undefined> {
     const log = this.#captureLogger(context);
     let sizes: Array<{ bytes: number; key: string }> | null;
@@ -1127,6 +1167,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       }
       return undefined;
     }
+    if (notShortened !== undefined) throw notShortened.error;
     log.warn("worker.checkpoint.transcript_limit", {
       reason: problem.reason,
       detail: problem.detail,

@@ -55,9 +55,11 @@ kubectl -n werft exec <worker-pod> -- df -i /workspace
 
 checkpoint 一つに入る会話の記録は合計 `512` MiB、ファイル一つは `16` MiB までです。
 
+半分（`256` MiB）を超えた会話は、エージェントが前の部分を要約すると自動で小さくなります。次の checkpoint から、要約した前の部分と終わったサブエージェントの記録を外し、外したものは bucket の `sessions/<id>/transcript-archive/` にそのまま保管します。会話はそのまま続き、Web に見える内容も同じです。保管したものは、セッションを削除または整理するときに一緒に消えます。
+
 | 時点 | 起きること | すること |
 | --- | --- | --- |
-| `80`%（`409.6` MiB）に達した | セッションの `attention` が `TRANSCRIPT_LIMIT` になり、スレッドに一度知らせる。作業は続く。 | 新しいセッションを準備する |
+| `80`%（`409.6` MiB）に達した | セッションの `attention` が `TRANSCRIPT_LIMIT` になり、スレッドに一度知らせる。作業は続き、会話が要約されると自動で小さくなる。 | 要約の前に上限を超えることがあるため、新しいセッションを準備する |
 | 上限を超えた | そのターンの checkpoint を保存できない。新しいメッセージは `409 CHECKPOINT_UNAVAILABLE` で拒否される。 | 新しいセッションを開くか、Web の「最初からやり直す」を使う |
 | 中断したターンで上限を超えた | セッションが `recovery_required` になる | 最後の checkpoint から復元する。それより後の作業は失われる。 |
 
@@ -107,7 +109,7 @@ checkpoint 一つに入る会話の記録は合計 `512` MiB、ファイル一�
 | 非表示の会話（`hidden_conversations`・`hidden_sessions`）と、以前のリリースで受け取った非表示の依頼（`conversation_hide_requests`）。内容なし | PostgreSQL | 無期限（再表示すると非表示の行は削除） | 再表示したとき | なし |
 | 削除・編集マーカー（`deleted_sources`・`edited_sources`） | PostgreSQL | `70` 分（参照があれば維持）。処理の前に編集された投稿は、編集後の本文を暗号化して最大 `15` 分保管する | reconciler | なし |
 | API key・ユーザー・招待・連携・暗号化シークレット | PostgreSQL | 無期限 | シークレットは接続・App 削除時 | なし |
-| transcript・checkpoint オブジェクト | bucket `sessions/<id>/` | ポインター + 親 `3` 世代 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)・purge job | `checkpointGc.*`、セッションルール |
+| transcript・checkpoint オブジェクト | bucket `sessions/<id>/` | ポインター + 親 `3` 世代。`transcript-archive/` は purge まで | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)・purge job | `checkpointGc.*`、セッションルール |
 | 保管済みセッションイベント | bucket `session-archive/` | 無期限 | purge job | セッションルール「未使用セッションの削除」 |
 | 削除の記録（id・リビジョン番号・Slack メッセージの位置・日時） | bucket `deletions/` | 無期限。[バックアップより長く残す必要があります](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | なし | なし |
 | 作業領域 volume | Docker volume / PVC | `stopped`・`paused` `24` 時間、自動終了 `14` 日 | scheduler | セッションルールの作業領域 TTL |

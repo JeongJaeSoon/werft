@@ -315,7 +315,7 @@ When human action is needed, session detail includes `attention` with a `code` a
 | --- | --- |
 | `PAUSE_BLOCKED`, `CLOSE_BLOCKED` | Drain exceeded 60 s (`long_turn`, `pending_request`, etc.) |
 | `BUDGET_EXCEEDED` | Session cost or token budget exceeded |
-| `TRANSCRIPT_LIMIT` | Transcript near or past max size (start a new session) |
+| `TRANSCRIPT_LIMIT` | Transcript near max size (it shrinks on its own once the conversation is summarized) or past it (start a new session) |
 | `STARTUP_FAILED`, `RESTORE_FAILED` | Worker startup or checkpoint restore failed |
 | `CATALOG_MISMATCH` | Connection disabled, model removed, or repository changed |
 | `CONTEXT_GAP` | Recovery decision dropped part of earlier context |
