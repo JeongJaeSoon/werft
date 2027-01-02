@@ -678,7 +678,8 @@ if [ -n "$FROM_RELEASE" ]; then
     UPDATE events SET created_at = created_at - '${old_by}'::interval WHERE session_id = '${s_old}';
     UPDATE sessions SET created_at = created_at - '${old_by}'::interval WHERE id = '${s_old}'"
   # old_reads <file>: what the usage screens are answered of that day: the
-  # summary, the list, each call, the tool's way to its call, and the cost.
+  # summary, the list, each call, the tool's way to its call, and the cost. The
+  # sessions of start_sessions call Bash as well, more than a default page of it.
   old_reads() {
     local calls id asked="scope=all&period=30d&from=${old_day}T00:00:00Z&to=${old_next}T00:00:00Z"
     calls="$(console GET "/v1/usage/model-calls?${asked}")"
@@ -686,7 +687,7 @@ if [ -n "$FROM_RELEASE" ]; then
       console GET "/v1/usage/model-calls/summary?${asked}"
       echo "$calls"
       for id in $(jq -r '.items[].id' <<<"$calls"); do console GET "/v1/usage/model-calls/${id}"; done
-      console GET "/v1/usage/tools/Bash/calls?scope=installation&since=${old_day}" |
+      console GET "/v1/usage/tools/Bash/calls?scope=installation&limit=100&since=${old_day}" |
         jq --arg s "$s_old" '[.calls[] | select(.session_id == $s) | .model_call_id]'
       console GET "/v1/usage/series?scope=installation&since=${old_day}&until=${old_next}"
     } | jq -S 'if type == "object" then del(.refreshed_at, .usual) else . end' >"$1" # .usual is of the last week
