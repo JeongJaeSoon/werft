@@ -51,7 +51,7 @@ import {
   modeSettings,
   TOOL_SEARCH_TOOL,
 } from "./engine-settings.ts";
-import { unavailableLines } from "./mcp-failures.ts";
+import { leftOutFor, unavailableLines } from "./mcp-failures.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
 import { expectedPluginSkills } from "./plugin-skills.ts";
 import {
@@ -332,10 +332,16 @@ export class ClaudeSdkRuntime {
       });
     }
     if (launched.mcpServers !== undefined) {
+      const peopleTold = new Set<string>();
       const tellUnlisted: HookCallback = async () => {
-        const told = unavailableLines(
-          await unlistedServers(launched.mcpServers),
-        );
+        const unlisted = await unlistedServers(launched.mcpServers);
+        for (const { server, error } of unlisted) {
+          const why = leftOutFor(error);
+          if (server === null || peopleTold.has(`${server} ${why}`)) continue;
+          peopleTold.add(`${server} ${why}`);
+          hooks.mcpServerLeftOut?.(server, why);
+        }
+        const told = unavailableLines(unlisted.map(({ error }) => error));
         return told === undefined
           ? {}
           : {

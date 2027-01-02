@@ -286,7 +286,7 @@ describe("settings console service", () => {
       );
       expect(litellm.code).toBe("BAD_REQUEST");
       expect(litellm.details).toMatchObject({ reason_code: "invalid_entry" });
-      expect(litellm.message).toContain("connections.console.endpoint");
+      expect(litellm.message).toStartWith("endpoint: ");
       expect(litellm.message).toContain("litellm connection needs an endpoint");
       expect(litellm.message).not.toContain("Invalid input");
     }
@@ -354,17 +354,16 @@ describe("settings console service", () => {
     );
     expect(bad.code).toBe("BAD_REQUEST");
     expect(bad.details).toMatchObject({ reason_code: "invalid_entry" });
+    expect(bad.message).toStartWith("endpoint: ");
     // Anthropic takes only an api_key.
-    expect(
-      (
-        await refusal(
-          settings.createConnection(caller("owner"), {
-            ...NEW_CONNECTION,
-            auth_kind: "bearer",
-          }),
-        )
-      ).code,
-    ).toBe("BAD_REQUEST");
+    const bearer = await refusal(
+      settings.createConnection(caller("owner"), {
+        ...NEW_CONNECTION,
+        auth_kind: "bearer",
+      }),
+    );
+    expect(bearer.code).toBe("BAD_REQUEST");
+    expect(bearer.message).toStartWith("auth_kind: ");
     expect(writes).toEqual([]);
 
     const closed = service({ secretStoreOn: false });
@@ -393,32 +392,23 @@ describe("settings console service", () => {
   test("a typed value shorter than 8 characters, or one a header cannot carry, is refused before the store", async () => {
     const { settings, writes, rereads } = service();
     const short = "1234567";
-    for (const [refused, path] of [
-      [
-        settings.createConnection(caller("owner"), {
-          ...NEW_CONNECTION,
-          value: short,
-        }),
-        "connections.console.auth",
-      ],
-      [
-        settings.setCredential(caller("owner"), "connection", "main", short),
-        "connections.main.auth",
-      ],
-      [
-        settings.setCredential(
-          caller("owner"),
-          "connection",
-          "main",
-          "example-key-1234\n",
-        ),
-        "connections.main.auth",
-      ],
-    ] as const) {
+    for (const refused of [
+      settings.createConnection(caller("owner"), {
+        ...NEW_CONNECTION,
+        value: short,
+      }),
+      settings.setCredential(caller("owner"), "connection", "main", short),
+      settings.setCredential(
+        caller("owner"),
+        "connection",
+        "main",
+        "example-key-1234\n",
+      ),
+    ]) {
       const answer = await refusal(refused);
       expect(answer.code).toBe("BAD_REQUEST");
       expect(answer.details).toEqual({ reason_code: "invalid_entry" });
-      expect(answer.message.startsWith(path)).toBe(true);
+      expect(answer.message).toStartWith("value: ");
       expect(answer.message).not.toContain(short);
     }
     // Eight multi-byte characters are long enough in bytes, not in characters.
@@ -1319,7 +1309,7 @@ describe("a new connection's network", () => {
       }),
     );
     expect(unbilled.details).toEqual({ reason_code: "invalid_entry" });
-    expect(unbilled.message).toContain("connections.unbilled.billing");
+    expect(unbilled.message).toStartWith("billing: ");
     expect(writes).toHaveLength(1);
   });
 
@@ -1373,11 +1363,9 @@ describe("a new connection's network", () => {
         reason_code: "installation_hosts_unavailable",
       });
       // To be tried again, in a second, only where nothing names a cause.
-      expect(
-        failed.message.endsWith(
-          `.endpoint: this installation's own addresses ${said} was saved${cause === undefined ? ", try again" : ""}`,
-        ),
-      ).toBe(true);
+      expect(failed.message).toBe(
+        `endpoint: this installation's own addresses ${said} was saved${cause === undefined ? ", try again" : ""}`,
+      );
       expect(failed.retry).toEqual(
         cause === undefined ? { afterSeconds: 1 } : undefined,
       );

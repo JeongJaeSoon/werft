@@ -1209,6 +1209,38 @@ test("a pull request found later is a notice of the platform's, with its way to 
   unmount();
 });
 
+test("the conversation says an MCP server could not be connected, and why", () => {
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <WerftProvider
+        client={CLIENT}
+        locale="ko"
+        renderLink={({ children }) => <a href="/">{children}</a>}
+      >
+        <SessionChat
+          events={[
+            frame("5", "1", "1", {
+              event: "system",
+              data: {
+                type: "system",
+                subtype: "mcp_server_left_out",
+                server: "tracker",
+                reason: "not_allowed",
+              },
+            }),
+          ]}
+          state="open"
+          turns={[]}
+        />
+      </WerftProvider>
+    </QueryClientProvider>,
+  );
+  const notice = view.container.querySelector("[data-slot=chat-notice]");
+  expect(notice?.textContent).toContain("MCP 서버 tracker");
+  expect(notice?.textContent).toContain("Werft 설정에서");
+  view.unmount();
+});
+
 describe("chatItems for a push or a pull request that did not happen", () => {
   const failed = (data: Record<string, unknown>) =>
     chatItems(

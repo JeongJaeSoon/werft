@@ -787,6 +787,28 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("a server whose tools a turn goes without is named with why, and a reason this build does not know is shown as it came", () => {
+    const left = (reason: string) =>
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "mcp_server_left_out",
+          server: "tracker",
+          reason,
+        },
+      })?.summary;
+    for (const why of ["no_answer", "account", "not_allowed"] as const) {
+      expect(left(why)).toEqual([
+        {
+          key: `session.event.mcpServerLeftOut.${why}`,
+          params: { server: "tracker" },
+        },
+      ]);
+    }
+    expect(left("later")).toEqual([{ text: "mcp_server_left_out" }]);
+  });
+
   test("a request that came into a look-around session says the session no longer only reads", () => {
     expect(
       presentTurnEvent({

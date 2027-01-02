@@ -858,21 +858,19 @@ describe("static token", () => {
     });
   });
 
-  test("a server that rejects the token leaves the tools empty; refreshTools says so", async () => {
+  test("a server that rejects the token is not registered, and the refusal says why", async () => {
     const context = setup({ remote: { oauth: false } });
-    const created = await context.service.create(admin, {
-      name: "tracker",
-      url: FAKE_MCP_URL,
-      auth_kind: "bearer",
-      token: FAKE_TOKEN,
-    });
-    expect(created.tools).toEqual([]);
     expect(
-      await refusal(context.service.refreshTools(admin, created.id)),
-    ).toEqual({
-      code: "BAD_REQUEST",
-      reason: "unauthorized",
-    });
+      await refusal(
+        context.service.create(admin, {
+          name: "tracker",
+          url: FAKE_MCP_URL,
+          auth_kind: "bearer",
+          token: FAKE_TOKEN,
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "unauthorized" });
+    expect(await context.memory.store.list(WORKSPACE)).toEqual([]);
   });
 
   test("a registration whose tools cannot be stored leaves no server behind", async () => {
@@ -1060,7 +1058,7 @@ describe("static token", () => {
   });
 
   test("a second server of the same name, and a member no longer managing", async () => {
-    const context = setup({ remote: { oauth: false } });
+    const context = setup({ remote: { oauth: false, accepted: [FAKE_TOKEN] } });
     const body = {
       name: "tracker",
       url: FAKE_MCP_URL,
@@ -1424,14 +1422,15 @@ describe("the address check before a server is stored", () => {
     const context = setup({ remote: { oauth: false, anonymous: true } });
     const leftover = async (name: string, kind: string) => {
       const created = await context.service.create(admin, {
-        ...bearerBody,
         name,
+        url: FAKE_MCP_URL,
+        auth_kind: "none",
       });
       const stored = context.memory.stored(created.id);
       if (!stored) throw new Error("the server is not stored");
       stored.record.authKind = kind as "none";
+      stored.bearer = "x".repeat(12);
       stored.access = "y".repeat(12);
-      expect(stored.bearer).not.toBeNull();
       return created.id;
     };
     const none = await leftover("deepwiki", "none");

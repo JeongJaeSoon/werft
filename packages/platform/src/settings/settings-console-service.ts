@@ -31,17 +31,16 @@ import {
   BILLING_NONE_ENDPOINT_MESSAGE,
   billingFitsEndpoint,
   type CatalogConnection,
-  CatalogCredentialError,
   type CatalogProviderConfig,
   CONNECTION_ENDPOINT_DEFAULTS,
   type ConnectionNetwork,
   connectionKindOf,
   connectionNetworkOf,
+  credentialProblem,
   isRegisteredGitHubApp,
   listProviderModels,
   MIN_CREDENTIAL_BYTES,
   ModelDiscoveryError,
-  resolveCredential,
 } from "../catalog/index.ts";
 import {
   type InstallationHostsCause,
@@ -170,25 +169,15 @@ function modelBillingView(
  * read. Counted in characters too, so the last four the console shows never
  * give away half of it.
  */
-function headerValue(kind: SettingsKind, id: string, value: string): string {
-  const path = `connections.${id}.auth`;
-  const ref = { stored: `${kind}:${id}` };
-  try {
-    resolveCredential(path, ref, () => value);
-    if ([...value].length < MIN_CREDENTIAL_BYTES) {
-      throw new CatalogCredentialError(
-        path,
-        ref,
-        `is shorter than ${MIN_CREDENTIAL_BYTES} characters`,
-      );
-    }
-  } catch (error) {
-    if (!(error instanceof CatalogCredentialError)) throw error;
-    throw new SessionServiceError("BAD_REQUEST", error.message, undefined, {
-      reason_code: "invalid_entry",
-    });
-  }
-  return value;
+function headerValue(value: string): string {
+  const problem =
+    [...value].length < MIN_CREDENTIAL_BYTES
+      ? `is shorter than ${MIN_CREDENTIAL_BYTES} characters`
+      : credentialProblem(value);
+  if (problem === null) return value;
+  throw new SessionServiceError("BAD_REQUEST", `value: ${problem}`, undefined, {
+    reason_code: "invalid_entry",
+  });
 }
 
 /** Asking a connection's provider which models it serves. */
@@ -358,18 +347,6 @@ export function createSettingsConsoleService(deps: {
       .map(({ item }) => item);
   }
 
-  function invalid(error: unknown): never {
-    if (error instanceof SettingsDocumentError) {
-      throw new SessionServiceError(
-        "BAD_REQUEST",
-        error.message.replace(/^The settings document is invalid: /, ""),
-        undefined,
-        { reason_code: "invalid_entry" },
-      );
-    }
-    throw error;
-  }
-
   function parsedConnection(
     id: string,
     entry: Record<string, unknown>,
@@ -382,7 +359,17 @@ export function createSettingsConsoleService(deps: {
         repositories: {},
       });
     } catch (error) {
-      invalid(error);
+      if (!(error instanceof SettingsDocumentError)) throw error;
+      // The request has the entry's fields at its top, `auth.kind` as one.
+      throw new SessionServiceError(
+        "BAD_REQUEST",
+        error.message
+          .replace(/^The settings document is invalid: /, "")
+          .replaceAll(`connections.${id}.`, "")
+          .replaceAll("auth.kind:", "auth_kind:"),
+        undefined,
+        { reason_code: "invalid_entry" },
+      );
     }
     return {
       kind: "connection",
@@ -463,7 +450,7 @@ export function createSettingsConsoleService(deps: {
       async () => {
         const actor = personOf(caller);
         const entry = add();
-        const checked = headerValue(kind, entry.id, value);
+        const checked = headerValue(value);
         if (!deps.secretStoreOn) throw SECRET_STORE_OFF();
         return { actor, entry, checked, as: await registered?.(entry) };
       },
@@ -490,7 +477,6 @@ export function createSettingsConsoleService(deps: {
    * every call after.
    */
   async function networkOf(
-    id: string,
     provider: Provider,
     acknowledged: boolean,
   ): Promise<
@@ -505,26 +491,25 @@ export function createSettingsConsoleService(deps: {
       ) {
         throw installationHostsRefusal(
           { ...judged, problem: judged.problem },
-          (unknown) =>
-            `connections.${id}.endpoint: ${unknown}; nothing was saved`,
+          (unknown) => `endpoint: ${unknown}; nothing was saved`,
         );
       }
       throw judged.problem === "unreachable"
         ? refused(
             "endpoint_unreachable",
-            `connections.${id}.endpoint: the name did not resolve; nothing was saved`,
+            `endpoint: the name did not resolve; nothing was saved`,
             "BACKEND_UNAVAILABLE",
           )
         : refused(
             "address_not_allowed",
-            `connections.${id}.endpoint: resolves to an address a connection may never reach`,
+            `endpoint: resolves to an address a connection may never reach`,
           );
     }
     if (judged.network === "private") {
       if (!acknowledged) {
         throw refused(
           "private_address_unacknowledged",
-          `connections.${id}.endpoint: is on the internal network. Werft sends this server each session's whole conversation and this connection's key; send acknowledge_private: true once you have checked it is a model server you run`,
+          `endpoint: is on the internal network. Werft sends this server each session's whole conversation and this connection's key; send acknowledge_private: true once you have checked it is a model server you run`,
         );
       }
       return { network: "private", acknowledgedPrivate: true };
@@ -532,13 +517,13 @@ export function createSettingsConsoleService(deps: {
     if (new URL(provider.endpoint).protocol !== "https:") {
       throw refused(
         "url_insecure",
-        `connections.${id}.endpoint: plain http is only for an endpoint on the internal network`,
+        `endpoint: plain http is only for an endpoint on the internal network`,
       );
     }
     if (provider.billing === "none") {
       throw refused(
         "invalid_entry",
-        `connections.${id}.billing: billing none needs an endpoint on the internal network`,
+        `billing: billing none needs an endpoint on the internal network`,
       );
     }
     return { network: "public", acknowledgedPrivate: false };
@@ -768,7 +753,7 @@ export function createSettingsConsoleService(deps: {
           ) {
             throw new SessionServiceError(
               "BAD_REQUEST",
-              `connections.${request.id}.billing: ${BILLING_NONE_ENDPOINT_MESSAGE}`,
+              `billing: ${BILLING_NONE_ENDPOINT_MESSAGE}`,
               undefined,
               { reason_code: "invalid_entry" },
             );
@@ -778,7 +763,6 @@ export function createSettingsConsoleService(deps: {
         request.value,
         (add) =>
           networkOf(
-            request.id,
             add.entry as Provider,
             request.acknowledge_private === true,
           ),
@@ -804,11 +788,7 @@ export function createSettingsConsoleService(deps: {
       }
       return onRow(caller, kind, id, async (actor) => {
         if (kind !== "repository") {
-          return store.setValue(
-            { kind, id },
-            headerValue(kind, id, value),
-            actor,
-          );
+          return store.setValue({ kind, id }, headerValue(value), actor);
         }
         const row = (await store.listRows("repository")).find(
           (listed) => listed.id === id,

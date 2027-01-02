@@ -357,11 +357,13 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   /**
    * Reads the tool list with the subject's stored credential, for that
    * subject's list; a failure, or a connection that changed meanwhile,
-   * leaves the list as it was.
+   * leaves the list as it was. With `mustSignIn`, a server that refuses the
+   * credential is a failure of the caller's own.
    */
   async function readTools(
     record: WorkspaceMcpServerRecord,
     { check, subject }: { check: ManagerCheck | null } & Omit<Writer, "check">,
+    mustSignIn = false,
   ): Promise<WorkspaceMcpServerRecord> {
     let credential: WorkspaceMcpCredential | null;
     try {
@@ -385,25 +387,34 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       });
       return saved.outcome === "saved" ? saved.record : record;
     } catch (error) {
-      if (error instanceof WorkspaceMcpRemoteError) return record;
+      if (
+        error instanceof WorkspaceMcpRemoteError &&
+        !(mustSignIn && error.reason === "unauthorized")
+      ) {
+        return record;
+      }
       throw error;
     }
   }
 
   /**
    * The first read of a new server's tools. A failure that is not the
-   * server's own would leave it connected and never read, so the
-   * registration is undone before the failure goes on.
+   * server's own would leave it connected and never read, and one that
+   * refuses the credential is not connected at all, so the registration is
+   * undone before the failure goes on.
    */
   async function readNewServer(
     record: WorkspaceMcpServerRecord,
     check: ManagerCheck,
   ): Promise<WorkspaceMcpServerRecord> {
     try {
-      return await readTools(record, {
-        check,
-        subject: WORKSPACE_MCP_WORKSPACE,
-      });
+      return await remoteCall(() =>
+        readTools(
+          record,
+          { check, subject: WORKSPACE_MCP_WORKSPACE },
+          record.authKind === "bearer",
+        ),
+      );
     } catch (error) {
       await store
         .delete({

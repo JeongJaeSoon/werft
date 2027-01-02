@@ -47,6 +47,7 @@ export {
 export { CONNECTION_KINDS, connectionKindOf } from "./connection-kinds.ts";
 export {
   CatalogCredentialError,
+  credentialProblem,
   credentialRefOf,
   MIN_CREDENTIAL_BYTES,
   resolveCredential,

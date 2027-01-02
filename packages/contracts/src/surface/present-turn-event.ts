@@ -17,6 +17,8 @@ import {
   eventToolResult,
   eventTurnEnd,
   type LostBranches,
+  type McpServerLeftOutFor,
+  mcpServerLeftOutOf,
   pullRequestFoundOf,
   replacedBaseOf,
   stashLeftOutOf,
@@ -156,6 +158,7 @@ export type TurnEventMessageKey =
   | "session.event.backgroundTasksStopped.workerChange"
   | "session.event.backgroundTasksStopped.workerGone"
   | "session.event.catalogMcpSkipped"
+  | `session.event.mcpServerLeftOut.${McpServerLeftOutFor}`
   | "session.event.lookAroundInterjected"
   | "session.event.noApprover"
   | "session.event.noApproverChannel"
@@ -659,6 +662,15 @@ export function githubActionFailureOf(
   ];
 }
 
+const MCP_SERVER_LEFT_OUT_KEY: Record<
+  McpServerLeftOutFor,
+  TurnEventMessageKey
+> = {
+  no_answer: "session.event.mcpServerLeftOut.no_answer",
+  account: "session.event.mcpServerLeftOut.account",
+  not_allowed: "session.event.mcpServerLeftOut.not_allowed",
+};
+
 function system(data: Record<string, unknown>): TurnEventPresentation {
   const label = message("session.event.kind.system");
   const engine = eventEngineEvent(data);
@@ -980,6 +992,17 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         summary: [
           message("session.event.catalogMcpSkipped", {
             server: clip(data.server),
+          }),
+        ],
+      };
+    }
+    const leftOut = mcpServerLeftOutOf(data);
+    if (leftOut !== null) {
+      return {
+        label,
+        summary: [
+          message(MCP_SERVER_LEFT_OUT_KEY[leftOut.why], {
+            server: clip(leftOut.server),
           }),
         ],
       };

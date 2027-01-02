@@ -148,6 +148,25 @@ describe("parseSettingsDocument", () => {
     }
   });
 
+  test("every problem of a document is named by its whole path", () => {
+    const entry = {
+      kind: "anthropic",
+      endpoint: "https://api.anthropic.invalid",
+      auth: { kind: "bearer", stored: true },
+    };
+    let said = "";
+    try {
+      parseSettingsDocument({
+        version: 1,
+        connections: { one: entry, two: entry },
+      });
+    } catch (error) {
+      said = String(error);
+    }
+    expect(said).toContain("connections.one.auth.kind: ");
+    expect(said).toContain("; connections.two.auth.kind: ");
+  });
+
   test("a profiles block from before their removal says what to do", () => {
     expect(() => parseSettingsDocument({ ...DOCUMENT, profiles: {} })).toThrow(
       /`profiles` is no longer part of a settings document.*connections\.<id>\.models/,
