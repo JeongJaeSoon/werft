@@ -84,7 +84,7 @@
             "elements": [
               {
                 "emoji": false,
-                "text": "werft.example.invalid",
+                "text": "Sent because it concerns you · werft.example.invalid",
                 "type": "plain_text"
               }
             ],
@@ -189,7 +189,7 @@
             "elements": [
               {
                 "emoji": false,
-                "text": "werft.example.invalid",
+                "text": "自分に関することのため通知 · werft.example.invalid",
                 "type": "plain_text"
               }
             ],
@@ -294,7 +294,7 @@
             "elements": [
               {
                 "emoji": false,
-                "text": "werft.example.invalid",
+                "text": "내 일이라 알림 · werft.example.invalid",
                 "type": "plain_text"
               }
             ],

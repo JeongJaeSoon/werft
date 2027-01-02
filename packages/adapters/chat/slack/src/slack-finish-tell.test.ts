@@ -76,7 +76,7 @@ describe("telling who asked to be told", () => {
     ["ja", "Ops が依頼された作業を終えました", "結果を見る"],
     ["en", "Ops finished what you asked for", "See the result"],
   ] as const)(
-    "a direct message in their language (%s) with a link and nothing more",
+    "a direct message in their language (%s) with a link and why they got it",
     async (theirs, text, link) => {
       locale = theirs;
       expect(await sweep()).toEqual({ told: 1 });
@@ -89,7 +89,7 @@ describe("telling who asked to be told", () => {
           body: { text, finished: { channel_id: "C0OPS" } },
         },
       ]);
-      expect(sent[0]?.body.blocks).toHaveLength(1);
+      expect(sent[0]?.body.blocks).toHaveLength(2);
       expect(JSON.stringify(sent[0]?.body.blocks)).toContain(
         JSON.stringify({ type: "link", url: permalink, text: link }),
       );

@@ -195,6 +195,7 @@ async function drawChoice(
           workspaceName: notice?.workspace ?? null,
           accounts: {},
           consoleOrigin,
+          as: claim.body.approver_as,
           guard,
         },
       ),

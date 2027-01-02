@@ -6,6 +6,7 @@ import {
   type Notice,
   type NoticePart,
   noticeText,
+  noticeWhy,
 } from "@werft-ai/contracts/notices";
 import type { SurfaceOutboxBody } from "@werft-ai/platform";
 import { withDockerActions } from "./slack-docker-block.ts";
@@ -21,6 +22,8 @@ export type SlackNoticeAbout = {
   accounts: Readonly<Record<string, string>>;
   /** The console; null where it has no address, and no link then. */
   consoleOrigin: string | null;
+  /** Whom its reader is told as, where the notice itself does not say. */
+  as?: SurfaceOutboxBody["approver_as"];
   /** A last pass over each piece of text. */
   guard?: ((text: string) => string) | undefined;
 };
@@ -109,6 +112,7 @@ export function slackPersonNoticeRowBlocks(
     workspaceName: notice.workspace ?? null,
     accounts: notice.accounts ?? {},
     consoleOrigin: notice.origin ?? null,
+    as: body.approver_as,
     guard,
   });
   return withDockerActions(blocks, body, locale);
@@ -159,6 +163,7 @@ export function slackPersonNotice(
     links.map(({ label, url }) => section({ type: "link", url, text: label })),
   ].filter((group) => group.length > 0);
   const foot = [
+    noticeWhy(notice, about.locale, about.as),
     about.workspaceName,
     consoleOrigin && new URL(consoleOrigin).host,
     drawn.ref && `${NOTICE_REF[about.locale]} ${drawn.ref}`,
@@ -172,9 +177,7 @@ export function slackPersonNotice(
           index === 0 ? group : [section(text("\n")), ...group],
         ),
       },
-      ...(foot.length === 0
-        ? []
-        : [{ type: "context", elements: [plain(foot.join(" · "))] }]),
+      { type: "context", elements: [plain(foot.join(" · "))] },
     ],
   };
 }
