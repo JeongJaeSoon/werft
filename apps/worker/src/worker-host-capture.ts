@@ -7,6 +7,7 @@ import type {
 import {
   BACKGROUND_TASKS_STOPPED_SUBTYPE,
   SEAT_HANDOVER_REASON,
+  SESSION_PAUSE_REASON,
   STOPPED_SUBAGENT,
   TURN_INTERRUPT_REASON,
   WORKER_CHANGE_REASON,
@@ -59,6 +60,8 @@ export type OwedCaptureDeps = {
   readonly mirrorError: string | undefined;
   readonly options: WorkerHostOptions;
   readonly ownerLost: boolean;
+  /** The pauses the platform asked for, to park a turn. */
+  readonly parksTaken: ReadonlySet<string>;
   readonly pauseControl: string | undefined;
   readonly publisher: EventPublisher | undefined;
   readonly scope: WorkerScope;
@@ -81,6 +84,8 @@ export type StopAskedFor =
   | typeof SEAT_HANDOVER_REASON
   | typeof TURN_INTERRUPT_REASON
   | typeof WORKER_CHANGE_REASON;
+
+type StopReason = StopAskedFor | typeof SESSION_PAUSE_REASON;
 
 /** Why an idle worker goes: what the gateway asked it for, or idleness. */
 function idleStopReason(asked: StopAskedFor | null, idleMs: number): string {
@@ -113,6 +118,8 @@ export class OwedCapture {
   private drainCapturing = false;
   /** The background_tasks_stopped notice went out for this attempt. */
   private backgroundStopAnnounced = false;
+  /** The pause one went out for, as a worker may run on after any number. */
+  private pauseStopAnnounced: string | undefined;
   /** One went out with an interrupted turn, and may not be stored yet. */
   private interruptNoticeSent = false;
   /**
@@ -169,11 +176,21 @@ export class OwedCapture {
   ): Promise<Captured> {
     if (ended.cut) return this.captureCut(run);
     if (ended.parked !== null) {
-      return this.captureStopping(run, WORKER_CHANGE_REASON, ended.parked);
+      return this.captureStopping(run, this.pauseReason, ended.parked);
     }
     return ended.interrupted
       ? this.captureStopping(run, TURN_INTERRUPT_REASON)
       : this.capture(run);
+  }
+
+  /** Why work is stopped for the pause there is, or for a park without one. */
+  private get pauseReason():
+    | typeof SESSION_PAUSE_REASON
+    | typeof WORKER_CHANGE_REASON {
+    const { parksTaken, pauseControl } = this.deps;
+    return pauseControl === undefined || parksTaken.has(pauseControl)
+      ? WORKER_CHANGE_REASON
+      : SESSION_PAUSE_REASON;
   }
 
   /**
@@ -209,7 +226,7 @@ export class OwedCapture {
    */
   private async captureStopping(
     run: AgentRun,
-    reason: StopAskedFor,
+    reason: StopReason,
     workerState?: WorkerCheckpointState,
   ): Promise<Captured> {
     const first = await this.capture(run, workerState);
@@ -218,7 +235,7 @@ export class OwedCapture {
     if (below === undefined) return first;
     // The drain this turn is cut for waits for its save.
     const outer = this.drainCapturing;
-    this.drainCapturing = outer || reason === WORKER_CHANGE_REASON;
+    this.drainCapturing = outer || reason !== TURN_INTERRUPT_REASON;
     try {
       await this.stopBackground(run, below, reason);
     } finally {
@@ -865,16 +882,29 @@ export class OwedCapture {
   }
 
   /**
+   * Stops the background tasks that keep a turn which waits on a person from
+   * being parked for a pause: it would else wait for them, and then for the
+   * person.
+   */
+  async stopToPark(run: AgentRun): Promise<void> {
+    if ((run.backgroundTasks?.() ?? []).length === 0) return;
+    const below = await this.descendantsNow();
+    if (below === undefined) return;
+    await this.stopBackground(run, below, SESSION_PAUSE_REASON);
+  }
+
+  /**
    * The save a pause or a close is refused for, tried again on the idle
-   * exit's times while the refusal stands: storage that comes back ends the
-   * hold with no one having to resume the session.
+   * exit's times while the refusal stands, with the background work that held
+   * out stopped again: storage that comes back ends the hold with no one
+   * having to resume the session.
    */
   async retryForPause(run: AgentRun): Promise<void> {
     const owed = this.owed;
     if (owed === undefined || this.deps.stopping !== undefined) return;
     if (owed.idleRetryAt !== undefined) {
       if (performance.now() < owed.idleRetryAt) return;
-      await this.captureOwed(run, "between_turns");
+      await this.captureOwedAtOnce(run, "pause");
     }
     if (this.owed === owed) this.retryLater(owed);
   }
@@ -987,7 +1017,7 @@ export class OwedCapture {
   private async stopBackground(
     run: AgentRun,
     below: number[],
-    reason?: StopAskedFor,
+    reason?: StopReason,
   ): Promise<void> {
     const engines = this.deps.options.engines;
     const config = this.outsideTurn;
@@ -1071,20 +1101,32 @@ export class OwedCapture {
       ];
       return;
     }
-    // A worker goes once, but may run on after any number of interrupts.
+    // A worker goes once, but may run on after any number of interrupts and
+    // pauses.
     const interrupted = reason === TURN_INTERRUPT_REASON;
-    if (
-      below.length + subagents > 0 &&
-      (interrupted || !this.backgroundStopAnnounced)
-    ) {
+    const pause =
+      reason === SESSION_PAUSE_REASON ? this.deps.pauseControl : undefined;
+    const announced =
+      pause === undefined
+        ? this.backgroundStopAnnounced
+        : this.pauseStopAnnounced === pause;
+    const { turn } = this.deps;
+    const openTurn = turn?.closed === false ? turn.turnId : null;
+    if (below.length + subagents > 0 && (interrupted || !announced)) {
       if (interrupted) this.interruptNoticeSent = true;
+      else if (pause !== undefined) this.pauseStopAnnounced = pause;
       else this.backgroundStopAnnounced = true;
       const named = [...new Set([...this.cutShortCommands, ...commands])];
       this.cutShortCommands = [];
+      const at = interrupted
+        ? `:${this.deps.scope.turn_id ?? `after:${this.lastFinalizedTurnId}`}`
+        : pause === undefined
+          ? ""
+          : `:pause:${pause}`;
       this.deps.publisher?.publish(
         [
           {
-            id: `background-stopped:${this.deps.scope.attempt_id}${interrupted ? `:${this.deps.scope.turn_id ?? `after:${this.lastFinalizedTurnId}`}` : ""}`,
+            id: `background-stopped:${this.deps.scope.attempt_id}${at}`,
             event: "system",
             data: {
               type: "system",
@@ -1094,9 +1136,11 @@ export class OwedCapture {
             },
           },
         ],
-        null,
+        openTurn,
       );
     }
+    // A turn still open is saved as it ends.
+    if (openTurn !== null) return;
     const turnId = this.lastFinalizedTurnId;
     if (this.owed === undefined && turnId !== undefined) {
       this.owed = { turnId, mode: "quiet", failures: 0, holdSpent: false };
@@ -1129,12 +1173,14 @@ export class OwedCapture {
 
   /**
    * Takes what the last finalized turn is owed with background work stopped
-   * at once, no grace; tried once, as the caller goes either way.
+   * at once, no grace; tried once, as the caller goes either way, or tries
+   * again by itself (a pause, retryForPause).
    */
   async captureOwedAtOnce(
     run: AgentRun,
-    askedBy: "gateway" | "signal",
+    askedBy: "gateway" | "pause" | "signal",
   ): Promise<void> {
+    const kind = askedBy === "pause" ? "between_turns" : "before_idle_exit";
     this.oweForOutput();
     const owed = this.owed;
     if (owed === undefined) return;
@@ -1149,17 +1195,21 @@ export class OwedCapture {
     let capturedFrom: number | undefined;
     try {
       if (below.length > 0 || (run.backgroundTasks?.() ?? []).length > 0) {
-        await this.stopBackground(run, below);
+        await this.stopBackground(
+          run,
+          below,
+          this.deps.pauseControl === undefined ? undefined : this.pauseReason,
+        );
       } else {
         await this.untilQuiet(run);
       }
       if (this.halted) return;
       capturedFrom = performance.now();
       this.captureCutInto = false;
-      await this.captureOwed(run, "before_idle_exit");
+      await this.captureOwed(run, kind);
       if (this.captureCutInto && !this.halted) {
         await this.untilQuiet(run);
-        if (!this.halted) await this.captureOwed(run, "before_idle_exit");
+        if (!this.halted) await this.captureOwed(run, kind);
       }
     } finally {
       // Whether the stop grace is long enough: the capture gets only what

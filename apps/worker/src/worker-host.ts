@@ -317,6 +317,7 @@ export class WorkerHost {
       get ownerLost() {
         return host.ownerLost;
       },
+      parksTaken: this.parksTaken,
       get pauseControl() {
         return host.pauseControl;
       },
@@ -1077,7 +1078,7 @@ export class WorkerHost {
       // Between turns, the one safe boundary a pause waits for.
       if (this.pauseControl !== undefined) {
         // The release is refused while the last turn has no checkpoint.
-        await this.owedCapture.captureOwed(run, "between_turns");
+        await this.owedCapture.captureOwedAtOnce(run, "pause");
         if (this.stopping !== undefined || this.pauseControl === undefined) {
           continue;
         }
@@ -1164,6 +1165,7 @@ export class WorkerHost {
       blocker: (run, turn) => this.parkBlocker(run, turn),
       blockedNow: (run, turn) => this.parkBlockedNow(run, turn),
       cut: (run, turn) => this.cutForPark(run, turn, control.control_id),
+      stopBackground: (run) => this.owedCapture.stopToPark(run),
       rest: () =>
         this.untilAbandoned(
           this.sleep(this.options.timeouts.answerPollIntervalMs),
@@ -1173,14 +1175,12 @@ export class WorkerHost {
   }
 
   /**
-   * The turn is finished and finalized with its checkpoint; asking the
-   * coordinator to commit the pause is the release itself. Everything the
-   * attempt owes goes out first, since nothing it writes lands afterwards.
+   * Asking the coordinator to commit the pause is the release itself: what
+   * the attempt owes goes out first, as nothing it writes lands afterwards.
    * A refusal for want of a safe checkpoint keeps the lease and the engine:
-   * the session stays pausing and shows why, the save is tried again, and the
-   * release is asked every heartbeat interval until it commits or something
-   * else stops this attempt. Once the pause is not the open one (resumed, or
-   * replaced) the answer is REQUEST_STALE and the input loop goes on.
+   * the save is tried again, and the release is asked every heartbeat until it
+   * commits or something else stops this attempt. Once the pause is not the
+   * open one the answer is REQUEST_STALE and the input loop goes on.
    */
   private async commitPause(
     run: AgentRun,
