@@ -149,7 +149,7 @@ reader_on() {
     "$(docker inspect "$(cid postgres)" --format '{{.Config.Image}}')" infinity >/dev/null
 }
 reader() { # <label> <wanted>
-  check "$1: a container of one's own on default finds postgres" "$(docker exec rehearsal-reader pg_isready -q -t 5 -h postgres 2>/dev/null && echo yes || echo no)" "$2"
+  check "$1: a container of one's own on default finds postgres" "$(docker exec rehearsal-reader pg_isready -q -t 5 -U postgres -d sessions -h postgres 2>/dev/null && echo yes || echo no)" "$2"
 }
 probe_on() {
   nohup setsid bash "$W/.github/upgrade-rehearsal/probe.sh" "$PROJECT" "$R/probe" >/dev/null 2>&1 &
