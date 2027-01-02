@@ -103,24 +103,27 @@ function AccessPick({
   }
   const others = viewOnly.ids.filter((one) => one !== id);
   return (
-    <NativeSelect
-      size="sm"
-      aria-label={t("session.shareChange.access", { name })}
-      value={viewOnly.ids.includes(id) ? "view" : "continue"}
-      disabled={disabled}
-      onChange={(event) =>
-        viewOnly.onChange(
-          event.target.value === "view" ? [...others, id] : others,
-        )
-      }
-    >
-      <NativeSelectOption value="continue">
-        {t("session.shareChange.continue")}
-      </NativeSelectOption>
-      <NativeSelectOption value="view">
-        {t("session.shareChange.view")}
-      </NativeSelectOption>
-    </NativeSelect>
+    // A dropdown in a window fills its line; this one leaves it to the name.
+    <div className="flex-none">
+      <NativeSelect
+        size="sm"
+        aria-label={t("session.shareChange.access", { name })}
+        value={viewOnly.ids.includes(id) ? "view" : "continue"}
+        disabled={disabled}
+        onChange={(event) =>
+          viewOnly.onChange(
+            event.target.value === "view" ? [...others, id] : others,
+          )
+        }
+      >
+        <NativeSelectOption value="continue">
+          {t("session.shareChange.continue")}
+        </NativeSelectOption>
+        <NativeSelectOption value="view">
+          {t("session.shareChange.view")}
+        </NativeSelectOption>
+      </NativeSelect>
+    </div>
   );
 }
 
