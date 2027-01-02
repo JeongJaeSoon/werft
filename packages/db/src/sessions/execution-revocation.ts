@@ -4,9 +4,12 @@ import type {
   ExecutionRevocationInput,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { transactionWithBindingRetry } from "../control-shared.ts";
+import {
+  OPEN_TURN_STATUSES,
+  transactionWithBindingRetry,
+} from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { attempts, sessions, workerCredentials } from "../schema.ts";
+import { attempts, sessions, turns, workerCredentials } from "../schema.ts";
 import {
   controlClock,
   earliestUnknownTurn,
@@ -111,6 +114,16 @@ export async function revokeExecutionAtomic(
     }
     const now = controlClock(input.now, startedAt);
 
+    const [stopped] = await tx
+      .select({ id: turns.id })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.sessionId, sessionId),
+          inArray(turns.status, OPEN_TURN_STATUSES),
+        ),
+      )
+      .limit(1);
     const { pendingKill, inputWait } = await stopExecution(tx, session, {
       now,
       by: "execution revocation",
@@ -198,7 +211,9 @@ export async function revokeExecutionAtomic(
         execution_id: session.executionId,
         receipt_id: receiptId,
       },
-      turnRowId: null,
+      // The turn it stopped, which may end for its worker's own reason: read
+      // from here once the stop is lifted (answeredUnsaved).
+      turnRowId: stopped?.id ?? null,
       now,
     });
     return {

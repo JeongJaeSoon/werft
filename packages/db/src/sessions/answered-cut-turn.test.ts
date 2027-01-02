@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import {
+  type SessionCatalog,
+  WORKER_LEASE_LOST_END_REASON,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -47,6 +51,10 @@ import {
   ANSWERED_INPUTS_LINE,
 } from "./cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
+import {
+  restoreExecutionAtomic,
+  revokeExecutionAtomic,
+} from "./execution-revocation.ts";
 
 /**
  * A turn whose engine gave its last answer and ended it well, before the
@@ -438,6 +446,73 @@ describe("the answer of a turn is not told", () => {
       .set({ status: "failed", terminalReason: "worker_gone" })
       .where(eq(turns.sessionId, run.sessionId));
     await unsaid(run);
+  });
+
+  const stopOf = (run: Run) => ({
+    sessionId: run.sessionId,
+    reason: "unwanted work",
+    now: new Date(),
+  });
+
+  test.each([
+    ["its worker's lease ran out", true],
+    ["its worker went away", false],
+  ])(
+    "where its session was emergency-stopped before it ended, lifted since or not, and %s",
+    async (_, leaseLost) => {
+      const run = await firstRun();
+      await threadOf(run.sessionId);
+      await say(run, answering("It is 1,204."));
+      const endReason = leaseLost ? WORKER_LEASE_LOST_END_REASON : undefined;
+      if (endReason !== undefined)
+        await db
+          .update(attempts)
+          .set({ leaseExpiresAt: fromDbNow(-1_000), endReason })
+          .where(eq(attempts.id, run.scope.attempt_id));
+      expect(await revokeExecutionAtomic(db, stopOf(run))).toMatchObject({
+        outcome: "revoked",
+      });
+      await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+        executionId: run.executionId,
+        now: new Date(),
+        ...(endReason === undefined ? {} : { endReason }),
+      });
+      const untold = async () => {
+        expect(
+          (await publicTurn(run.sessionId))?.answer_not_saved,
+        ).toBeUndefined();
+        expect(
+          await turnAnsweredUnsaved(db, {
+            sessionId: run.sessionId,
+            sequence: 1,
+          }),
+        ).toBe(false);
+        for (const turn of await owed())
+          expect(turn).toMatchObject({ answered: false, said: 0 });
+      };
+      await untold();
+      expect(await restoreExecutionAtomic(db, stopOf(run))).toMatchObject({
+        outcome: "restored",
+      });
+      await untold();
+      await db
+        .update(turns)
+        .set({ status: "failed", terminalReason: "worker_ownership_lost" })
+        .where(eq(turns.sessionId, run.sessionId));
+      await unsaid(run);
+    },
+  );
+
+  test("but is where the emergency stop came after it ended", async () => {
+    const run = await firstRun();
+    await threadOf(run.sessionId);
+    await say(run, answering("It is 1,204."));
+    await goneAway(run);
+    expect(await revokeExecutionAtomic(db, stopOf(run))).toMatchObject({
+      outcome: "revoked",
+    });
+    expect((await publicTurn(run.sessionId))?.answer_not_saved).toBe(true);
+    expect(await owed()).toEqual([{ turnId: 1, answered: true, said: 3 }]);
   });
 
   test("where an earlier release has it run again already: that run answers", async () => {

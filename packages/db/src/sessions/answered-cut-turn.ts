@@ -3,6 +3,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { EXECUTION_REVOKED } from "./execution-revocation.ts";
 import { LOST_TURN_REASONS, stopAskedOf } from "./session-rest.ts";
 import {
   finalAnswers,
@@ -17,15 +18,17 @@ import {
  * save: its work is not saved, and its answer stands. Read from the turn's
  * stored events alone, so a turn whose end is not among them is as any other
  * that was cut off. Not where somebody asked for the turn to stop, nor where
- * the platform has it run again: that run answers.
+ * its session was emergency-stopped before it ended, lifted since or not, nor
+ * where the platform has it run again: that run answers.
  *
  * A function: these modules import each other, so none may read another's
  * value as it loads.
  */
 export const answeredUnsaved = (turn: SQL) => {
-  const [said, end, again] = [
+  const [said, end, stop, again] = [
     sql.raw("said"),
     sql.raw("fin"),
+    sql.raw("stop"),
     sql.raw("again"),
   ];
   // Neither a subagent's words nor what the engine said after the turn.
@@ -49,6 +52,10 @@ export const answeredUnsaved = (turn: SQL) => {
             btrim(${readField(said, "text")} #>> '{}', ${JS_WHITESPACE}) <> '')
         ORDER BY ${said}.source_sequence DESC LIMIT 1), false)
       AND NOT ${stopAskedOf(turn)}
+      AND NOT EXISTS (SELECT 1 FROM events ${stop}
+        WHERE ${stop}.session_id = ${turn}.session_id
+          AND ${stop}.turn_id = ${turn}.id AND ${stop}.type = 'system'
+          AND ${stop}.payload ->> 'subtype' = ${EXECUTION_REVOKED})
       AND NOT EXISTS (SELECT 1 FROM turns ${again}
         WHERE ${again}.session_id = ${turn}.session_id
           AND ${again}.prepended_turn = ${turn}.sequence
