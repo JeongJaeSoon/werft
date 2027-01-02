@@ -69,7 +69,13 @@ integration("deleting a removed install's rows, on PostgreSQL", () => {
         message: "asked",
         status: "completed",
         channel: "slack",
-        slackMessage: { team_id: thread.teamId, channel_id: "C1", ts: "2.1" },
+        slackMessage: {
+          team_id: thread.teamId,
+          channel_id: "C1",
+          ts: "2.1",
+          thread_ts: null,
+          permalink: null,
+        },
       })
       .returning({ id: schema.turns.id });
     if (!turn) throw new Error("no turn");

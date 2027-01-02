@@ -37,6 +37,8 @@
 # What every domain's test files reach (testkit imports db, db imports
 # platform), and what bunfig.toml preloads into every test process.
 shared:
+  # testkit holds every transaction on PGlite to the order it states.
+  - docs/architecture/lock-order.md
   - packages/db/
   - packages/observability/
   - packages/platform/
@@ -245,6 +247,7 @@ domains:
       packages/db/src/sessions/achievement-judgments.integration.test.ts: 15
       packages/db/src/sessions/stopped-before-answer.test.ts: 15
     reads_tree:
+      - packages/db/src/sessions/admission-writes.test.ts
       - packages/db/src/sessions/closed-session.test.ts
     paths:
       - packages/db/src/session
@@ -323,6 +326,7 @@ domains:
       apps/control-host/src/api/handoff-confirmation.test.ts: 16
     reads_tree:
       - apps/control-host/src/api/github-work-assembly.test.ts
+      - apps/control-host/src/api/installation/workspace-disk.test.ts
       - apps/control-host/src/api/master-key-loader.test.ts
       - apps/control-host/src/api/openapi-parity.test.ts
       - apps/control-host/src/api/openapi-schema-binding.test.ts
