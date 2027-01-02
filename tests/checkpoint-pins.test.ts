@@ -1284,6 +1284,28 @@ describe("backup → restore re-pin", () => {
       expect(plan).toEqual([]);
     });
 
+    test("fails on a stored output that is there but not as the manifest says", async () => {
+      for (const [stated, problem] of [
+        [{ bytes: 1_000 }, /^FAIL .* part: \d+ bytes, manifest says 1000 /],
+        [{ sha256: "0".repeat(64) }, /^FAIL .* part: sha256 .* != /],
+      ] as const) {
+        const { lines } = await judged({
+          sealed: (manifest) => {
+            const { key } = outputOf(manifest);
+            return claudeCheckpointCodec.encode({
+              ...manifest,
+              outputs: (manifest.outputs ?? []).map((output) =>
+                "key" in output && output.key === key
+                  ? { ...output, ...stated }
+                  : output,
+              ),
+            }).bytes;
+          },
+        });
+        expect(lines).toEqual([expect.stringMatching(problem)]);
+      }
+    });
+
     test("fails on a file of the workspace that is gone", async () => {
       const { lines, manifest, plan } = await judged({
         spoil: (store, manifest) => {
