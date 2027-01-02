@@ -316,6 +316,7 @@ export function createOutcomeRefresher(deps: {
           deletions: pullRequest.deletions,
           changed_files: pullRequest.changedFiles,
           commits: pullRequest.commits,
+          base: pullRequest.base,
           ...(changes === null ? {} : { changes_environment: changes }),
         },
         fileChanges: files?.fileChanges ?? null,

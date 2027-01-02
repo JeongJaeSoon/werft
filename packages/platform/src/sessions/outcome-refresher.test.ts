@@ -186,6 +186,8 @@ describe("whether an open pull request changes the file asked about", () => {
       names: async (page) => (page === 2 ? [SETUP] : files(100)),
     });
     expect(read.changes).toBe(true);
+    // Where it goes is read with it, as it may be changed on GitHub.
+    expect(read.checks).toMatchObject([{ metadata: { base: "main" } }]);
     expect(read.listed).toEqual([
       [7, 1],
       [7, 2],

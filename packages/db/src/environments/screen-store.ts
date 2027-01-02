@@ -12,7 +12,12 @@ import { DB_NOW } from "../db-clock.ts";
 import { repositoriesOfAgents } from "../github/index.ts";
 import { openPullRequest, shownTo } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
-import { pendingRequests, sessions, turns } from "../schema.ts";
+import {
+  catalogRepositories,
+  pendingRequests,
+  sessions,
+  turns,
+} from "../schema.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { readEnvironments } from "./facts.ts";
@@ -59,12 +64,17 @@ const atIt = sql`(
 // read of its state notes (outcome-refresher.ts): null until it is known.
 const changesSetup = sql`(o.metadata ->> 'changes_environment')::boolean`;
 
+// Merged anywhere else, it changes nothing of what is prepared.
+const toRegistered = sql`o.metadata ->> 'base' = (
+  SELECT ${catalogRepositories.branch} FROM ${catalogRepositories}
+  WHERE ${catalogRepositories.id} = o.repository_id)`;
+
 /**
  * An open pull request of the joined session may yet prove to be one. It is
  * waited for while the session goes on, and no longer than a person is.
  */
 const mayPropose = sql`((${atWork} OR ${heldForAnswer}) AND EXISTS (
-  ${openPullRequest(sql`${changesSetup} IS NULL AND o.created_at > now()
+  ${openPullRequest(sql`${toRegistered} AND ${changesSetup} IS NULL AND o.created_at > now()
     - ${ENVIRONMENT_ASK_WAITS_MS}::double precision * interval '1 millisecond'`)}))`;
 
 /**
@@ -105,7 +115,7 @@ async function readAsked(
         WHERE e.workspace_id = ${workspaceId}::uuid) u
       JOIN ${sessions} ON ${sessions.id} = u.session_id
       CROSS JOIN LATERAL (SELECT u.last AND ${atIt} AS on) at_it
-      LEFT JOIN LATERAL (${openPullRequest(changesSetup)}) o ON true
+      LEFT JOIN LATERAL (${openPullRequest(sql`${toRegistered} AND ${changesSetup}`)}) o ON true
       WHERE NOT ${sessionCleanedUp(sessions.id)}
         AND (o.url IS NOT NULL OR at_it.on OR ${mayPropose})
       ORDER BY u.repository_id, (o.url IS NULL AND NOT at_it.on),

@@ -147,7 +147,7 @@ async function asking(over: { seen?: boolean } = {}) {
         externalId: String(number),
         state: "open",
         stateChangedAt: new Date(),
-        metadata: { head: "setup", changes_environment: true },
+        metadata: { head: "setup", base: "main", changes_environment: true },
         ...over,
       }),
   };
@@ -215,17 +215,43 @@ describe("the session asked for the setup", () => {
   test("proposes nothing with one that leaves the setup as it is", async () => {
     const one = await asking();
     await one.ended();
-    const metadata = { head: "other", changes_environment: false };
+    const metadata = {
+      head: "other",
+      base: "main",
+      changes_environment: false,
+    };
     await one.opens(13, { metadata });
     expect(await shown()).toBeNull();
     await one.opens(14, { createdAt: hours(1) });
     expect(await shown()).toEqual([one.sessionId, 14]);
   });
 
+  test("proposes only with one that goes to the registered branch, as it goes now", async () => {
+    const one = await asking();
+    const goes = (base: string, changes?: boolean) =>
+      db.update(schema.sessionOutcomes).set({
+        metadata: { head: "setup", base, changes_environment: changes },
+      });
+    await one.opens(13);
+    await goes("develop", true);
+    expect(await shown()).toEqual([one.sessionId, null]);
+    await one.ended();
+    expect(await shown()).toBeNull();
+    await goes("develop");
+    expect(await shown()).toBeNull();
+    await goes("main", true);
+    expect(await shown()).toEqual([one.sessionId, 13]);
+    await db
+      .update(schema.catalogRepositories)
+      .set({ branch: "next" })
+      .where(eq(schema.catalogRepositories.id, repositoryId));
+    expect(await shown()).toBeNull();
+  });
+
   test("is still being looked for while it is not known what its pull request changes", async () => {
     const one = await asking();
     await one.ended();
-    await one.opens(13, { metadata: { head: "setup" } });
+    await one.opens(13, { metadata: { head: "setup", base: "main" } });
     expect(await shown()).toEqual([one.sessionId, null]);
     await one.set({ admissionState: "paused", pauseReason: "awaiting_input" });
     expect(await shown()).toEqual([one.sessionId, null]);
@@ -240,7 +266,7 @@ describe("the session asked for the setup", () => {
   test("lets go of one never known once it ends, is stopped or deleted, or a day passed", async () => {
     const one = await asking();
     await one.ended();
-    await one.opens(13, { metadata: { head: "setup" } });
+    await one.opens(13, { metadata: { head: "setup", base: "main" } });
     for (const admissionState of ["closed", "stopped", "paused"] as const) {
       await one.set({ admissionState });
       expect([admissionState, await shown()]).toEqual([admissionState, null]);
