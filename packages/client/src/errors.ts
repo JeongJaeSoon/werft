@@ -102,11 +102,13 @@ export function errorFromResponse(response: Response, body: unknown): ApiError {
 }
 
 export function networkError(cause: unknown): ApiError {
-  return new ApiError(
+  const error = new ApiError(
     0,
     "NETWORK_ERROR",
     cause instanceof Error ? cause.message : String(cause),
   );
+  error.cause = cause;
+  return error;
 }
 
 /**

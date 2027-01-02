@@ -23,6 +23,8 @@ const REFUSALS = {
     new SessionServiceError(
       "LINK_TEAM_MISMATCH",
       LINK_MESSAGES.teamMismatch(result.workspaceName),
+      undefined,
+      { workspace_name: result.workspaceName },
     ),
   taken: () => new SessionServiceError("LINK_TAKEN", LINK_MESSAGES.taken),
   exists: () => new SessionServiceError("LINK_EXISTS", LINK_MESSAGES.exists),

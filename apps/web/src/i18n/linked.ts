@@ -53,6 +53,13 @@ export const linkedKo = {
   "linked.unavailable":
     "이 설치에서는 Slack 계정 연결을 쓸 수 없습니다 — 운영자에게 문의하세요.",
   "linked.cancelled": "Slack 계정 연결을 마치지 못했습니다 — 다시 시도하세요.",
+  "linked.expired": "연결 요청이 만료됐습니다 — 처음부터 다시 시도하세요.",
+  "linked.teamMismatch":
+    "연결된 Slack 워크스페이스가 아닙니다 — {team} 워크스페이스 계정으로 다시 시도하세요.",
+  "linked.github.taken":
+    "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다 — 오너에게 문의하세요.",
+  "linked.github.exists":
+    "이미 연결된 GitHub 계정이 있습니다 — 해제한 뒤 다시 연결하세요.",
   "linked.back": "연동 계정으로",
 };
 
@@ -111,6 +118,13 @@ export const linkedEn: Record<keyof typeof linkedKo, string> = {
   "linked.unavailable":
     "Slack account linking is not available on this installation — ask your operator.",
   "linked.cancelled": "Slack linking was not completed — try again.",
+  "linked.expired": "The link request has expired — start again.",
+  "linked.teamMismatch":
+    "That isn't the connected Slack workspace — try again with an account in {team}.",
+  "linked.github.taken":
+    "This GitHub account is connected to another user — contact an owner.",
+  "linked.github.exists":
+    "A GitHub account is already connected — disconnect it, then connect again.",
   "linked.back": "Back to linked accounts",
 };
 
@@ -171,5 +185,13 @@ export const linkedJa: Record<keyof typeof linkedKo, string> = {
     "この環境では Slack アカウント連携を利用できません。運用者にお問い合わせください。",
   "linked.cancelled":
     "Slack 連携が完了しませんでした。もう一度お試しください。",
+  "linked.expired":
+    "連携リクエストの有効期限が切れました。最初からもう一度お試しください。",
+  "linked.teamMismatch":
+    "連携している Slack ワークスペースではありません。{team} ワークスペースのアカウントでもう一度お試しください。",
+  "linked.github.taken":
+    "この GitHub アカウントは別のユーザーに連携されています。オーナーにお問い合わせください。",
+  "linked.github.exists":
+    "すでに連携している GitHub アカウントがあります。解除してから連携し直してください。",
   "linked.back": "連携アカウントへ戻る",
 };

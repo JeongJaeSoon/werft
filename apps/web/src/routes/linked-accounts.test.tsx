@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { ApiError } from "@werft-ai/client";
 import {
-  LINK_MESSAGES,
+  type ApiErrorCode,
   type LinkedAccount,
   linkedAccountSchema,
   type PersonalMcpConnection,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { translate } from "../i18n/i18n.tsx";
 import {
   apiError,
   EMPTY_ACCOUNT,
@@ -19,6 +21,7 @@ import {
   USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { linkRefusal } from "./link-callback.tsx";
 import { slackUnlinkHint } from "./linked-accounts.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -231,15 +234,11 @@ describe("연동 계정", () => {
     text: string;
   }[] = [
     {
-      name: "설치가 없다는 거절은 서버의 안내 문구 그대로다",
+      name: "설치가 없다는 거절은 오너에게 설치를 요청하라고 한다",
       provider: "slack",
       button: "Slack",
-      error: [
-        409,
-        "SLACK_NOT_INSTALLED",
-        "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 오너에게 문의하세요",
-      ],
-      text: "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 오너에게 문의하세요",
+      error: [409, "SLACK_NOT_INSTALLED", "not installed"],
+      text: "Slack이 아직 설치되지 않았습니다 — 오너에게 Slack 설치를 요청하세요.",
     },
     {
       name: "설정이 없는 설치에서 연결을 시작하면 운영자 문의를 안내한다",
@@ -264,15 +263,11 @@ describe("연동 계정", () => {
       text: "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 워크스페이스 설정 > 연결 > Slack 설정을 요청하세요.",
     },
     {
-      name: "설정이 안 됐다는 시작 거절은 서버의 안내 문구 그대로다",
+      name: "설정이 안 됐다는 시작 거절은 어디서 켜는지 말한다",
       provider: "github",
       button: "GitHub",
-      error: [
-        409,
-        "GITHUB_LINK_NOT_CONFIGURED",
-        "오너가 워크스페이스 설정 > 연결 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
-      ],
-      text: "오너가 워크스페이스 설정 > 연결 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+      error: [409, "GITHUB_LINK_NOT_CONFIGURED", "not configured"],
+      text: "GitHub 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 워크스페이스 설정 > 연결 > GitHub의 사용자 연결 설정을 요청하세요.",
     },
   ];
 
@@ -748,14 +743,55 @@ describe("연동 계정", () => {
     ).toEqual([{ code: "c1", state: "s1" }]);
   });
 
-  test("다른 사람에게 연결된 계정이면 서버 문구와 돌아갈 링크다", async () => {
+  test("a refused link says why in the reader's language, whatever language the server wrote", () => {
+    const said = (
+      locale: "ko" | "en" | "ja",
+      provider: "slack" | "github",
+      code: ApiErrorCode,
+      details: unknown = null,
+    ) =>
+      linkRefusal(
+        (key, vars) => translate(locale, key, vars),
+        new ApiError(409, code, "서버가 쓴 글", { details }),
+        provider,
+        "member",
+      );
+    const acme = { workspace_name: "Acme" };
+    expect(said("en", "slack", "LINK_TEAM_MISMATCH", acme)).toBe(
+      "That isn't the connected Slack workspace — try again with an account in Acme.",
+    );
+    expect(said("en", "slack", "BAD_REQUEST")).toBe(
+      "The link request has expired — start again.",
+    );
+    expect(said("en", "slack", "LINK_TAKEN")).toContain("This Slack account");
+    expect(said("en", "github", "LINK_TAKEN")).toContain("This GitHub account");
+    expect(said("en", "slack", "LINK_EXISTS")).toContain("A Slack account");
+    expect(said("en", "github", "LINK_EXISTS")).toContain("A GitHub account");
+    for (const provider of ["slack", "github"] as const)
+      for (const [code, details] of [
+        ["BAD_REQUEST"],
+        ["SLACK_NOT_INSTALLED"],
+        ["LINK_TEAM_MISMATCH", acme],
+        // From a server that does not name the workspace yet.
+        ["LINK_TEAM_MISMATCH"],
+        ["LINK_TAKEN"],
+        ["LINK_EXISTS"],
+        ["GITHUB_LINK_NOT_CONFIGURED"],
+      ] as const) {
+        expect(said("ko", provider, code, details)).not.toBe("서버가 쓴 글");
+        expect(said("en", provider, code, details)).not.toMatch(/[가-힣{]/);
+        expect(said("ja", provider, code, details)).not.toMatch(/[가-힣{]/);
+      }
+  });
+
+  test("다른 사람에게 연결된 계정이면 까닭과 돌아갈 링크다", async () => {
     renderAt("/settings/linked-accounts/slack?code=c1&state=s1", {
       ...meOk,
       "POST /v1/linked-accounts/slack/callback": () =>
-        apiError(409, "LINK_TAKEN", LINK_MESSAGES.taken),
+        apiError(409, "LINK_TAKEN", "taken"),
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      LINK_MESSAGES.taken,
+      "이 Slack 계정은 다른 사용자에게 연결돼 있습니다 — 오너에게 문의하세요.",
     );
     expect(
       screen.getByRole("link", { name: "연동 계정으로" }).getAttribute("href"),
@@ -956,14 +992,14 @@ describe("연동 계정 — GitHub", () => {
     ]);
   });
 
-  test("이미 다른 사람에게 연결된 GitHub 계정이면 서버 문구와 돌아갈 링크다", async () => {
+  test("이미 다른 사람에게 연결된 GitHub 계정이면 까닭과 돌아갈 링크다", async () => {
     renderAt("/settings/linked-accounts/github?code=c1&state=s1", {
       ...meOk,
       "POST /v1/linked-accounts/github/callback": () =>
-        apiError(409, "LINK_TAKEN", LINK_MESSAGES.githubTaken),
+        apiError(409, "LINK_TAKEN", "taken"),
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      LINK_MESSAGES.githubTaken,
+      "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다 — 오너에게 문의하세요.",
     );
     expect(
       screen.getByRole("link", { name: "연동 계정으로" }).getAttribute("href"),

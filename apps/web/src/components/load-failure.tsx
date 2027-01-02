@@ -25,8 +25,9 @@ export function failedRead(read: {
 
 /**
  * A read that failed: what to do about it, with a button that asks again. The
- * API's error code shows only where there are no words for it, as the one thing
- * to quote when asking for help. A read that failed while an earlier answer is still
+ * API's error code shows only where there are no words for it, and the request's
+ * number only where a 5xx named no code, as the one thing to quote when asking
+ * for help. A read that failed while an earlier answer is still
  * on screen (`kept`) is an alert above it. A 403 is not this; each screen says
  * who may see it instead.
  */
@@ -48,18 +49,24 @@ export function LoadFailure({
   const { t, locale } = useI18n();
   const code = error instanceof ApiError ? error.code : undefined;
   // Codes only the web client makes (NETWORK_ERROR) are not in the shared table.
+  // "UNKNOWN" is the client's own word for an answer that names no code.
+  const crashed =
+    error instanceof ApiError && code === "UNKNOWN" && error.status >= 500;
   const said =
     guidance ??
+    (crashed ? t("error.SERVER", { status: error.status }) : undefined) ??
     (code && !Object.hasOwn(ERROR_GUIDANCE, code)
       ? t(errorKey(code))
       : undefined) ??
     guidanceFor(code, locale) ??
     t("error.UNKNOWN");
-  // "UNKNOWN" is the client's own word for an answer that names no code.
-  const wordless =
-    !guidance && code !== "UNKNOWN" && said === t("error.UNKNOWN")
-      ? code
-      : undefined;
+  const wordless = guidance
+    ? undefined
+    : crashed
+      ? (error.requestId ?? undefined)
+      : code !== "UNKNOWN" && said === t("error.UNKNOWN")
+        ? code
+        : undefined;
   if (kept) {
     return (
       <Alert variant="red" role="alert">

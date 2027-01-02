@@ -272,11 +272,14 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     [
       "slack",
       { outcome: "team_mismatch", workspaceName: "Acme" },
-      error(
-        "LINK_TEAM_MISMATCH",
-        "이 Slack 워크스페이스는 연결된 곳이 아닙니다. Acme 워크스페이스 계정으로 다시 시도하세요",
-        409,
-      ),
+      {
+        ...error(
+          "LINK_TEAM_MISMATCH",
+          "이 Slack 워크스페이스는 연결된 곳이 아닙니다. Acme 워크스페이스 계정으로 다시 시도하세요",
+          409,
+        ),
+        details: { workspace_name: "Acme" },
+      },
     ],
     [
       "slack",

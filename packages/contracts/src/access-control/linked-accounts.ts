@@ -135,8 +135,8 @@ export const unlinkAccountResponseSchema = receiptAcceptedResponseSchema;
 const githubUnset = () =>
   `오너가 ${workspacePathOf("github").ko}에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다`;
 
-// What the person sees when a link is refused. They are product copy, shown
-// as the API's error message so the web screen shows the same words.
+// The API's error message when a link is refused. The web says the same in the
+// reader's language, from the code.
 export const LINK_MESSAGES = {
   signInRequired:
     "웹에 로그인한 뒤 다시 열어 주세요. 계정이 없으면 오너에게 초대를 요청하세요",

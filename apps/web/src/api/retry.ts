@@ -26,16 +26,19 @@ const RATE_LIMITED = 429;
 const inFrontOfApi = (status: number, coded: boolean) =>
   !coded && (status === RATE_LIMITED || status >= 500);
 
+// What a read failed with once its tries ran out. A connection that drops
+// while a body is read, after the fetch had answered, is not in here.
+const gaveUp = new WeakSet<object>();
+
 /**
  * Whether the client already asked again before this error reached the
- * caller; a query retrying it too would multiply the requests. A
- * NETWORK_ERROR is not known to be: the connection may have dropped while a
- * body was read, after the fetch had answered.
+ * caller; a query retrying it too would multiply the requests.
  */
 export function retriedByClient(error: unknown): boolean {
   return (
     error instanceof ApiError &&
-    (GATEWAY_STATUSES.has(error.status) ||
+    (gaveUp.has(Object(error.cause)) ||
+      GATEWAY_STATUSES.has(error.status) ||
       inFrontOfApi(error.status, error.code !== "UNKNOWN"))
   );
 }
@@ -84,7 +87,10 @@ export function retryingFetch(
         // headers (the Idempotency-Key included), starts from the same one.
         response = await fetch(request.clone());
       } catch (cause) {
-        if (last || !safe || request.signal.aborted) throw cause;
+        if (last || !safe || request.signal.aborted) {
+          if (last && safe) gaveUp.add(Object(cause));
+          throw cause;
+        }
         await wait(spread(retries[attempt] ?? 0), request.signal);
         continue;
       }
