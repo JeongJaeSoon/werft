@@ -156,6 +156,17 @@ export function sourceSetOf(stored: unknown): SourceSet {
   };
 }
 
+/**
+ * What a turn was asked by alone, without what its tools read and what earlier
+ * turns came from: where the asker's own words go on, and nothing else does.
+ */
+export const askedSources = (stored: unknown): StoredSourceSet | null =>
+  storedSourceSet({
+    direct: sourceSetOf(stored).direct.filter(({ read }) => !read),
+    inherited: [],
+    overflow: false,
+  });
+
 function samePlace(a: SourcePlace | null, b: SourcePlace | null): boolean {
   return (
     a !== null &&

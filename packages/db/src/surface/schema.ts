@@ -277,6 +277,11 @@ export const slackApps = pgTable(
     approvedBy: uuid("approved_by"),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     createdByTokenUser: text("created_by_token_user"),
+    /**
+     * The Slack workspace of the token that made the app; null before it is
+     * made, and on an app made before this column.
+     */
+    createdInTeam: text("created_in_team"),
     /** No foreign key: the row outlives the account; null for the CLI. */
     createdBy: uuid("created_by"),
     signingSecretRef: text("signing_secret_ref"),

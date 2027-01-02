@@ -78,13 +78,13 @@ Werft looks through saved memory for lines that look like a secret. It looks aga
 - **If it is a real secret**, replace it where it is used first, then remove the line with **Delete a part**. With **Edit**, the value stays in the earlier revision.
 - **If it is an example value**, change it to a placeholder such as `<your-password>`.
 
-The [Werft Notifications app](/integrations/slack#werft-app) sends a DM with the file and the line numbers. It never includes the value, and it tells of a line once. A notice you got is also on the **Notices** tab of the inbox, and a file leaves it once it is edited.
+The [Werft Notifications app](/integrations/slack#werft-app) sends a DM with the file and the line numbers. It never includes the value, and it tells of a line once. A notice you got is also on the **Notices** tab of the inbox, and a file leaves it once it is edited. With no linked Slack account, or no Werft Notifications app, it shows only on the **Notices** tab.
 
 | Where the file is | Who is told |
 | --- | --- |
-| Everyone, managing team, unsorted memory | Agent managers, or the owners when no manager can be reached |
+| Everyone, managing team, unsorted memory | Agent managers. When no manager can get a DM, also the owners who can. When there is no manager, every owner |
 | Unsorted memory that came only from a 1:1 conversation | The person it was with |
-| Channel | Agent managers and owners who are in that channel now |
+| Channel | Agent managers and owners who are in that channel now. Without a linked Slack account this can't be checked, so the console shows nothing either |
 | Me | That person |
 
 ### Move to another folder [#move-memory]

@@ -52,11 +52,12 @@ export type SlackAuthorQuestion = SlackChannelQuestion & {
 export type SlackAudience = {
   /**
    * Why a post is not taken as something to judge or act on; null when it may
-   * be. One by an account Slack turned off never is.
+   * be. One by an account Slack turned off never is, nor one by a bot: this is
+   * asked of posts that came as a person's.
    */
   unheardReason(
     question: SlackAuthorQuestion,
-  ): Promise<SlackUnheardReason | "author_deactivated" | null>;
+  ): Promise<SlackUnheardReason | "author_deactivated" | "author_bot" | null>;
   /**
    * Why a post of a channel already found not shared is not heard: its
    * author is a guest or a stranger, or could not be told. Asks only of the
@@ -88,7 +89,7 @@ export type SlackAudienceCache = {
   authors: Kept<SlackAuthor>;
 };
 
-type SlackAuthor = { kind: SlackUserKind; deactivated: boolean };
+type SlackAuthor = { kind: SlackUserKind; deactivated: boolean; bot: boolean };
 
 export function createSlackAudienceCache(): SlackAudienceCache {
   return { channels: new Map(), authors: new Map() };
@@ -222,6 +223,7 @@ export function createSlackAudience(deps: {
       const author = {
         kind: slackUserKindOf(user, question.teamId),
         deactivated: user.deleted === true,
+        bot: user.is_bot === true,
       };
       keep(authors, key, author);
       return author;
@@ -254,9 +256,9 @@ export function createSlackAudience(deps: {
         sharing,
         author: author?.kind ?? null,
       });
-      return reason === null && author?.deactivated
-        ? "author_deactivated"
-        : reason;
+      if (reason !== null) return reason;
+      if (author?.deactivated) return "author_deactivated";
+      return author?.bot ? "author_bot" : null;
     },
   };
 }

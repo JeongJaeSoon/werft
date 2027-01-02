@@ -116,6 +116,15 @@ describe("createSlackAudience", () => {
     expect(await guest.audience.unheardReason(question)).toBe("guest_author");
   });
 
+  test("a post that came as a person's is nothing to judge where Slack says a bot wrote it", async () => {
+    const { audience } = audienceWith(
+      async () => "internal",
+      async () => ({ is_bot: true }),
+    );
+    expect(await audience.unheardReason(question)).toBe("author_bot");
+    expect(await audience.authorUnheardReason(question)).toBeNull();
+  });
+
   test("a person's kind is kept for the cache time; an unshared channel is asked about every post", async () => {
     const { audience, calls, recorded, tick } = audienceWith(
       async () => "internal",

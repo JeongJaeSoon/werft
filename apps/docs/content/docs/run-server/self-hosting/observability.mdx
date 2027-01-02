@@ -48,7 +48,7 @@ Prometheus로 지표를 모으려면 [지표 수집](/run-server/self-hosting/co
 | --- | --- |
 | 로그 | API, Slack, scheduler, reconciler, egress proxy는 [구조화 로그](#구조화-로그-형식)의 줄에서 [정해진 칸](/run-server/self-hosting/data-locations#sent-logs)만 보낸다. 저장소 이름, 에이전트가 요청한 주소의 호스트, Slack 채널과 사람의 ID가 실린다. 오류의 문장은 표준 출력에만 남는다. worker와 응답 서버의 줄은 레벨, 이벤트 이름, 번호, 오류 코드와 종류만 보낸다 |
 | 메트릭 | [`/metrics`의 지표](/run-server/self-hosting/reference/metrics#otlp-이름)를 60초마다 보낸다. 세션이나 사람의 번호는 싣지 않는다 |
-| 트레이스 | 턴, 모델 호출, 도구, API 요청, Slack 처리의 이름, 시각, 길이, 상태, 번호, 토큰 수 |
+| 트레이스 | 턴, 모델 호출, 도구, API 요청, Slack 처리의 이름, 시각, 길이, 상태, 번호, 토큰 수. Slack 멘션에 답한 턴(`werft.turn`)에는 그 멘션을 처리한 span(`werft.slack_event`)이 링크로 붙는다 |
 
 바깥으로 여는 길은 API에서 전송 대상으로 가는 것 하나다.
 

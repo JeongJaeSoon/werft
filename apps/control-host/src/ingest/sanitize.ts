@@ -50,7 +50,18 @@ export function sanitizeSpan(
     name: NAMES.has(span.name) ? span.name : "werft.span",
     attributes: { ...clean(span.attributes), ...stamped },
     events: [],
-    links: span.links.map((link) => ({ ...link, attributes: {} })),
+    links: [
+      ...span.links.map((link) => ({ ...link, attributes: {} })),
+      ...(identity.cause === undefined || span.parentSpanId !== undefined
+        ? []
+        : [
+            {
+              traceId: identity.cause.traceId,
+              spanId: identity.cause.spanId,
+              attributes: {},
+            },
+          ]),
+    ],
     // A failure's message is free text.
     status: { code: span.status.code },
     resource: {
