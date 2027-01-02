@@ -6,10 +6,10 @@ import {
   PageSaysContext,
   SettingsSection,
   type SettingsSectionProps,
-  SideNavSections,
 } from "@werft-ai/ui";
 import { createContext, type ReactNode, useContext, useId } from "react";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { PartSections } from "../menu/parts.tsx";
 import { LandOnHash } from "../routes/agent-detail/placement.tsx";
 import { SECTIONS } from "../routes/workspace-settings.tsx";
 import { Advanced } from "./advanced.tsx";
@@ -65,7 +65,7 @@ const TITLE = {
 const Named = createContext({ id: "", title: "", alone: false });
 
 const PARTS =
-  "flex min-w-0 flex-col gap-6 [--werft-row-padding-x:var(--werft-space-4)] [&_h3]:font-medium [&_h3]:text-control";
+  "flex min-w-0 flex-col gap-6 [&_h3]:font-medium [&_h3]:text-control";
 
 /** A section of one part. The page gives it its name. */
 export function ConnectionSection(
@@ -121,8 +121,8 @@ export function ConnectionParts({
 
 /**
  * The page of one outside service: Slack, GitHub or an MCP server, a
- * workspace's or an agent's. A screen fills the slots; their order, their names
- * and the contents list are the same for all of them.
+ * workspace's or an agent's. A screen fills the slots; their order and their
+ * names are the same for all of them.
  */
 export function ConnectionPage({
   status,
@@ -140,18 +140,15 @@ export function ConnectionPage({
     return [{ name, id: slot.id, title, body: slot.body }];
   });
   return (
-    <SideNavSections
-      aria-label={t("integrations.sectionNav")}
-      closeLabel={t("common.close")}
-      groups={[{ items: shown.map(({ id, title }) => ({ id, label: title })) }]}
-    >
-      <div className={SECTIONS}>
-        <LandOnHash />
-        {status}
-        {shown.map(({ name, id, title, body }) =>
+    <div className={SECTIONS}>
+      <LandOnHash />
+      {status}
+      <PartSections
+        sections={shown.map(({ name, id, title, body }) => [
+          id,
           name === "danger" ? (
             <DangerZone
-              key={name}
+              key={id}
               id={id}
               tabIndex={-1}
               className="scroll-mt-4 outline-none"
@@ -161,7 +158,7 @@ export function ConnectionPage({
             </DangerZone>
           ) : name === "advanced" && advanced ? (
             <Advanced
-              key={name}
+              key={id}
               id={id}
               parts={advanced.parts}
               ids={advanced.ids}
@@ -170,14 +167,14 @@ export function ConnectionPage({
             </Advanced>
           ) : (
             <Named.Provider
-              key={name}
+              key={id}
               value={{ id, title, alone: shown.length === 1 }}
             >
               {body}
             </Named.Provider>
           ),
-        )}
-      </div>
-    </SideNavSections>
+        ])}
+      />
+    </div>
   );
 }

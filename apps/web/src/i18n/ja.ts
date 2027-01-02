@@ -65,6 +65,7 @@ import { monitoringJa } from "./monitoring.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { packageSecurityJa } from "./package-security.ts";
+import { partsJa } from "./parts.ts";
 import { permissionsJa } from "./permissions.ts";
 import { personalMcpJa } from "./personal-mcp.ts";
 import { preferencesJa } from "./preferences.ts";
@@ -556,6 +557,7 @@ export const ja: Record<MessageKey, string> = {
   ...auditViewJa,
   ...packageSecurityJa,
   ...outputsJa,
+  ...partsJa,
   ...sessionTaskJa,
   ...agentEmergencyStopJa,
   ...sessionEmergencyStopJa,

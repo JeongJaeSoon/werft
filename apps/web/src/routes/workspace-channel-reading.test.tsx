@@ -95,6 +95,7 @@ describe("how agents read Slack channels", () => {
     await user.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // The fold has the other number, as the other owner left it.
+    await user.click(screen.getByRole("link", { name: "앱과 연결" }));
     await user.click(screen.getByRole("button", { name: /^고급/ }));
     expect(screen.getByText("80개")).toBeTruthy();
     expect(
@@ -108,6 +109,7 @@ describe("how agents read Slack channels", () => {
       "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
     });
     const user = await setupUser();
+    await user.click(await screen.findByRole("link", { name: "앱과 연결" }));
     await user.click(await screen.findByRole("button", { name: /^고급/ }));
     await user.click(await change(posts));
     const input = screen.getByRole("spinbutton", { name: posts });

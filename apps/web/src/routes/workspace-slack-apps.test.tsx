@@ -73,7 +73,7 @@ const agent = (installed: boolean, name = "Release Notes") => ({
 
 describe("연동 › Slack의 에이전트 앱", () => {
   test("소유자는 에이전트 앱만 상태와 함께 본다", async () => {
-    harness.renderAt(SLACK, {
+    harness.renderAt(`${SLACK}#slack-apps`, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${APPS}`]: () =>
         json(200, {
@@ -109,7 +109,7 @@ describe("연동 › Slack의 에이전트 앱", () => {
     expect(section?.id).toBe("slack-apps");
     expect(section?.contains(table)).toBe(true);
     expect(
-      screen.getByRole("heading", { level: 1, name: "Slack" }),
+      screen.getByRole("heading", { level: 1, name: "앱과 연결" }),
     ).toBeTruthy();
 
     const installed = within(rows[0] as HTMLElement);
@@ -142,7 +142,7 @@ describe("연동 › Slack의 에이전트 앱", () => {
   });
 
   test("에이전트가 없어진 앱도 남아 있고 설치 전으로 본다", async () => {
-    harness.renderAt(SLACK, {
+    harness.renderAt(`${SLACK}#slack-apps`, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${APPS}`]: () =>
         json(200, {
@@ -165,7 +165,7 @@ describe("연동 › Slack의 에이전트 앱", () => {
     const user = await setupUser();
     const orphan = app("agent", "created", "A07ORPHAN2");
     let deleted = 0;
-    harness.renderAt(SLACK, {
+    harness.renderAt(`${SLACK}#slack-apps`, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${APPS}`]: () =>
         json(200, {
@@ -213,7 +213,7 @@ describe("연동 › Slack의 에이전트 앱", () => {
   });
 
   test("만든 앱이 없으면 빈 상태를 보인다", async () => {
-    harness.renderAt(SLACK, {
+    harness.renderAt(`${SLACK}#slack-apps`, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${APPS}`]: () => json(200, { items: [] }),
     });
@@ -224,7 +224,7 @@ describe("연동 › Slack의 에이전트 앱", () => {
   });
 
   test("설정 메뉴에는 Slack 한 항목만 있고 옛 두 항목과 앱 목록 항목은 없다", async () => {
-    harness.renderAt(SLACK, {
+    harness.renderAt(`${SLACK}#slack-apps`, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${APPS}`]: () => json(200, { items: [] }),
     });
@@ -291,14 +291,15 @@ describe("연동 › Slack의 에이전트 앱", () => {
         [`GET ${APPS}`]: () => json(200, { items: [] }),
       });
       await screen.findByText("이 콘솔이 만든 Slack 앱이 아직 없습니다.");
-      expect(scrolled).toEqual([]);
+      // The menu keeps its own row in sight; the page stays at its top.
+      expect(scrolled.filter((one) => one.closest("main")).length).toBe(0);
     } finally {
       Element.prototype.scrollIntoView = original;
     }
   });
 
   test("만들다가 끊긴 앱은 확인 필요로 보이고, 그 에이전트의 Slack 쪽으로 잇는다", async () => {
-    harness.renderAt(SLACK, {
+    harness.renderAt(`${SLACK}#slack-apps`, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${APPS}`]: () =>
         json(200, {
@@ -360,7 +361,7 @@ describe("연동 › Slack의 에이전트 앱", () => {
     async (_name, answer, said, stays) => {
       const user = await setupUser();
       let asked = false;
-      harness.renderAt(SLACK, {
+      harness.renderAt(`${SLACK}#slack-apps`, {
         "GET /v1/auth/me": () => json(200, me()),
         [`GET ${APPS}`]: () =>
           json(200, {
@@ -399,7 +400,7 @@ describe("연동 › Slack의 에이전트 앱", () => {
         },
       },
     };
-    harness.renderAt(SLACK, {
+    harness.renderAt(`${SLACK}#slack-apps`, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${APPS}`]: () => json(200, { items: [], left_in_slack: [kept] }),
     });
@@ -418,7 +419,7 @@ describe("연동 › Slack의 에이전트 앱", () => {
       slack_app: { ...app("link", "deleting", "A0LINK01"), state: "deleted" },
       agent: null,
     };
-    harness.renderAt(SLACK, {
+    harness.renderAt(`${SLACK}#slack-apps`, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${APPS}`]: () => json(200, { items: [], left_in_slack: [link] }),
     });
@@ -428,7 +429,7 @@ describe("연동 › Slack의 에이전트 앱", () => {
 
   test("멤버는 목록을 부르지 않는다", async () => {
     const calls: string[] = [];
-    harness.renderAt(SLACK, {
+    harness.renderAt(`${SLACK}#slack-apps`, {
       "GET /v1/auth/me": () => json(200, memberMe()),
       [`GET ${APPS}`]: () => {
         calls.push(APPS);

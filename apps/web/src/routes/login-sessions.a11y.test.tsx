@@ -11,7 +11,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 // keyboard meets them.
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const PAGE = "/account";
+const PAGE = "/account#login-sessions";
 const LIST = "/v1/auth/me/login-sessions";
 const LINUX_FIREFOX =
   "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";

@@ -10,7 +10,6 @@ import {
   type AppNavItemProps,
   AppNavList,
   AppNavTitle,
-  cn,
   MenuItem,
   Text,
   Link as TextLink,
@@ -18,11 +17,12 @@ import {
 import {
   ArrowLeft,
   BookOpen,
-  ChevronRight,
   Ellipsis,
   ExternalLink,
   LayoutDashboard,
+  LogIn,
   LogOut,
+  User,
   Users,
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
@@ -30,7 +30,7 @@ import { myTeamsQuery, teamsQuery } from "../api/queries.ts";
 import { useMe, useOwnRoleLabel } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { useI18n } from "../i18n/i18n.tsx";
-import { ListIcon, SettingsIcon } from "../menu/icons.tsx";
+import { KeyIcon, ListIcon, SettingsIcon } from "../menu/icons.tsx";
 import {
   isSettingsPath,
   type NavItem,
@@ -38,6 +38,14 @@ import {
   rowAt,
   useWorkspaceSettingsNavGroups,
 } from "../menu/menus.ts";
+import {
+  Holds,
+  keepsParts,
+  PartFlyout,
+  PartRows,
+  type PartScreen,
+  usePart,
+} from "../menu/parts.tsx";
 import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
 import { MyAvatar } from "./agent-avatar.tsx";
 import { AgentNavList, useMenuAgent } from "./agent-menu.tsx";
@@ -79,11 +87,14 @@ export function AppSidebar({
     isSettingsPath(pathname) &&
     settings.length > 0 &&
     rowAt(screens.work, pathname)?.id !== "teams";
+  // So does the person's own account, whose parts are its menu.
+  const inAccount = usePart()?.screen === "account";
+  const list = useRowInSight(pathname);
   // An agent's pages list each other the same way.
   const agent = useMenuAgent();
   const back = agent
     ? ({ to: "/agents", label: "shell.backToAgents" } as const)
-    : inSettings
+    : inSettings || inAccount
       ? ({ to: "/inbox", label: "shell.backToMenu" } as const)
       : null;
   const appName = t("common.appName");
@@ -119,7 +130,7 @@ export function AppSidebar({
         {agent ? (
           <AgentNavList agent={agent} onNavigate={onNavigate} />
         ) : inSettings ? (
-          <AppNavList aria-label={t("nav.label")}>
+          <AppNavList ref={list} aria-label={t("nav.label")}>
             <AppNavTitle>{t("menu.workspaceSettings")}</AppNavTitle>
             {settings.map((group) => (
               <AppNavGroup key={group.label} label={t(group.label)} tight>
@@ -128,6 +139,18 @@ export function AppSidebar({
                 ))}
               </AppNavGroup>
             ))}
+          </AppNavList>
+        ) : inAccount ? (
+          <AppNavList ref={list} aria-label={t("nav.label")}>
+            <AppNavTitle>{t("menu.account")}</AppNavTitle>
+            <PartRows
+              screen="account"
+              icons={[
+                <User key="details" aria-hidden="true" />,
+                <LogIn key="signIn" aria-hidden="true" />,
+                <KeyIcon key="keys" />,
+              ]}
+            />
           </AppNavList>
         ) : (
           <>
@@ -188,6 +211,7 @@ function FootRows({
   const inFigures =
     here === "home" || here === "usage" || here === "achievements";
   const inSessions = /^\/(?:my-)?sessions(?:\/|$)/.test(pathname);
+  const inRules = usePart()?.screen === "achievementRules";
   // Not a <Link>: one marks its address current by itself, and without an
   // overview the row under this one has the same address.
   const overview = useLinkProps({
@@ -220,14 +244,25 @@ function FootRows({
         {t("menu.home")}
       </AppNavItem>
       {inFigures
-        ? under.map((item) => (
-            <NavRow
-              key={item.id}
-              item={item}
-              onNavigate={onNavigate}
-              className="pl-8 group-data-[collapsed=true]/app-nav:pl-2"
-            />
-          ))
+        ? under.map((item) =>
+            item.id === "achievements" && inRules ? (
+              <PartedRow
+                key={item.id}
+                item={item}
+                screen="achievementRules"
+                name={t("menu.achievementRules")}
+                onNavigate={onNavigate}
+                className={UNDER}
+              />
+            ) : (
+              <NavRow
+                key={item.id}
+                item={item}
+                onNavigate={onNavigate}
+                className={UNDER}
+              />
+            ),
+          )
         : null}
       {settings ? (
         <SettingsRow item={settings} onNavigate={onNavigate} />
@@ -236,16 +271,71 @@ function FootRows({
   );
 }
 
-/** Says that a row holds more: it leads there, or points down while open. */
-function Holds({ open = false }: { readonly open?: boolean }) {
+const UNDER = "pl-8 group-data-[collapsed=true]/app-nav:pl-2";
+
+/** In a short window the list scrolls: keep the row on show in sight. */
+function useRowInSight(pathname: string) {
+  const list = useRef<HTMLElement>(null);
+  const part = usePart()?.part.name;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the page changes
+  useEffect(() => {
+    list.current
+      ?.querySelector("[aria-current=page]")
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [pathname, part]);
+  return list;
+}
+
+/** A page kept in parts: their rows are under its own while it is open. */
+function PartedRow({
+  item,
+  screen,
+  name,
+  onNavigate,
+  className,
+}: NavRowProps & {
+  readonly screen: PartScreen;
+  /** What the parts are of, where it is not what the row says. */
+  readonly name?: string;
+  readonly className?: string;
+}) {
+  const { t } = useI18n();
+  const open = usePart()?.screen === screen;
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  // A page further in, such as the App being made, keeps the row lit.
+  const further = !open && rowAt([item], pathname) !== undefined;
+  const { collapsed } = useSidebarFold();
+  // Not a <Link>: one marks its address current by itself, and the row under
+  // it is the one on show.
+  const link = useLinkProps({ to: item.to, onClick: onNavigate });
+  const icon = <item.icon aria-hidden="true" />;
+  if (collapsed)
+    return (
+      <PartFlyout
+        screen={screen}
+        name={name ?? t(item.label)}
+        icon={icon}
+        further={further}
+        className={className}
+      />
+    );
   return (
-    <ChevronRight
-      aria-hidden="true"
-      className={cn(
-        "size-3.5 stroke-[1.5] text-subtle-foreground",
-        open && "rotate-90",
-      )}
-    />
+    <>
+      <AppNavItem
+        icon={icon}
+        end={<Holds open={open} />}
+        current={further}
+        href={link.href}
+        onClick={link.onClick as AppNavItemProps["onClick"]}
+        aria-expanded={open}
+        className={className}
+      >
+        {t(item.label)}
+      </AppNavItem>
+      <PartRows screen={screen} className={className ? "pl-14" : "pl-8"} />
+    </>
   );
 }
 
@@ -340,7 +430,15 @@ function SettingsRow(props: NavRowProps) {
 
 /** A settings page's row with its badge, if it counts anything. */
 function MenuRow(props: NavRowProps) {
-  switch (props.item.id) {
+  const { id } = props.item;
+  const at = usePart();
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  // A page that turned out to have one part alone is a plain row.
+  if (keepsParts(id) && (at?.screen === id || pathname !== props.item.to))
+    return <PartedRow {...props} screen={id} />;
+  switch (id) {
     case "skills":
       return <SkillsRow {...props} />;
     case "network":

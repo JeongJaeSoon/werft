@@ -13,7 +13,7 @@ import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { GATE_REASONS } from "./isolation-checks.tsx";
 
-const { renderAt, screen, within } = await appHarness();
+const { renderAt, screen } = await appHarness();
 
 const AT = "2026-12-24T03:20:00.000Z";
 type Worker = NonNullable<InstallationConfig["worker_isolation_check"]>;
@@ -50,7 +50,7 @@ function open(
     ...results,
   };
   renderAt(
-    "/settings/workspace/limits",
+    "/settings/workspace/limits#isolation-checks",
     {
       "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       "GET /v1/installation-config": () => json(200, config),
@@ -78,12 +78,7 @@ const stateOf = (row: HTMLElement | undefined) =>
 describe("the isolation checks", () => {
   test("an installation that runs none has no section", async () => {
     open({});
-    const nav = await screen.findByRole("navigation", {
-      name: "목차",
-    });
-    expect(
-      within(nav).queryAllByRole("link", { name: "격리 확인" }).length,
-    ).toBe(0);
+    await screen.findAllByText("설치된 프로그램");
     expect(document.getElementById("isolation-checks") === null).toBe(true);
   });
 

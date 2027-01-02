@@ -2,6 +2,7 @@ import { useLocation } from "@tanstack/react-router";
 import { type ReactNode, type Ref, useEffect, useRef } from "react";
 import { MAIN_CONTENT_ID } from "../../components/main.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
+import { usePart } from "../../menu/parts.tsx";
 
 export type Place = "page" | "history" | "admins";
 
@@ -39,10 +40,13 @@ const LANDING_MS = 10_000;
  */
 export function LandOnHash() {
   const hash = useLocation({ select: (location) => location.hash });
+  // Where a part of a page starts, the page is seen from its title.
+  const atTop = usePart()?.atTop ?? false;
   useEffect(() => {
     if (!hash) return;
     let marked = false;
     const land = () => {
+      if (atTop) return window.scrollTo(0, 0);
       const named = document.getElementById(hash);
       named?.scrollIntoView?.();
       // A setting's row stands among many alike: the focus outlines it. In a
@@ -74,7 +78,7 @@ export function LandOnHash() {
     for (const move of READER_MOVES)
       window.addEventListener(move, stop, { passive: true });
     return stop;
-  }, [hash]);
+  }, [hash, atTop]);
   return null;
 }
 

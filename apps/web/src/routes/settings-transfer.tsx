@@ -46,7 +46,6 @@ import { reasonCode } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   AddTables,
   KeptLines,
@@ -56,11 +55,8 @@ import {
   UnusedCosts,
   ZeroCost,
 } from "./settings-transfer-plan.tsx";
-import {
-  settingsTodoQuery,
-  TODO_ID,
-  TodoSection,
-} from "./settings-transfer-todo.tsx";
+import { settingsTodoQuery, TodoSection } from "./settings-transfer-todo.tsx";
+import { SECTIONS } from "./workspace-settings.tsx";
 
 const READY_ID = "settings-transfer-ready";
 const LEFT_ID = "settings-transfer-left";
@@ -869,29 +865,8 @@ function Done({
   const ready = plan.add.filter(
     ({ kind, id }) => !waiting.has(`${kind}:${id}`),
   );
-  const parts = [
-    { id: TODO_ID, label: "settingsTransfer.todo", count: waiting.size },
-    { id: READY_ID, label: "settingsTransfer.ready", count: ready.length },
-    {
-      id: LEFT_ID,
-      label: "settingsTransfer.notImported",
-      count: plan.leave.length,
-    },
-  ] as const;
   return (
-    <SectionNavLayout
-      label={t("menu.settingsTransfer")}
-      groups={[
-        {
-          items: parts
-            .filter(({ count }) => count > 0)
-            .map(({ id, label, count }) => ({
-              id,
-              label: `${t(label)} ${count}`,
-            })),
-        },
-      ]}
-    >
+    <div className={SECTIONS}>
       <SettingsSection
         title={t("settingsTransfer.import")}
         titleRef={titleRef}
@@ -932,6 +907,6 @@ function Done({
           />
         </SettingsSection>
       )}
-    </SectionNavLayout>
+    </div>
   );
 }

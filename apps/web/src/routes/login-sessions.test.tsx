@@ -17,7 +17,7 @@ import { browserOf } from "./login-sessions.tsx";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const PAGE = "/account";
+const PAGE = "/account#login-sessions";
 const LIST = "/v1/auth/me/login-sessions";
 const OTHERS = `${LIST}/revoke-others`;
 
@@ -275,7 +275,7 @@ describe("로그인 세션", () => {
     expect(calls(api, "DELETE", `${LIST}/${here.id}`)).toHaveLength(0);
     await waitFor(async () => expect(await rows()).toHaveLength(1));
     expect(calls(api, "GET", LIST)).toHaveLength(2);
-    expect(history.location.pathname).toBe(PAGE);
+    expect(history.location.href).toBe(PAGE);
   });
 
   test("지금 세션을 끊으면 이 기기에서 로그아웃한다고 묻고, 끊은 뒤 로그인 화면으로 가며 읽은 것을 남기지 않는다", async () => {

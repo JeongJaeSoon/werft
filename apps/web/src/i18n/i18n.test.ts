@@ -210,6 +210,7 @@ import {
   packageSecurityJa,
   packageSecurityKo,
 } from "./package-security.ts";
+import { partsEn, partsJa, partsKo } from "./parts.ts";
 import { permissionsEn, permissionsJa, permissionsKo } from "./permissions.ts";
 import { personalMcpEn, personalMcpJa, personalMcpKo } from "./personal-mcp.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
@@ -955,6 +956,7 @@ describe("i18n", () => {
         auditLogKo,
         auditViewKo,
         outputsKo,
+        partsKo,
         sessionTaskKo,
         agentEmergencyStopKo,
         runtimePackagesKo,
@@ -1057,6 +1059,7 @@ describe("i18n", () => {
         auditLogJa,
         auditViewJa,
         outputsJa,
+        partsJa,
         sessionTaskJa,
         agentEmergencyStopJa,
         runtimePackagesJa,
@@ -1159,6 +1162,7 @@ describe("i18n", () => {
         auditLogEn,
         auditViewEn,
         outputsEn,
+        partsEn,
         sessionTaskEn,
         agentEmergencyStopEn,
         runtimePackagesEn,

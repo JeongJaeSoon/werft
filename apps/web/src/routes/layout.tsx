@@ -30,6 +30,7 @@ import {
   PageBreadcrumbProvider,
   PageFrame,
   PageIconProvider,
+  PagePartTitleContext,
   PhoneHeader,
   PhoneHeaderButton,
   PhonePlacesProvider,
@@ -97,6 +98,12 @@ import {
   useNavScreens,
   useWorkspaceSettingsNavGroups,
 } from "../menu/menus.ts";
+import {
+  PartsProvider,
+  partNamed,
+  usePart,
+  usePartTitle,
+} from "../menu/parts.tsx";
 import { SCREENS } from "../menu/screens.ts";
 import { useAppServices } from "../services.tsx";
 import { AGENT_TAB_LABEL } from "./agent-detail/navigation.ts";
@@ -166,9 +173,8 @@ function LeftBehind() {
 /**
  * A move to another page puts focus on its h1, or on <main> without one, so
  * the next Tab and a screen reader start there rather than at the document's
- * top. Not on the first load, not when only the search (but for an agent's
- * page, which it names) or hash changes, and
- * not when something else took focus while the page changed (a dialog, a
+ * top. Not on the first load, not when only the search or the hash changes (but
+ * for an agent's page or a part of a page, which they name), and not when something else took focus while the page changed (a dialog, a
  * notice) or focus sits in a menu or dialog still open (back pressed from
  * the account menu). <main> itself counts as untaken: links whose menu
  * closes park focus there on the way.
@@ -201,7 +207,7 @@ function useFocusOnPageChange() {
   // remounts a title focused any earlier.
   const pathname = useRouterState({
     select: ({ resolvedLocation: at }) =>
-      at && `${at.pathname} ${agentPageOf(at)?.tab ?? ""}`,
+      at && `${at.pathname} ${agentPageOf(at)?.tab ?? partNamed(at)}`,
   });
   const shown = useRef(pathname);
   useEffect(() => {
@@ -260,7 +266,9 @@ export function AuthedLayout() {
   return (
     <QueryScopeProvider scope={scope}>
       <ListBeforeProvider>
-        <AuthedShell />
+        <PartsProvider>
+          <AuthedShell />
+        </PartsProvider>
       </ListBeforeProvider>
     </QueryScopeProvider>
   );
@@ -289,7 +297,8 @@ function AuthedShell() {
   });
   const run = { pending: logout.isPending, run: () => logout.mutate() };
   const pathname = usePathname();
-  const head = usePhoneHead(screens, pathname);
+  const partTitle = usePartTitle();
+  const head = usePartHead(usePhoneHead(screens, pathname), partTitle);
   const threadHead = useThreadHead(pathname);
   const icon = usePageIcon(pathname);
   useTabTitle(head.title);
@@ -360,15 +369,19 @@ function AuthedShell() {
               {t("common.logoutFailed")} {t(errorKey(logout.error.code))}
             </RefusalNote>
           ) : null}
-          <PageBreadcrumbProvider breadcrumb={<PageTrail screens={screens} />}>
-            <PageIconProvider icon={icon}>
-              <PhoneHeaderSlotProvider value={phone ? phoneSlot : null}>
-                <PhonePlacesProvider value={places}>
-                  <Outlet />
-                </PhonePlacesProvider>
-              </PhoneHeaderSlotProvider>
-            </PageIconProvider>
-          </PageBreadcrumbProvider>
+          <PagePartTitleContext.Provider value={partTitle}>
+            <PageBreadcrumbProvider
+              breadcrumb={<PageTrail screens={screens} />}
+            >
+              <PageIconProvider icon={icon}>
+                <PhoneHeaderSlotProvider value={phone ? phoneSlot : null}>
+                  <PhonePlacesProvider value={places}>
+                    <Outlet />
+                  </PhonePlacesProvider>
+                </PhoneHeaderSlotProvider>
+              </PageIconProvider>
+            </PageBreadcrumbProvider>
+          </PagePartTitleContext.Provider>
         </ShellMain>
         {tabs ? <ShellPhoneTabs pathname={pathname} /> : null}
       </div>
@@ -435,6 +448,8 @@ interface PhoneHead {
     | "/more/settings"
     | "/my-sessions"
     | { readonly session: string }
+    /** The screen's own address, from a part of it. */
+    | { readonly whole: true }
     /** The address of the list a thread was opened from. */
     | { readonly list: string }
     /** An agent's overview. */
@@ -454,6 +469,7 @@ interface PhoneHead {
 
 function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
   if (typeof back === "string") return { to: back } as const;
+  if ("whole" in back) return { to: ".", search: true, hash: "" } as const;
   if ("list" in back) {
     const { pathname, search } = new URL(back.list, location.origin);
     return {
@@ -483,6 +499,20 @@ function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
     params: { id: back.routinesOf },
     search: { tab: "routines" },
   } as const;
+}
+
+/** Over a part of a page: its name beside the page's, and back to the page. */
+function usePartHead(
+  head: PhoneHead,
+  partTitle: string | undefined,
+): PhoneHead {
+  const at = usePart();
+  return {
+    ...head,
+    ...(partTitle && { title: partTitle }),
+    ...(partTitle && head.title && { sub: head.title }),
+    ...(at?.back && { back: { whole: true } }),
+  };
 }
 
 /** A settings page leads back to the phone's list of them. */
@@ -866,14 +896,33 @@ function PageTrail({ screens }: { readonly screens: NavScreens }) {
   const here = rowAt([...screens.work, ...screens.rest], pathname);
   const leaf = useLeafShown(pathname);
   const agent = useTrailAgent(pathname);
+  const at = usePart();
+  const parted = usePartTitle() !== undefined;
+  // A part of a page stands under the page's name.
+  const whole =
+    parted && at ? (
+      <PageBreadcrumbLink asChild>
+        <Link
+          to="."
+          search={true}
+          hash=""
+          activeOptions={{ exact: true, includeHash: true }}
+        >
+          {t(`menu.${at.screen}`)}
+        </Link>
+      </PageBreadcrumbLink>
+    ) : null;
   // The teams are a settings page only to who manages them.
-  if (isSettingsPath(pathname) && !(here && screens.work.includes(here))) {
+  const inSettings =
+    isSettingsPath(pathname) && !(here && screens.work.includes(here));
+  if (inSettings || whole) {
     // On every settings page, also on one the viewer's settings list leaves
     // out but lets them read by address. Words, not a link: the settings are
     // no page of their own.
     return (
       <PageBreadcrumb label={t("shell.breadcrumb")}>
-        {t("menu.workspaceSettings")}
+        {inSettings ? <span>{t("menu.workspaceSettings")}</span> : null}
+        {whole}
       </PageBreadcrumb>
     );
   }

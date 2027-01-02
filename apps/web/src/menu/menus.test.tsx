@@ -12,6 +12,8 @@ import { json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
+const { keepsParts, partsOf } = await import("./parts.tsx");
+const { translate } = await import("../i18n/i18n.tsx");
 
 const SETTINGS = CONSOLE_GROUPS.flatMap((group) => [...WORKSPACE_MENU[group]]);
 
@@ -60,6 +62,12 @@ const foundOf = async (rows: readonly { readonly id: ConsoleScreen }[]) => {
       '[data-slot="command-search-label"]',
     )) {
       if (label.firstChild?.textContent !== word) continue;
+      // Two parts of one's own account have the name of a settings page.
+      if (
+        SETTINGS.some((row) => row.id === id) &&
+        label.querySelector("span")?.textContent?.includes("내 계정")
+      )
+        continue;
       found.push(label.querySelector("span") ? id : `${id}, on its own`);
     }
   }
@@ -74,10 +82,13 @@ const TELLS_EVERYONE: readonly string[] = ["skills", "slack", "teams"];
 describe("the settings menu, role by role", () => {
   for (const row of SETTINGS) {
     const name = CONSOLE_NAMES[row.id].ko;
+    // A page kept in parts is titled by the one on show.
+    const first = keepsParts(row.id) ? partsOf(row.id)[0] : undefined;
+    const title = first ? translate("ko", first.name) : name;
     test(`[보안] ${row.to}: no row for a member, and the screen refuses them`, async () => {
       open(row.to, memberMe());
       if (TELLS_EVERYONE.includes(row.id))
-        await screen.findByRole("heading", { level: 1, name });
+        await screen.findByRole("heading", { level: 1, name: title });
       else await waitFor(() => expect(refused() === null).toBe(false));
       expect((await links()).map(([, to]) => to)).not.toContain(row.to);
     });
@@ -85,7 +96,7 @@ describe("the settings menu, role by role", () => {
     for (const permission of row.see)
       test(`${row.to}: ${permission} brings the row and the screen`, async () => {
         open(row.to, memberWith(permission));
-        await screen.findByRole("heading", { level: 1, name });
+        await screen.findByRole("heading", { level: 1, name: title });
         await waitFor(async () =>
           expect(await links()).toContainEqual([name, row.to]),
         );

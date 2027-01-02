@@ -192,6 +192,17 @@ function liveRoutes({
   };
 }
 
+/** What "성과" finds for an owner: the two screens, then the rules' parts, sections and settings. */
+const AWARD_SCREENS = [
+  "성과",
+  "성과 규칙",
+  "AI 판정",
+  "구분과 종류",
+  "구분",
+  "성과 종류",
+  "규칙",
+  "AI 판정 설정",
+];
 const labelsNow = () => found().map(([label]) => label);
 const activeLabel = () =>
   document.querySelector(
@@ -375,13 +386,7 @@ describe("menu search: agents and sessions", () => {
       expect(grouped().map(([head]) => head)).toEqual(["에이전트", "화면"]),
     );
     await user.type(input() as HTMLInputElement, "성과");
-    await waitFor(() =>
-      expect(found().map(([label]) => label)).toEqual([
-        "성과",
-        "성과 규칙",
-        "AI 판정 설정",
-      ]),
-    );
+    await waitFor(() => expect(labelsNow()).toEqual(AWARD_SCREENS));
   });
 
   test("the count read out adds the three groups", async () => {
@@ -410,7 +415,7 @@ describe("menu search: a server that answers as the real one", () => {
     await waitFor(() => expect(labelsNow()).toContain("배포 지기"));
     await user.type(input() as HTMLInputElement, "성과");
     // The words are not sent yet: nothing of the rows at rest stays listed.
-    expect(labelsNow()).toEqual(["성과", "성과 규칙", "AI 판정 설정"]);
+    expect(labelsNow()).toEqual(AWARD_SCREENS);
     await user.keyboard("{Enter}");
     await waitFor(() =>
       expect(history.location.pathname).toBe("/achievements"),
@@ -687,17 +692,12 @@ describe("menu search: a server that answers as the real one", () => {
     await ready();
     const user = await openByRow();
     await user.type(input() as HTMLInputElement, "성과{ArrowDown}");
-    expect(labelsNow()).toEqual(["성과", "성과 규칙", "AI 판정 설정"]);
+    expect(labelsNow()).toEqual(AWARD_SCREENS);
     expect(activeLabel()).toBe("성과 규칙");
     await sleep(SEARCH_SETTLE_MS + 100);
     answer.release();
     await waitFor(() =>
-      expect(labelsNow()).toEqual([
-        "성과 봇",
-        "성과",
-        "성과 규칙",
-        "AI 판정 설정",
-      ]),
+      expect(labelsNow()).toEqual(["성과 봇", ...AWARD_SCREENS]),
     );
     expect(activeLabel()).toBe("성과 규칙");
     await user.keyboard("{Enter}");
@@ -759,13 +759,26 @@ describe("menu search", () => {
       "팀",
     ]);
     for (const [word, rows] of [
-      // No settings screen: only my account, by its name from before.
-      ["설정", [["내 계정", null]]],
+      // No settings screen: my account, by its name from before, and a section
+      // of the rules everyone reads.
+      [
+        "설정",
+        [
+          ["내 계정", null],
+          ["AI 판정 설정", "성과 규칙 › AI 판정"],
+        ],
+      ],
       [
         "성과",
         [
           ["성과", null],
           ["성과 규칙", "성과"],
+          ["AI 판정", "성과 규칙"],
+          ["AI 판정 설정", "성과 규칙 › AI 판정"],
+          ["구분과 종류", "성과 규칙"],
+          ["구분", "성과 규칙 › 구분과 종류"],
+          ["성과 종류", "성과 규칙 › 구분과 종류"],
+          ["규칙", "성과 규칙"],
         ],
       ],
       [
@@ -777,6 +790,9 @@ describe("menu search", () => {
           ["로그인 방법", "내 계정"],
           ["로그인한 기기", "내 계정"],
           ["개인 API 키", "내 계정"],
+          ["내 정보", "내 계정"],
+          ["로그인", "내 계정"],
+          ["API 키", "내 계정"],
         ],
       ],
     ] as const) {
@@ -1130,11 +1146,7 @@ describe("menu search", () => {
     await ready();
     const user = await openByRow();
     await user.type(input() as HTMLInputElement, "성과");
-    expect(found().map(([label]) => label)).toEqual([
-      "성과",
-      "성과 규칙",
-      "AI 판정 설정",
-    ]);
+    expect(found().map(([label]) => label)).toEqual(AWARD_SCREENS);
     await user.keyboard("{ArrowDown}{Enter}");
     await waitFor(() =>
       expect(history.location.pathname).toBe("/achievements/rules"),

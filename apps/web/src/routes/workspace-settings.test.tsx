@@ -767,7 +767,7 @@ describe("워크스페이스 설정", () => {
       updated_at: "2026-10-25T05:00:00.000Z",
     };
     const { api, services } = renderAt(
-      "/settings/workspace/integrations/slack",
+      "/settings/workspace/integrations/slack#slack-app",
       {
         "GET /v1/auth/me": () => json(200, me()),
         [`GET ${TOKEN}`]: () => json(200, saved ? active : UNSET_TOKEN),
@@ -814,24 +814,27 @@ describe("워크스페이스 설정", () => {
 
   test("저장 뒤 다시 읽기가 끝나지 않아도 token 값은 캐시에 남지 않는다", async () => {
     let saved = false;
-    const { services } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, me()),
-      // The read after the save never answers.
-      [`GET ${TOKEN}`]: () =>
-        saved ? new Promise<Response>(() => {}) : json(200, UNSET_TOKEN),
-      [`PUT ${TOKEN}`]: () => {
-        saved = true;
-        return json(200, {
-          ...UNSET_TOKEN,
-          configured: true,
-          last4: "abcd",
-          state: "active",
-          updated_at: "2026-10-25T05:00:00.000Z",
-          receipt_id: "5f0c2c1e-8a4b-4c1d-9e2f-3a4b5c6d7e8f",
-          warnings: [],
-        });
+    const { services } = renderAt(
+      "/settings/workspace/integrations/slack#slack-app",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        // The read after the save never answers.
+        [`GET ${TOKEN}`]: () =>
+          saved ? new Promise<Response>(() => {}) : json(200, UNSET_TOKEN),
+        [`PUT ${TOKEN}`]: () => {
+          saved = true;
+          return json(200, {
+            ...UNSET_TOKEN,
+            configured: true,
+            last4: "abcd",
+            state: "active",
+            updated_at: "2026-10-25T05:00:00.000Z",
+            receipt_id: "5f0c2c1e-8a4b-4c1d-9e2f-3a4b5c6d7e8f",
+            warnings: [],
+          });
+        },
       },
-    });
+    );
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "토큰 등록" }));
     await user.type(
@@ -853,7 +856,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("token 칸을 취소하면 포커스가 칸을 연 버튼으로 돌아간다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () => json(200, UNSET_TOKEN),
     });
@@ -868,7 +871,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("토큰 교체로 연 칸을 취소하면 포커스가 그 버튼으로 돌아간다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () => json(200, REGISTERED_TOKEN),
     });
@@ -887,7 +890,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("위험 구역의 토큰 삭제 확인을 취소하면 포커스가 그 삭제 버튼으로 돌아간다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () => json(200, REGISTERED_TOKEN),
     });
@@ -915,19 +918,22 @@ describe("워크스페이스 설정", () => {
 
   test("등록된 토큰을 다시 읽다 실패해도 실패와 함께 위험 구역의 토큰 삭제를 남긴다", async () => {
     let fail = false;
-    const { services } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${TOKEN}`]: () =>
-        fail
-          ? apiError(
-              503,
-              "BACKEND_UNAVAILABLE",
-              "The secret store is off",
-              false,
-              STORE_OFF,
-            )
-          : json(200, REGISTERED_TOKEN),
-    });
+    const { services } = renderAt(
+      "/settings/workspace/integrations/slack#slack-app",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${TOKEN}`]: () =>
+          fail
+            ? apiError(
+                503,
+                "BACKEND_UNAVAILABLE",
+                "The secret store is off",
+                false,
+                STORE_OFF,
+              )
+            : json(200, REGISTERED_TOKEN),
+      },
+    );
     await screen.findByRole("region", { name: "위험 구역" });
     fail = true;
     await services.queryClient.refetchQueries();
@@ -941,7 +947,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("다시 등록해야 하는 토큰은 행 아래에 이유를 말하고, 등록 버튼만 두며 삭제는 위험 구역에 있다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () =>
         json(200, { ...REGISTERED_TOKEN, state: "needs_reentry" }),
@@ -975,7 +981,7 @@ describe("워크스페이스 설정", () => {
   };
 
   test("설정된 token은 끝 네 글자, 팀, 발급자, 마지막 확인 시각, 마지막 등록자만 보인다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () => json(200, ACTIVE_TOKEN),
     });
@@ -987,7 +993,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("팀·발급자·등록자를 모르는 token은 끝 네 글자와 마지막 확인 시각만 보인다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () =>
         json(200, { ...ACTIVE_TOKEN, issuer: null, updated_by: null }),
@@ -998,7 +1004,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("등록에 성공하면 Slack이 확인한 팀과 발급자를 알린다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () => json(200, ACTIVE_TOKEN),
       [`PUT ${TOKEN}`]: () =>
@@ -1021,7 +1027,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("발급자가 바뀐 저장은 Slack이 확인한 팀·발급자와 함께 앞으로 만드는 앱의 협업자가 바뀐다고 알린다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`PUT ${TOKEN}`]: () =>
         json(200, {
@@ -1049,7 +1055,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("token 저장을 서버가 403으로 거절하면 권한 문구이고 서버의 영어 문구는 없다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, adminMe()),
       [`PUT ${TOKEN}`]: () =>
         apiError(403, "FORBIDDEN", "Only an owner can set it"),
@@ -1067,7 +1073,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("비밀 저장소가 꺼져 있으면 저장 실패를 관리자에게 확인할 일로 알린다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`PUT ${TOKEN}`]: () =>
         apiError(
@@ -1091,7 +1097,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("키 서비스를 쓸 수 없어 토큰을 저장하지 못하면 그 까닭을 알린다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`PUT ${TOKEN}`]: () => keyServiceError(),
     });
@@ -1108,7 +1114,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("잠깐 쓸 수 없는 서버는 저장소 문구가 아니라 다시 시도할 일로 알린다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`PUT ${TOKEN}`]: () =>
         apiError(503, "BACKEND_UNAVAILABLE", "Try again", true),
@@ -1126,17 +1132,20 @@ describe("워크스페이스 설정", () => {
   });
 
   test("비밀 저장소가 꺼져 있으면 token 상태 대신 관리자에게 확인할 일을 보이고, 다시 묻지 않는다", async () => {
-    const { api } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${TOKEN}`]: () =>
-        apiError(
-          503,
-          "BACKEND_UNAVAILABLE",
-          "The secret store is off",
-          false,
-          STORE_OFF,
-        ),
-    });
+    const { api } = renderAt(
+      "/settings/workspace/integrations/slack#slack-app",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${TOKEN}`]: () =>
+          apiError(
+            503,
+            "BACKEND_UNAVAILABLE",
+            "The secret store is off",
+            false,
+            STORE_OFF,
+          ),
+      },
+    );
     expect(
       await screen.findByText(
         "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
@@ -1151,7 +1160,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("삭제를 비밀 저장소가 꺼져 거절하면 관리자에게 확인할 일로 알린다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () =>
         json(200, { ...UNSET_TOKEN, configured: true, state: "active" }),
@@ -1174,7 +1183,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("계산된 Slack 주소 두 개를 Slack의 어느 칸에 넣는지와 함께 보이고 각각 복사한다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
     });
     const user = await setupUser();
@@ -1213,7 +1222,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("콘솔 공개 주소가 없으면 두 주소 대신 이유를 보인다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () =>
         json(200, {
@@ -1232,7 +1241,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("콘솔 주소가 https가 아니면 redirect만 보이고 이벤트 주소는 이유를 보인다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () =>
         json(200, {
@@ -1256,7 +1265,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("복사를 브라우저가 막으면 주소를 골라 둔 채 직접 복사하라고 알린다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
     });
     const user = await setupUser();
@@ -1278,7 +1287,7 @@ describe("워크스페이스 설정", () => {
 
   test("영어 화면에서도 같은 주소를 보인다", async () => {
     renderAt(
-      "/settings/workspace/integrations/slack",
+      "/settings/workspace/integrations/slack#slack-app",
       { "GET /v1/auth/me": () => json(200, me()) },
       "en",
     );
@@ -1293,7 +1302,7 @@ describe("워크스페이스 설정", () => {
 
   test("이미 지워진 token을 삭제하면 다시 읽어 지워졌다고 알린다", async () => {
     let deleted = false;
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () => json(200, deleted ? UNSET_TOKEN : ACTIVE_TOKEN),
       [`DELETE ${TOKEN}`]: () => {
@@ -1315,7 +1324,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("토큰도 앱도 없으면 Slack 연결하기 카드 하나만 있고, 연 칸은 Slack에서 값을 찾는 순서를 보인다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () => json(200, UNSET_TOKEN),
     });
@@ -1352,7 +1361,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("토큰을 지웠어도 만든 앱이 있으면 등록 안 됨 행 아래에 앱 목록이 남는다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () => json(200, UNSET_TOKEN),
       [`GET ${APPS}`]: () => json(200, { items: [LINK_APP] }),
@@ -1372,7 +1381,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("저장된 토큰을 사용할 수 없고 앱도 없으면 시작 상자 대신 재등록 버튼과 위험 구역의 삭제를 둔다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () =>
         json(200, { ...REGISTERED_TOKEN, state: "needs_reentry" }),
@@ -1392,14 +1401,17 @@ describe("워크스페이스 설정", () => {
 
   test("앱 목록을 읽는 동안에는 토큰 칸만 기다리고 앱 목록을 먼저 그리지 않는다", async () => {
     let release: (() => void) | undefined;
-    const { api } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${TOKEN}`]: () => json(200, UNSET_TOKEN),
-      [`GET ${APPS}`]: () =>
-        new Promise<Response>((resolve) => {
-          release = () => resolve(json(200, { items: [] }));
-        }),
-    });
+    const { api } = renderAt(
+      "/settings/workspace/integrations/slack#slack-app",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${TOKEN}`]: () => json(200, UNSET_TOKEN),
+        [`GET ${APPS}`]: () =>
+          new Promise<Response>((resolve) => {
+            release = () => resolve(json(200, { items: [] }));
+          }),
+      },
+    );
     await waitFor(() => {
       expect(release).toBeDefined();
       expect(
@@ -1420,19 +1432,22 @@ describe("워크스페이스 설정", () => {
 
   test("시작 카드 뒤 토큰 다시 읽기가 실패하면 등록 버튼 대신 실패를 보인다", async () => {
     let fail = false;
-    const { services } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${TOKEN}`]: () =>
-        fail
-          ? apiError(
-              503,
-              "BACKEND_UNAVAILABLE",
-              "The secret store is off",
-              false,
-              STORE_OFF,
-            )
-          : json(200, UNSET_TOKEN),
-    });
+    const { services } = renderAt(
+      "/settings/workspace/integrations/slack#slack-app",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${TOKEN}`]: () =>
+          fail
+            ? apiError(
+                503,
+                "BACKEND_UNAVAILABLE",
+                "The secret store is off",
+                false,
+                STORE_OFF,
+              )
+            : json(200, UNSET_TOKEN),
+      },
+    );
     await screen.findByText(START);
     fail = true;
     await services.queryClient.refetchQueries();
@@ -1446,7 +1461,7 @@ describe("워크스페이스 설정", () => {
 
   test("등록 응답만으로 등록된 화면이 되고, 다시 읽기를 기다리지 않는다", async () => {
     let saved = false;
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () =>
         saved ? new Promise<Response>(() => {}) : json(200, UNSET_TOKEN),
@@ -1473,7 +1488,7 @@ describe("워크스페이스 설정", () => {
 
   test("토큰을 지우면 다시 등록하는 버튼이 포커스를 받는다", async () => {
     let deleted = false;
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () =>
         json(200, deleted ? UNSET_TOKEN : REGISTERED_TOKEN),
@@ -1496,11 +1511,14 @@ describe("워크스페이스 설정", () => {
   });
 
   test("등록 요청이 도는 동안 다시 붙여 넣은 값은 보내지도 지우지도 않는다", async () => {
-    const { api } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${TOKEN}`]: () => json(200, UNSET_TOKEN),
-      [`PUT ${TOKEN}`]: () => new Promise<Response>(() => {}),
-    });
+    const { api } = renderAt(
+      "/settings/workspace/integrations/slack#slack-app",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${TOKEN}`]: () => json(200, UNSET_TOKEN),
+        [`PUT ${TOKEN}`]: () => new Promise<Response>(() => {}),
+      },
+    );
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "토큰 등록" }));
     const input = screen.getByLabelText("Refresh Token") as HTMLInputElement;
@@ -1515,7 +1533,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("앱 목록을 읽지 못하면 처음이라고 단정하지 않는다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+    renderAt("/settings/workspace/integrations/slack#slack-app", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () => json(200, UNSET_TOKEN),
       [`GET ${APPS}`]: () => apiError(500, "INTERNAL_ERROR", "boom"),
@@ -1528,14 +1546,19 @@ describe("워크스페이스 설정", () => {
   });
 
   test("멤버는 토큰을 읽지 않는다", async () => {
-    const { api } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-    });
+    const { api } = renderAt(
+      "/settings/workspace/integrations/slack#slack-app",
+      {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+      },
+    );
     await screen.findByRole("heading", { level: 2, name: "채널" });
     expect(screen.queryByText(START)).toBeNull();
     // The fold has only the other limit on reading channels.
     expect(
-      screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
+      screen
+        .getAllByRole("heading", { level: 2, hidden: true })
+        .map((h) => h.textContent),
     ).toEqual(["채널", "기능", "고급 채널 읽기 범위"]);
     expect(
       api.calls.filter((c) => c.path.endsWith("/slack/config-token")),
@@ -1544,7 +1567,7 @@ describe("워크스페이스 설정", () => {
 
   test("Slack이 거절한 토큰은 칸 아래에 알리고, 값을 다 쓴 경우를 대비해 상태를 다시 읽는다", async () => {
     const { api, services } = renderAt(
-      "/settings/workspace/integrations/slack",
+      "/settings/workspace/integrations/slack#slack-app",
       {
         "GET /v1/auth/me": () => json(200, me()),
         [`GET ${TOKEN}`]: () => json(200, UNSET_TOKEN),

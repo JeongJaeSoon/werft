@@ -85,14 +85,16 @@ describe("the names an agent gives the console's screens are those of its menu",
         { ...EMPTY_ACCOUNT, "GET /v1/auth/me": () => json(200, me()) },
         locale,
       );
-      const title = await screen.findByRole("heading", { level: 1 });
+      await screen.findByRole("heading", { level: 1 });
+      // The menu beside it is titled by the screen, the page by its part.
+      const title = document.querySelector("[data-slot=app-nav-title]");
       const section = await waitFor(() => {
         const found = document.querySelector("#linked-accounts h2");
         if (!found) throw new Error("no linked accounts yet");
         return found;
       });
       expect(agentMenuOf("own_accounts")[locale]).toBe(
-        [title.textContent, section.textContent].join(" > "),
+        [title?.textContent, section.textContent].join(" > "),
       );
     });
   }

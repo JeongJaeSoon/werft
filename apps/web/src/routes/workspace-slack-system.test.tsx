@@ -109,7 +109,7 @@ const open = (
   locale: "ko" | "en" | "ja" = "ko",
 ) =>
   renderAt(
-    SLACK,
+    `${SLACK}#slack-app`,
     {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${WORKSPACE}/slack/config-token`]: () => json(200, TOKEN),
@@ -343,7 +343,9 @@ describe("the Werft app in the Slack settings", () => {
   });
 
   test("the notices it sends, whom to, and where the console says the same", async () => {
-    open(CONNECTED);
+    const { history } = open(CONNECTED);
+    await section();
+    history.push(`${SLACK}#slack-system-notices`);
     const table = await screen.findByRole("table", { name: "알림 종류" });
     expect(
       within(table)

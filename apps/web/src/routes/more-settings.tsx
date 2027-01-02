@@ -3,6 +3,7 @@ import {
   APP_NAV_BESIDE,
   PageHeader,
   PhoneMenu,
+  RowGroup,
   useMediaQuery,
 } from "@werft-ai/ui";
 import { ArrowLeft } from "lucide-react";
@@ -27,15 +28,9 @@ export function MoreSettingsScreen() {
       {/* The phone's header line says the title; the head stays for screen
           readers and the focus a page change gives the h1. */}
       <PageHeader title={t("menu.workspaceSettings")} />
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col">
         {groups.map((group) => (
-          <section key={group.label} aria-labelledby={group.label}>
-            <h2
-              id={group.label}
-              className="m-0 mb-2 font-medium text-caption text-muted-foreground leading-4"
-            >
-              {t(group.label)}
-            </h2>
+          <RowGroup key={group.label} id={group.label} label={t(group.label)}>
             <PhoneMenu>
               {group.items.map((item) => (
                 <li key={item.id}>
@@ -43,7 +38,7 @@ export function MoreSettingsScreen() {
                 </li>
               ))}
             </PhoneMenu>
-          </section>
+          </RowGroup>
         ))}
       </div>
       {/* As in the sidebar, the way back sits at the foot of the list. */}

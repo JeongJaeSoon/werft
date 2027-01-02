@@ -78,7 +78,6 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
-import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   AutomaticDeactivation,
   ToConnectOnceDeleted,
@@ -285,25 +284,7 @@ export function LoginProvidersScreen() {
       description={withheld && t("loginProviders.primaryOwnerOnly")}
     >
       <LandOnHash />
-      <SectionNavLayout
-        label={t("loginProviders.sections")}
-        groups={[
-          {
-            items: [
-              ...(list.data
-                ? [
-                    { id: "who", label: t("loginProviders.join.section") },
-                    { id: "services", label: t("loginProviders.services") },
-                  ]
-                : []),
-              { id: "lifetimes", label: t("credentialLifetimes.title") },
-              { id: "existing", label: t("credentialLifetimes.apply.title") },
-              { id: "password", label: t("loginProviders.access.title") },
-              { id: "danger", label: t("workspace.danger") },
-            ],
-          },
-        ]}
-      >
+      <div className={SECTIONS}>
         {list.isPending ? (
           <Skeleton width="60%" label={t("status.loading.title")} />
         ) : list.isError ? (
@@ -368,7 +349,7 @@ export function LoginProvidersScreen() {
         {/* Ahead of the password section, whose danger zone ends the page. */}
         <CredentialLifetimeSettings />
         <PasswordLoginSettings />
-      </SectionNavLayout>
+      </div>
       <AddProvider open={adding} onOpenChange={setAdding} opener={opener} />
     </Page>
   );

@@ -15,6 +15,7 @@ import {
   useUnlistedScreens,
   useWorkspaceSettingsNavGroups,
 } from "../menu/menus.ts";
+import { PART_SCREENS, partsOf } from "../menu/parts.tsx";
 import { SCREENS } from "../menu/screens.ts";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { useFoundRows } from "./menu-search-found.tsx";
@@ -130,6 +131,41 @@ export function MenuSearch({
   }
   add(ACCOUNT_ITEM);
   for (const screen of unlisted) add(screen, screen.under);
+  // A page kept in parts is found by each part's name and its sections'.
+  for (const screen of PART_SCREENS) {
+    const page = rows.get(screen);
+    if (!page) continue;
+    for (const { name, sections } of partsOf(screen)) {
+      const under = `${t(page.label)} › ${t(name)}`;
+      for (const [index, { id, label }] of [
+        { id: sections[0]?.id ?? "", label: name },
+        // Less those the search has under the page already, and an account's:
+        // the agent keys are not everyone's.
+        ...sections.filter(
+          (section) =>
+            screen !== "account" &&
+            section.label !== name &&
+            ![...listed, ...settingRows.items].some(
+              (item) =>
+                item.label === t(section.label) &&
+                item.sub?.startsWith(t(page.label)),
+            ),
+        ),
+      ].entries()) {
+        const key = `${screen}#${id}:${index}`;
+        rows.set(key, { ...page, hash: id });
+        listed.push({
+          id: key,
+          group,
+          label: t(label),
+          sub: index === 0 ? t(page.label) : under,
+          keywords:
+            label === "workspace.danger" ? t("part.dangerWords") : undefined,
+          icon: <page.icon aria-hidden="true" />,
+        });
+      }
+    }
+  }
   const items: CommandSearchItem[] = [
     ...found.items,
     ...(typed.trim()

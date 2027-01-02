@@ -12,7 +12,8 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
+type User = Awaited<ReturnType<typeof setupUser>>;
 
 const NOW = new Date("2026-11-02T02:10:00.000Z");
 const PATH = "/achievements/rules";
@@ -222,25 +223,42 @@ function decisionConnection(id: string, rest: Record<string, unknown> = {}) {
   };
 }
 
-/** A withheld button's reason, which its tooltip describes it by. */
+/** A section of the page, of the part on show or not. */
 const section = (name: string) =>
   screen
-    .getByRole("heading", { level: 2, name })
+    .getByRole("heading", { level: 2, name, hidden: true })
     .closest("section") as HTMLElement | null;
 
-async function opened(overrides?: Parameters<typeof routes>[0], who = me()) {
+const NAMES = {
+  rules: "규칙",
+  judge: "AI 판정 설정",
+  categories: "구분",
+  types: "성과 종류",
+} as const;
+
+/** The screen open at the part with that section. */
+async function openedAt(
+  part: keyof typeof NAMES,
+  overrides?: Parameters<typeof routes>[0],
+  who = me(),
+) {
   setSystemTime(NOW);
   const rendered = renderAt(
-    PATH,
+    `${PATH}#achievement-${part}`,
     routes({
       "GET /v1/auth/me": () => json(200, who),
       ...overrides,
     }),
   );
-  await screen.findByRole("heading", { level: 2, name: "규칙" });
-  await screen.findByRole("heading", { level: 2, name: "AI 판정 설정" });
+  await screen.findByRole("heading", { level: 2, name: NAMES[part] });
   return rendered;
 }
+const opened = (overrides?: Parameters<typeof routes>[0], who = me()) =>
+  openedAt("rules", overrides, who);
+
+/** Another part of the screen, by its row in the menu. */
+const turnTo = (user: User, part: "AI 판정" | "구분과 종류" | "규칙") =>
+  user.click(screen.getByRole("link", { name: part }));
 
 // A rules list whose GET reflects the writes, as the server would.
 function liveRules() {
@@ -366,7 +384,7 @@ describe("성과 규칙", () => {
   });
 
   test("AI 판정 설정: 켜진 판정 모델을 고를 수 있고, 오늘·이번 달 판정 비용을 보인다", async () => {
-    await opened();
+    await openedAt("judge");
     const select = screen.getByRole("combobox", { name: "판정 모델" });
     expect(select.textContent).toBe("연결 없음luna-a");
     // What that costs is beside it, before anything is pressed.
@@ -488,7 +506,7 @@ describe("성과 규칙", () => {
   }
 
   test("AI 판정 설정: 서버가 준 openai_decisions 연결을 고르고, 사용 중지된 저장 연결은 쓸 수 없다고 보인다", async () => {
-    await opened({
+    await openedAt("judge", {
       [`GET ${JUDGE}`]: () =>
         json(200, {
           achievement_judge: { ...SETTINGS, connection_id: "luna-old" },
@@ -511,7 +529,7 @@ describe("성과 규칙", () => {
 
   test("AI 판정 설정: 연결을 고르면 바로 그 connection_id를 PUT 한다", async () => {
     let sent: Record<string, unknown> | null = null;
-    await opened({
+    await openedAt("judge", {
       [`GET ${JUDGE}`]: () =>
         json(200, { achievement_judge: SETTINGS, connections: ["luna-a"] }),
       [`PUT ${JUDGE}`]: async (request) => {
@@ -542,23 +560,24 @@ describe("성과 규칙", () => {
     );
   });
 
-  test("왼쪽 목차가 네 묶음과 그 수를 보이고, 누르면 그 묶음으로 간다", async () => {
-    await opened();
-    const nav = within(screen.getByRole("navigation", { name: "목차" }));
-    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
-      "AI 판정 설정",
-      "구분3",
-      "성과 종류5",
-      "규칙4",
-    ]);
+  test("메뉴의 세 부분이 제 묶음만 보이고, 주소로도 그 부분이 열린다", async () => {
+    const { history } = await openedAt("types");
+    const seen = () =>
+      screen
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent);
+    expect(seen()).toEqual(["구분", "성과 종류"]);
     const user = await setupUser();
-    await user.click(nav.getByRole("link", { name: /^규칙/ }));
-    expect(document.activeElement === section("규칙")).toBe(true);
+    await turnTo(user, "규칙");
+    await waitFor(() => expect(seen()).toEqual(["규칙"]));
+    expect(history.location.href).toBe(`${PATH}#achievement-rules`);
+    await turnTo(user, "AI 판정");
+    await waitFor(() => expect(seen()).toEqual(["AI 판정 설정"]));
   });
 
   test("AI 판정 설정은 줄마다 바꾼 값만 PUT 하고, 판정 주기의 수는 켠 동안만 고친다", async () => {
     const saved = { ...SETTINGS };
-    const { api } = await opened({
+    const { api } = await openedAt("judge", {
       [`PUT ${JUDGE}`]: async (request) => {
         Object.assign(saved, await request.json());
         return json(200, { achievement_judge: saved, receipt_id: RECEIPT_ID });
@@ -620,7 +639,7 @@ describe("성과 규칙", () => {
   });
 
   test("구분: 규칙 수와 함께 보이고, 추가·이름 바꾸기를 보낸다", async () => {
-    const { api } = await opened({
+    const { api } = await openedAt("categories", {
       "POST /v1/achievement-categories": () =>
         json(201, {
           category: category("5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b", "운영", 3),
@@ -674,7 +693,7 @@ describe("성과 규칙", () => {
   });
 
   test("구분 보관: 사용 중인 규칙이 남으면 막고, 서버의 거절도 그 문장으로 보인다", async () => {
-    const { api } = await opened({
+    const { api } = await openedAt("categories", {
       [`POST /v1/achievement-categories/${DOCS}/archive`]: () =>
         json(409, {
           error: {
@@ -721,7 +740,7 @@ describe("성과 규칙", () => {
 
   test("구분 보관: 보관하면 사라진 버튼 대신 구분 추가로 초점이 간다", async () => {
     let archived = false;
-    await opened({
+    await openedAt("categories", {
       "GET /v1/achievement-categories": () =>
         json(200, {
           items: archived
@@ -768,7 +787,7 @@ describe("성과 규칙", () => {
       "github_pull_request",
       false,
     );
-    const { api } = await opened({
+    const { api } = await openedAt("types", {
       "POST /v1/achievement-types": () =>
         json(201, { type: created, receipt_id: RECEIPT_ID }),
       [`PATCH /v1/achievement-types/${BUG_TYPE}`]: () =>
@@ -911,7 +930,7 @@ describe("성과 규칙", () => {
 
   // jsdom has no layout; the 390px demo measurement is the real check.
   test("성과 종류의 긴 이름과 보조 줄은 칸 안에서 줄을 바꾼다", async () => {
-    await opened();
+    await openedAt("types");
     // A meta part wraps as a whole, and breaks inside only when it is wider
     // than the line, such as a list of rule titles without spaces.
     const item = within(
@@ -1359,7 +1378,7 @@ describe("성과 규칙", () => {
       "always",
       1,
     );
-    const { api } = await opened({
+    const { api } = await openedAt("types", {
       "GET /v1/achievement-rules": () =>
         json(200, { items: [...RULES, taker] }),
     });
@@ -1408,11 +1427,13 @@ describe("성과 규칙", () => {
     await type.close();
 
     // Its type went to another rule while it was stopped.
+    await turnTo(user, "규칙");
     const stopped = screen.getByRole("switch", { name: "설계 문서 작성 사용" });
     expect(stopped.hasAttribute("disabled")).toBe(true);
     expect(reasonOf(stopped)).toContain("이 종류를 쓰는 다른 규칙이 있습니다.");
 
     const perSession = "세션당 최대 판정 횟수";
+    await turnTo(user, "AI 판정");
     await user.click(
       screen.getByRole("button", { name: `${perSession} 변경` }),
     );
@@ -1437,7 +1458,7 @@ describe("성과 규칙", () => {
           details: { reason_code: "limit_reached" },
         },
       });
-    await opened({
+    await openedAt("types", {
       "POST /v1/achievement-types": limit,
       [`POST /v1/achievement-rules/${DESIGN}/enable`]: limit,
     });
@@ -1460,6 +1481,7 @@ describe("성과 규칙", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog") === null).toBe(true),
     );
+    await turnTo(user, "규칙");
     await user.click(
       screen.getByRole("switch", { name: "설계 문서 작성 사용" }),
     );
@@ -1479,7 +1501,7 @@ describe("성과 규칙", () => {
       false,
     );
     const types = [...TYPES];
-    await opened({
+    await openedAt("categories", {
       [`PATCH /v1/achievement-categories/${REVIEW}`]: () =>
         json(200, {
           category: category(REVIEW, "리뷰", 1),
@@ -1523,6 +1545,7 @@ describe("성과 규칙", () => {
     await closed();
     await focused(rename);
 
+    await turnTo(user, "규칙");
     await user.click(screen.getByRole("button", { name: "버그 수정 PR 변경" }));
     const editor = (
       await screen.findByRole("heading", {
@@ -1547,6 +1570,7 @@ describe("성과 규칙", () => {
     await closed();
     await focused(typeSelect);
 
+    await turnTo(user, "구분과 종류");
     const addType = screen.getByRole("button", { name: "종류 추가" });
     await user.click(addType);
     await screen.findByRole("dialog");
@@ -1622,7 +1646,7 @@ describe("성과 규칙", () => {
   test("판정 모델을 설정하면 새로고침 없이 잠금이 풀리고, 판정기가 그 연결을 쓴다", async () => {
     const made: string[] = [];
     let judged: Record<string, unknown> | null = null;
-    const { api } = await opened({
+    const { api } = await openedAt("judge", {
       [`GET ${JUDGE}`]: () =>
         json(200, {
           achievement_judge: { ...SETTINGS, ...judged },
@@ -1693,7 +1717,7 @@ describe("성과 규칙", () => {
 
   test("화면을 연 뒤 다른 사람이 판정기를 골랐으면, 새 판정 모델을 만들어도 그 설정을 덮어쓰지 않는다", async () => {
     let reads = 0;
-    const { api } = await opened({
+    const { api } = await openedAt("judge", {
       // The screen's first read sees no judge; anyone's later read sees the
       // one another person saved meanwhile.
       [`GET ${JUDGE}`]: () => {
@@ -1816,7 +1840,7 @@ describe("성과 규칙", () => {
   });
 
   test("member: 읽기만 한다", async () => {
-    const { api } = await opened({}, memberMe());
+    const { api } = await openedAt("judge", {}, memberMe());
     const user = await setupUser();
     const card = section("AI 판정 설정") as HTMLElement;
     for (const control of [
@@ -1829,6 +1853,7 @@ describe("성과 규칙", () => {
       expect(control.hasAttribute("disabled")).toBe(true);
       await user.click(control);
     }
+    await turnTo(user, "구분과 종류");
     for (const name of [
       "규칙 추가",
       "구분 추가",
@@ -1839,6 +1864,7 @@ describe("성과 규칙", () => {
         screen.getByRole("button", { name }).getAttribute("aria-disabled"),
       ).toBe("true");
     }
+    await turnTo(user, "규칙");
     expect(
       screen
         .getByRole("switch", { name: "머지된 PR 사용" })
@@ -1889,8 +1915,8 @@ test.each([
 ] as const)(
   "a built-in type has its name in the reader's language, one renamed or made here the name it was given (%s)",
   async (locale, listed, edited, names, option) => {
-    renderAt(
-      PATH,
+    const { history } = renderAt(
+      `${PATH}#achievement-types`,
       routes({
         "GET /v1/achievement-types": () =>
           json(200, {
@@ -1908,8 +1934,9 @@ test.each([
         .map((item) => item.querySelector("span span")?.textContent),
     ).toEqual([...names, "설계 문서", "버그 수정 PR", "대화로 해결"]);
     const user = await setupUser();
+    await act(async () => history.push(`${PATH}#achievement-rules`));
     await user.click(
-      screen.getByRole("button", { name: /^(Change: )?머지된 PR/ }),
+      await screen.findByRole("button", { name: /^(Change: )?머지된 PR/ }),
     );
     const editor = await screen.findByRole("region", { name: edited });
     expect(within(editor).getByRole("option", { name: option })).toBeTruthy();

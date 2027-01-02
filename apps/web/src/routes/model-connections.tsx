@@ -62,7 +62,6 @@ import { reasonCode } from "../components/refusal.ts";
 import { useOpened } from "../components/window-steps.tsx";
 import { withNodes } from "../components/with-nodes.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
-import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   CalledModel,
   ModelBillingDialog,
@@ -70,11 +69,7 @@ import {
   zeroedByAdmin,
 } from "./model-billing.tsx";
 import { ModelPrices } from "./model-prices.tsx";
-import {
-  UNPRICED_SECTION,
-  UnpricedModels,
-  unpricedModels,
-} from "./model-unpriced.tsx";
+import { UnpricedModels, unpricedModels } from "./model-unpriced.tsx";
 import { sectionTarget } from "./section-target.ts";
 import {
   credentialText,
@@ -86,6 +81,7 @@ import {
   useRowActions,
   useSettingsWrite,
 } from "./settings-entries.tsx";
+import { SECTIONS } from "./workspace-settings.tsx";
 
 const CONNECTION_BILLING_TEXT: Record<
   SettingsConnection["billing"],
@@ -171,25 +167,7 @@ export function ModelConnections() {
       description={t("settings.connections.description")}
     >
       <KeyServiceNotice />
-      <SectionNavLayout
-        label={t("settings.connections.sections")}
-        groups={[
-          {
-            items: [
-              { id: "connections", label: t("settings.connections.section") },
-              ...(unpriced.length === 0
-                ? []
-                : [
-                    {
-                      id: UNPRICED_SECTION,
-                      label: t("settings.unpriced.title"),
-                    },
-                  ]),
-              { id: "prices", label: t("settings.prices.title") },
-            ],
-          },
-        ]}
-      >
+      <div className={SECTIONS}>
         <SettingsSection
           {...sectionTarget("connections")}
           title={t("settings.connections.section")}
@@ -290,7 +268,7 @@ export function ModelConnections() {
         </SettingsSection>
         <UnpricedModels rows={unpriced} onOutcome={setOutcome} />
         <ModelPrices />
-      </SectionNavLayout>
+      </div>
       <Sheet
         modal={phone}
         open={managed !== undefined}

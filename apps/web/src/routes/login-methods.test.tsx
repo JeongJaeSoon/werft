@@ -11,7 +11,7 @@ const { cleanup, renderAt, screen, within, waitFor } = await appHarness();
 type Body = ListMyLoginMethodsResponse;
 type Method = Body["methods"][number];
 
-const PAGE = "/account";
+const PAGE = "/account#login-methods";
 const LIST = "GET /v1/auth/me/login-methods";
 const CALLBACK = "POST /v1/auth/oidc/callback";
 const GOOGLE = { id: crypto.randomUUID(), display_name: "Google" };
@@ -666,7 +666,7 @@ describe("back from the provider", () => {
     expect(
       await screen.findByText(/Keycloak 로그인을 연결했습니다/),
     ).toBeDefined();
-    expect(history.location.pathname).toBe(PAGE);
+    expect(history.location.pathname).toBe("/account");
     expect(sessionStorage.getItem("ap.loginMethodLink")).toBeNull();
 
     // What is done next takes the notice off the history entry too.
@@ -715,7 +715,7 @@ describe("back from the provider", () => {
         [CALLBACK]: () => response.clone(),
       });
       expect((await screen.findByRole("alert")).textContent).toContain(said);
-      expect(history.location.pathname).toBe(PAGE);
+      expect(history.location.pathname).toBe("/account");
     },
   );
 
@@ -733,7 +733,7 @@ describe("back from the provider", () => {
           apiError(403, "FORBIDDEN", "refused", false, { reason_code }),
       });
       expect((await screen.findByRole("alert")).textContent).toContain(said);
-      expect(history.location.pathname).toBe(PAGE);
+      expect(history.location.pathname).toBe("/account");
       expect(left).toEqual([]);
     },
   );
@@ -783,7 +783,7 @@ describe("back from the provider", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       text["loginMethods.callback.cancelled"],
     );
-    expect(history.location.pathname).toBe(PAGE);
+    expect(history.location.pathname).toBe("/account");
     expect(api.calls.filter((call) => call.method === "POST")).toEqual([]);
   });
 
@@ -805,7 +805,7 @@ describe("back from the provider", () => {
       expect(
         await screen.findByText(text["loginMethods.create.done"]),
       ).toBeDefined();
-      expect(history.location.pathname).toBe(PAGE);
+      expect(history.location.pathname).toBe("/account");
       expect(sessionStorage.getItem("ap.passwordCreate")).toBeNull();
     });
 
@@ -823,7 +823,7 @@ describe("back from the provider", () => {
           apiError(403, "FORBIDDEN", "refused", false, { reason_code }),
       });
       expect((await screen.findByRole("alert")).textContent).toContain(said);
-      expect(history.location.pathname).toBe(PAGE);
+      expect(history.location.pathname).toBe("/account");
     });
 
     test("goes back to where it was asked for, made or given up", async () => {

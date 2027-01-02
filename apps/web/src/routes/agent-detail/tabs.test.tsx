@@ -259,7 +259,7 @@ describe("에이전트 상세 탭", () => {
     const description = document.getElementById(
       heading.getAttribute("aria-describedby") ?? "",
     );
-    expect(description?.textContent).toBe("결제 문의 담당 · 재무");
+    expect(description?.textContent?.trim()).toBe("결제 문의 담당 · 재무");
   });
 
   test("주소의 tab으로 다시 열면 그 쪽이다", async () => {
@@ -1662,7 +1662,7 @@ const overviewSection = async (name: string) =>
   // The phone's menu has a group of the same name.
   (await screen.findAllByRole("heading", { name }))
     .map((heading) => heading.closest("section"))
-    .find((section) => section !== null) as HTMLElement;
+    .find((section) => section && !section.closest("nav")) as HTMLElement;
 
 /** Each label of the section's list with its value. */
 const termsOf = (section: HTMLElement) =>

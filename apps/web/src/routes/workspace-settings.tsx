@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { WebFetchPreflightResponse } from "@werft-ai/contracts";
@@ -22,17 +22,12 @@ import {
   useRole,
 } from "../auth/guard.tsx";
 import { AllowRules } from "../components/allow-rules.tsx";
-import {
-  allowRulesAbsent,
-  workspaceAllowRulesQuery,
-} from "../components/allow-rules-data.ts";
 import type { Outcome } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { limitsIn } from "../menu/setting-places.ts";
 import { LandOnHash } from "./agent-detail/placement.tsx";
-import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import { InstallationRows } from "./limit-row.tsx";
 import { sectionTarget } from "./section-target.ts";
 import { WorkspaceDanger } from "./workspace-danger.tsx";
@@ -50,13 +45,8 @@ export type OnOutcome = (outcome: Outcome | null) => void;
 /** Workspace-wide settings an owner opens from the menu. */
 export function WorkspaceSettingsScreen() {
   const { t } = useI18n();
-  const { client } = useWerft();
   const manages = useHasPermission("workspace.manage");
   const workspaceId = useMe()?.workspace?.id ?? "";
-  const allowRules = useQuery({
-    ...workspaceAllowRulesQuery(client, workspaceId),
-    enabled: manages && workspaceId !== "",
-  });
   if (!manages)
     return (
       <Page title={t("menu.general")}>
@@ -65,21 +55,7 @@ export function WorkspaceSettingsScreen() {
     );
   return (
     <Page title={t("menu.general")}>
-      <SectionNavLayout
-        label={t("workspace.sections")}
-        groups={[
-          {
-            items: [
-              { id: "basics", label: t("workspace.basics") },
-              { id: "memory", label: t("memoryAccess.ceiling.title") },
-              ...(allowRulesAbsent(allowRules.error)
-                ? []
-                : [{ id: "allow-rules", label: t("allowRules.title") }]),
-              { id: "danger", label: t("workspace.danger") },
-            ],
-          },
-        ]}
-      >
+      <div className={SECTIONS}>
         <ToastProvider dismissLabel={t("common.dismiss")}>
           <LandOnHash />
           <Basics />
@@ -90,7 +66,7 @@ export function WorkspaceSettingsScreen() {
           />
           <WorkspaceDanger />
         </ToastProvider>
-      </SectionNavLayout>
+      </div>
     </Page>
   );
 }

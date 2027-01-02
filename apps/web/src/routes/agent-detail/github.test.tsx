@@ -215,16 +215,6 @@ const accessed = (revision = 4) =>
     enabled: true,
     repository: { ref: "r1.x", repository: "acme/x", private: null },
   });
-async function openSection(
-  user: Awaited<ReturnType<typeof setupUser>>,
-  name: string,
-) {
-  Element.prototype.scrollIntoView ??= () => {};
-  const nav = screen.getAllByRole("navigation", { name: "목차" })[0];
-  if (!nav) throw new Error("no section nav");
-  await user.click(within(nav).getByRole("link", { name }));
-}
-
 /** The title row's add button opens the dialog; its own button adds. */
 async function addWorkflow(
   user: Awaited<ReturnType<typeof setupUser>>,
@@ -296,8 +286,7 @@ describe("에이전트 GitHub 쪽", () => {
         },
       });
       if (read === "github/activity") {
-        await screen.findByRole("heading", { name: "저장소" });
-        await openSection(user, "최근 기록");
+        await screen.findByRole("heading", { name: "최근 기록" });
       }
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("불러오지 못했습니다");
@@ -753,9 +742,7 @@ describe("에이전트 GitHub 쪽", () => {
       cleanup();
     }
 
-    const user = await setupUser();
     const activity = async () => {
-      await openSection(user, "최근 기록");
       const table = await screen.findByRole("table", { name: "최근 기록" });
       return table.textContent;
     };
@@ -826,15 +813,11 @@ describe("에이전트 GitHub 쪽", () => {
     expect(switchNamed("PR 리뷰 승인").disabled).toBe(false);
   });
 
-  test("구역 목차의 링크는 같은 id의 구역으로 포커스를 옮기고, 구역 이름은 제목이다", async () => {
+  test("구역은 주소로 찾는 id를 가지고, 구역 이름은 제목이다", async () => {
     const { server } = await activeAgent();
     renderAt(DETAIL, routesFor(server, TAB));
-    const user = await setupUser();
     await screen.findByRole("heading", { name: "저장소" });
-    Element.prototype.scrollIntoView ??= () => {};
 
-    const nav = screen.getAllByRole("navigation", { name: "목차" })[0];
-    if (!nav) throw new Error("no section nav");
     // The workspace's GitHub names and order, then what only an agent has; the
     // danger zone sits under "manage" with the receipts.
     const sections = [
@@ -843,18 +826,13 @@ describe("에이전트 GitHub 쪽", () => {
       ["최근 기록", "github-activity"],
       ["위험 구역", "github-danger"],
     ] as const;
-    expect(
-      within(nav)
-        .getAllByRole("link")
-        .map((link) => link.textContent),
-    ).toEqual(sections.map(([name]) => name));
     for (const [name, id] of sections) {
-      await user.click(within(nav).getByRole("link", { name }));
       const section = document.getElementById(id) as HTMLElement;
-      expect(section.id).toBe(id);
+      expect(within(section).getAllByRole("heading")[0]?.textContent).toBe(
+        name,
+      );
       // The DOM shim focuses any element and reports tabIndex -1 by default; only the attribute shows the section is focusable.
       expect(section.getAttribute("tabindex")).toBe("-1");
-      expect(document.activeElement === section).toBe(true);
     }
   });
 
@@ -937,9 +915,7 @@ describe("에이전트 GitHub 쪽", () => {
           }),
       }),
     );
-    const user = await setupUser();
     await screen.findByRole("heading", { name: "저장소" });
-    await openSection(user, "최근 기록");
     const table = await screen.findByRole("table", { name: "최근 기록" });
     expect(within(table).getByText("GitHub 설정 저장")).toBeTruthy();
     expect(
@@ -990,9 +966,7 @@ describe("에이전트 GitHub 쪽", () => {
           }),
       }),
     );
-    const user = await setupUser();
     await screen.findByRole("heading", { name: "저장소" });
-    await openSection(user, "최근 기록");
     expect(await screen.findByText("later_reason")).toBeTruthy();
   });
 
@@ -1972,9 +1946,7 @@ describe("에이전트 GitHub 쪽", () => {
           }),
       }),
     );
-    const user = await setupUser();
     await screen.findByRole("heading", { name: "저장소" });
-    await openSection(user, "최근 기록");
     const rows = await screen.findByRole("table", { name: "최근 기록" });
     expect(within(rows).getByText("GitHub 설정 저장")).toBeTruthy();
     expect(within(rows).getByText("워크플로 실행 거절")).toBeTruthy();

@@ -65,6 +65,7 @@ import { RevisionDiff } from "../components/revision-diff.tsx";
 import { SettingsConflict } from "../components/settings-conflict.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { PartSections } from "../menu/parts.tsx";
 import { JUDGE_SECTION, JudgeCard } from "./achievement-judge.tsx";
 import {
   ACHIEVEMENT_CATEGORY_NAME_MAX,
@@ -85,13 +86,13 @@ import { PhoneRuleActions, RuleActions } from "./achievement-rules-actions.tsx";
 import { rulesQuery, useCatalog, useUsage } from "./achievement-rules-data.ts";
 import { AchievementTabs } from "./achievements.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
-import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   DecisionModelLock,
   useAchievementJudge,
   useDecisionModelSetup,
 } from "./decision-model.tsx";
 import { sectionTarget } from "./section-target.ts";
+import { SECTIONS } from "./workspace-settings.tsx";
 
 const EVIDENCE_KINDS: readonly AchievementEvidenceKind[] = [
   "github_pull_request",
@@ -108,7 +109,7 @@ const NEW_TYPE = "__new_type__";
 const EDITOR_ID = "achievement-rule-editor";
 const SMALL_BUTTON = buttonVariants({ variant: "outline", size: "sm" });
 const ADD_CATEGORY_ID = "achievement-category-add";
-/** Each section's id, which the list beside the page jumps to. */
+/** Each section's id, which the menu's rows open. */
 const SECTION = {
   judge: JUDGE_SECTION,
   categories: "achievement-categories",
@@ -196,6 +197,19 @@ function AchievementRules() {
     setEditing(target);
   };
   const actions = { setup, reason: writeReason, onAdd: () => open("new") };
+  // Said once in each part that is made of the lists.
+  const notYet = failed ? (
+    <LoadFailure
+      error={failed.error}
+      onRetry={() => {
+        for (const query of [categories, types, rules]) {
+          if (query.isError) void query.refetch();
+        }
+      }}
+    />
+  ) : (
+    <Skeleton height="12rem" label={t("status.loading.title")} />
+  );
 
   return (
     <Page
@@ -209,89 +223,68 @@ function AchievementRules() {
         <OutcomeLine outcome={outcome} />
         <div className="relative min-w-0">
           <div inert={locked} className="min-w-0">
-            <SectionNavLayout
-              label={t("integrations.sectionNav")}
-              groups={[
-                {
-                  items: [
-                    {
-                      id: SECTION.judge,
-                      label: t("achievementRules.judge.title"),
-                    },
-                    ...(lists
-                      ? [
-                          {
-                            id: SECTION.categories,
-                            label: t("achievementRules.category.title"),
-                            count: inUse(lists.categories).length,
-                          },
-                          {
-                            id: SECTION.types,
-                            label: t("achievementRules.type.title"),
-                            count: inUse(lists.types).length,
-                          },
-                          {
-                            id: SECTION.rules,
-                            label: t("achievementRules.rules.title"),
-                            count: lists.rules.length,
-                          },
-                        ]
-                      : []),
+            <div className={SECTIONS}>
+              <PartSections
+                sections={[
+                  [
+                    SECTION.judge,
+                    <JudgeCard key="judge" reason={writeReason} />,
                   ],
-                },
-              ]}
-            >
-              <JudgeCard reason={writeReason} />
-              {failed ? (
-                <div>
-                  <LoadFailure
-                    error={failed.error}
-                    onRetry={() => {
-                      for (const query of [categories, types, rules]) {
-                        if (query.isError) void query.refetch();
-                      }
-                    }}
-                  />
-                </div>
-              ) : lists ? (
-                <>
-                  <CategoriesCard
-                    categories={lists.categories}
-                    rules={lists.rules}
-                    reason={writeReason}
-                  />
-                  <TypesCard
-                    types={lists.types}
-                    rules={lists.rules}
-                    reason={writeReason}
-                  />
-                  <RulesCard
-                    categories={lists.categories}
-                    types={lists.types}
-                    rules={lists.rules}
-                    reason={writeReason}
-                    onEdit={open}
-                    onOutcome={setOutcome}
-                  />
-                  {editing === null ? null : (
-                    <RuleEditor
-                      key={editing}
-                      rule={lists.rules.find(
-                        (rule) => rule.family_id === editing,
-                      )}
-                      categories={lists.categories}
-                      types={lists.types}
-                      rules={lists.rules}
-                      reason={writeReason}
-                      onClose={() => setEditing(null)}
-                      onOutcome={setOutcome}
-                    />
-                  )}
-                </>
-              ) : (
-                <Skeleton height="12rem" label={t("status.loading.title")} />
-              )}
-            </SectionNavLayout>
+                  [
+                    SECTION.categories,
+                    lists ? (
+                      <CategoriesCard
+                        key="categories"
+                        categories={lists.categories}
+                        rules={lists.rules}
+                        reason={writeReason}
+                      />
+                    ) : (
+                      notYet
+                    ),
+                  ],
+                  [
+                    SECTION.types,
+                    lists ? (
+                      <TypesCard
+                        key="types"
+                        types={lists.types}
+                        rules={lists.rules}
+                        reason={writeReason}
+                      />
+                    ) : null,
+                  ],
+                  [
+                    SECTION.rules,
+                    lists ? (
+                      <RulesCard
+                        key="rules"
+                        categories={lists.categories}
+                        types={lists.types}
+                        rules={lists.rules}
+                        reason={writeReason}
+                        onEdit={open}
+                        onOutcome={setOutcome}
+                      />
+                    ) : (
+                      notYet
+                    ),
+                  ],
+                ]}
+              />
+              {lists && editing !== null ? (
+                <RuleEditor
+                  key={editing}
+                  rule={lists.rules.find((rule) => rule.family_id === editing)}
+                  categories={lists.categories}
+                  types={lists.types}
+                  rules={lists.rules}
+                  reason={writeReason}
+                  onClose={() => setEditing(null)}
+                  onOutcome={setOutcome}
+                />
+              ) : null}
+            </div>
           </div>
           {locked ? <DecisionModelLock /> : null}
         </div>

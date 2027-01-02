@@ -29,7 +29,6 @@ export const workspaceKo = {
     "이제부터 시작하거나 이어지는 세션은 WebFetch 전에 Anthropic에 도메인을 확인합니다.",
   "workspace.webFetchSavedOff":
     "이제부터 시작하거나 이어지는 세션은 Anthropic 도메인 확인 없이 WebFetch를 씁니다. 가져올 수 있는 주소는 egress 허용 목록이 정합니다.",
-  "integrations.sectionNav": "목차",
   "connection.channels": "채널",
   "connection.repositories": "저장소",
   "connection.features": "기능",
@@ -228,7 +227,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Sessions that start or resume from now on check the domain with Anthropic before WebFetch.",
   "workspace.webFetchSavedOff":
     "Sessions that start or resume from now on use WebFetch without the Anthropic domain check. The egress allowlist still decides which hosts it can reach.",
-  "integrations.sectionNav": "On this page",
   "connection.channels": "Channels",
   "connection.repositories": "Repositories",
   "connection.features": "Features",
@@ -430,7 +428,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "これから開始または再開するセッションは、WebFetch の前に Anthropic でドメインを確認します。",
   "workspace.webFetchSavedOff":
     "これから開始または再開するセッションは、Anthropic のドメイン確認なしで WebFetch を使います。取得できるホストは引き続き egress 許可リストで決まります。",
-  "integrations.sectionNav": "目次",
   "connection.channels": "チャンネル",
   "connection.repositories": "リポジトリ",
   "connection.features": "機能",

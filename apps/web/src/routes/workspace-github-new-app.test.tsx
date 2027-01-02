@@ -168,7 +168,7 @@ describe("새 GitHub App 만들기", () => {
   });
 
   test("App이 있어도 App 추가에서 새로 만들고, GitHub로 넘긴 뒤에는 다시 보내지 않는다", async () => {
-    const { api } = renderAt(PATH, {
+    const { api } = renderAt(`${PATH}#github-app`, {
       ...settingsRoutes({
         ...githubSettings(),
         connections: [githubConnection()],

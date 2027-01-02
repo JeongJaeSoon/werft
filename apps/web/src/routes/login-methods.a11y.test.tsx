@@ -11,7 +11,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 // keyboard meets them.
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const PAGE = "/account";
+const PAGE = "/account#login-methods";
 const KEYCLOAK = { id: crypto.randomUUID(), display_name: "Keycloak" };
 
 type Method = ListMyLoginMethodsResponse["methods"][number];

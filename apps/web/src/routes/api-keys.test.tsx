@@ -542,7 +542,7 @@ describe("API key", () => {
     expect(history.location.pathname).toBe(NEW_PERSONAL);
     await user.click(screen.getByRole("link", { name: "취소" }));
     expect(
-      await screen.findByRole("heading", { level: 1, name: "내 계정" }),
+      await screen.findByRole("heading", { level: 1, name: "API 키" }),
     ).toBeDefined();
     expect(history.location.href).toBe(PERSONAL);
   });
@@ -568,7 +568,7 @@ describe("API key", () => {
     const user = await setupUser();
     await user.click(back);
     expect(
-      await screen.findByRole("heading", { level: 1, name: "내 계정" }),
+      await screen.findByRole("heading", { level: 1, name: "API 키" }),
     ).toBeDefined();
     expect(history.location.href).toBe(AGENTS);
   });
@@ -762,7 +762,10 @@ describe("API key", () => {
     expect(
       screen.queryByRole("region", { name: "에이전트 API 키" }) === null,
     ).toBe(true);
-    expect(screen.queryByRole("link", { name: "API 키" }) === null).toBe(true);
+    expect(
+      document.querySelector("a[href^='/settings/workspace/api-keys']") ===
+        null,
+    ).toBe(true);
     expect(document.body.textContent).not.toContain("api_key.manage");
   });
 

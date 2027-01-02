@@ -230,16 +230,28 @@ describe("app shell", () => {
     expect(rows(await list())).toContainEqual(["일반", "/settings/workspace"]);
   });
 
-  // The account menu leads to it, and so does the way back from Slack.
-  for (const path of ["/account", "/settings/linked-accounts/slack"]) {
-    test(`${path} has no row and leaves the menu as it is`, async () => {
-      renderAt(path, signedIn);
-      const nav = await list();
-      await waitFor(() => expect(rows(nav)).toEqual(OWNER_LIST_ROWS));
-      expect(marked(nav)).toEqual([]);
-      expect(marked(await foot())).toEqual([]);
-    });
-  }
+  // The way back from Slack.
+  test("/settings/linked-accounts/slack has no row and leaves the menu as it is", async () => {
+    renderAt("/settings/linked-accounts/slack", signedIn);
+    const nav = await list();
+    await waitFor(() => expect(rows(nav)).toEqual(OWNER_LIST_ROWS));
+    expect(marked(nav)).toEqual([]);
+    expect(marked(await foot())).toEqual([]);
+  });
+
+  test("my account lists its parts in the menu's place, the one on show marked", async () => {
+    renderAt("/account", signedIn);
+    const nav = await list();
+    await waitFor(() =>
+      expect(rows(nav)).toEqual([
+        ["내 정보", "/account#preferences"],
+        ["로그인", "/account#linked-accounts"],
+        ["API 키", "/account#api-keys"],
+      ]),
+    );
+    expect(marked(nav)).toEqual(["내 정보"]);
+    within(appSidebar()).getByRole("link", { name: "메뉴로 돌아가기" });
+  });
 
   test("a settings page lists the settings in the menu's place, with the way back at the foot", async () => {
     const { history } = renderAt("/settings/workspace/login", signedIn);
@@ -324,7 +336,7 @@ describe("app shell", () => {
   for (const [path, title] of [
     ["/inbox", "수신함 · Werft"],
     ["/agents", "에이전트 · Werft"],
-    ["/account", "내 계정 · Werft"],
+    ["/account", "내 정보 · Werft"],
   ] as const) {
     test(`${path} names itself in the browser tab: ${title}`, async () => {
       renderAt(path, signedIn);
@@ -481,7 +493,6 @@ describe("app shell", () => {
   for (const [path, area] of [
     ["/settings/workspace", "워크스페이스 설정"],
     ["/settings/workspace/", "워크스페이스 설정"],
-    ["/settings/workspace/integrations/slack", "워크스페이스 설정"],
     ["/settings/workspace/api-keys", "워크스페이스 설정"],
   ] as const) {
     test(`${path} reads its area, ${area}, once above its title`, async () => {
@@ -495,6 +506,18 @@ describe("app shell", () => {
       expect(lineAbove(heading) === trail).toBe(true);
     });
   }
+
+  test("a part of a page says above its title which page it is of", async () => {
+    renderAt("/settings/workspace/integrations/slack#slack-app", signedIn);
+    await screen.findByRole("heading", { level: 1, name: "앱과 연결" });
+    const [trail] = trails();
+    expect(trail?.textContent).toBe("워크스페이스 설정Slack");
+    expect(
+      within(trail as HTMLElement)
+        .getByRole("link", { name: "Slack" })
+        .getAttribute("href"),
+    ).toBe("/settings/workspace/integrations/slack");
+  });
 
   // These screens name their own way up; the shell's trail does not stack a
   // second line over it.
@@ -552,10 +575,10 @@ describe("app shell", () => {
     ["/", "현황"],
     ["/sessions", "모든 세션"],
     ["/operations/tools", "사용량"],
-    ["/account", "내 계정"],
+    ["/account", "내 정보"],
     ["/settings/workspace", "일반"],
     ["/settings/workspace/", "일반"],
-    ["/settings/workspace/integrations/slack", "Slack"],
+    ["/settings/workspace/integrations/slack", "채널과 기능"],
     ["/account/api-keys/new", "새 개인 키"],
   ] as const) {
     test(`${path} sits in the one page frame`, async () => {
@@ -574,12 +597,12 @@ describe("app shell", () => {
   // column, which the frame decides: nothing between them caps the width.
   for (const [path, title, fit] of [
     ["/sessions", "모든 세션", undefined],
-    ["/account", "내 계정", "settings"],
+    ["/account", "내 정보", "settings"],
     ["/settings/workspace", "일반", "settings"],
-    ["/settings/workspace/integrations/slack", "Slack", "settings"],
-    ["/settings/workspace/integrations/github", "GitHub", "settings"],
+    ["/settings/workspace/integrations/slack", "채널과 기능", "settings"],
+    ["/settings/workspace/integrations/github", "저장소와 기능", "settings"],
     ["/settings/workspace/api-keys", "API 키", "settings"],
-    ["/settings/workspace/permissions", "역할과 권한", undefined],
+    ["/settings/workspace/permissions", "역할과 권한", "settings"],
     ["/account/api-keys/new", "새 개인 키", undefined],
     ["/agents/new", "새 에이전트", undefined],
   ] as const) {
@@ -650,7 +673,8 @@ describe("app shell", () => {
   // A settings row stands for every address under it, also one whose own
   // page the router has no exact link for; 일반 for its own address alone.
   for (const [path, row] of [
-    ["/settings/workspace/integrations/slack", "Slack"],
+    ["/settings/workspace/integrations/slack", "채널과 기능"],
+    ["/settings/workspace/integrations/slack/callback", "Slack"],
     ["/settings/workspace/login", "로그인"],
     ["/settings/workspace/", "일반"],
     ["/members/invites", "멤버"],
@@ -812,7 +836,7 @@ describe("app shell", () => {
     await user.click(within(menu).getByRole("menuitem", { name: "내 계정" }));
     const page = within(await screen.findByRole("main"));
     for (const name of ["언어·테마", "연동 계정", "개인 API 키"])
-      await page.findByRole("heading", { name });
+      await page.findByRole("heading", { name, hidden: true });
   });
 
   test.each([
@@ -864,7 +888,7 @@ describe("app shell", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     const title = await screen.findByRole("heading", {
       level: 1,
-      name: "내 계정",
+      name: "내 정보",
     });
     await waitFor(() => expect(document.activeElement === title).toBe(true));
   });
