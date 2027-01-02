@@ -211,11 +211,7 @@ export function createMentionConversationTurns(deps: {
   runtimeKinds: readonly string[];
   /** Where a try again reads its input; unset, nothing is tried again. */
   retries?: Pick<MentionTurnRetryRequests, "requestOf"> &
-    // `channel_stopped`: its place takes a message from no one now.
-    RequesterCheck<
-      MentionTurnRetryRequest,
-      MentionRequesterRefusal | { outcome: "channel_stopped" }
-    >;
+    RequesterCheck<MentionTurnRetryRequest, MentionRequesterRefusal>;
   /** `FOLLOW_UP_WAKING`; a test sets its own. */
   waking?: typeof FOLLOW_UP_WAKING;
   now?: () => Date;

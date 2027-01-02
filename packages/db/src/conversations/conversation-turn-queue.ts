@@ -1264,7 +1264,8 @@ export function createPostgresConversationTurnQueue(
             return "holder_first";
           }
           // Asked by a guest while guests could: it ends as one whose agent's
-          // rollout left `on`, with nothing said, tried again or kept.
+          // rollout left `on`, neither tried again nor kept; the pass over
+          // ended turns tells them.
           if (await turnClosedToAsker(tx, row.turnId)) {
             await end(tx, row.turnId, closed, now);
             await tx

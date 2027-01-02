@@ -18,6 +18,7 @@ import {
   type ConversationTurnState,
   type ConversationTurnTake,
   type JudgmentAnswer,
+  type SlackNotice,
   WORKER_HEARTBEAT_INTERVAL_MS,
 } from "@werft-ai/contracts";
 import type { MemoryService } from "../memory/index.ts";
@@ -43,7 +44,6 @@ import {
   MENTION_TURN_RETRY_DELAYS_MS,
   type MentionTurnAttempt,
   type MentionTurnLastLine,
-  type MentionTurnLine,
   type MentionTurnRetryStore,
   outputBlocked,
 } from "./mention-turn-retry-store.ts";
@@ -455,14 +455,15 @@ export type UnaskedTurnRetryStart =
 
 /**
  * Why a mention's next try was not written, of who asked in it: everyone whose
- * mention the turn holds, as it goes on whole or not at all. `tell`: who is told
- * so once it ends there, each alone; no one who may not ask is.
+ * mention the turn holds, as it goes on whole or not at all. `channel_stopped`:
+ * its place takes a message from no one now. `tell`: who is told so once it
+ * ends there, each what a new mention of theirs would be refused with.
  */
 export type MentionRequesterRefusal = {
-  outcome: RequesterRefusal;
+  outcome: RequesterRefusal | "channel_stopped";
   tell: readonly {
     slackUserId: string;
-    line: Extract<MentionTurnLine, "author_unconfirmed" | "unfinished">;
+    line: "author_unconfirmed" | "unfinished" | SlackNotice;
   }[];
 };
 
@@ -604,9 +605,19 @@ export async function endMentionTurns(deps: {
   };
   // The line a mention of a paused agent gets.
   async function tellInactive(turnId: ConversationTurnId) {
+    await deps.retries.keepRefusal(turnId, "agent_inactive");
     await deps.retries.tell(turnId, "agent_inactive");
     await deps.retries.letGo(turnId);
     return "told" as const;
+  }
+
+  // Closed to guests, or its team's talk to its person, as it waited.
+  async function endedAsClosed(turnId: ConversationTurnId) {
+    if (!(await deps.retries.closedToAsker(turnId))) return false;
+    await deps.retries.keepRefusal(turnId, "requester_not_allowed");
+    await deps.retries.tell(turnId, { message: "guestDisabled" });
+    await deps.retries.letGo(turnId);
+    return true;
   }
 
   // What a mention turn that ended with no decision goes on to: its next try, a
@@ -623,8 +634,8 @@ export async function endMentionTurns(deps: {
   ): Promise<"retried" | "wait" | "told" | "none"> {
     // Never queued, decided, voided by a delete, stopped by an owner, or
     // cancelled as the rollout left on or one-to-one conversations were turned
-    // off: nothing is said (an unasked judgment's failure, M1, never comes
-    // here).
+    // off: whoever did that told its thread, and nothing more is said (an
+    // unasked judgment's failure, M1, never comes here).
     if (outcome === undefined || ended.state !== "no_decision") return "none";
     if (
       "reason" in outcome &&
@@ -632,6 +643,7 @@ export async function endMentionTurns(deps: {
         outcome.reason === "rollout_lowered" ||
         outcome.reason === "dm_turned_off")
     ) {
+      if (outcome.reason === "rollout_lowered") await endedAsClosed(turnId);
       return "none";
     }
     const attempt = await deps.retries.attemptOf(turnId);
@@ -730,13 +742,19 @@ export async function endMentionTurns(deps: {
       return "retried";
     }
     // Kept on its row, before its input goes: a pass that fails between
-    // writes it again. Who may not ask is told nothing.
+    // writes it again.
     if (
       started.outcome === "requester_not_allowed" ||
-      started.outcome === "requester_unconfirmed"
+      started.outcome === "requester_unconfirmed" ||
+      started.outcome === "channel_stopped"
     ) {
-      if (asksAgain(started.outcome, at.getTime() - nextAt)) return "wait";
-      await deps.retries.requesterRefused(turnId, started.outcome);
+      if (
+        started.outcome !== "channel_stopped" &&
+        asksAgain(started.outcome, at.getTime() - nextAt)
+      ) {
+        return "wait";
+      }
+      await deps.retries.keepRefusal(turnId, started.outcome);
       for (const { slackUserId, line } of "tell" in started
         ? started.tell
         : []) {
@@ -746,18 +764,28 @@ export async function endMentionTurns(deps: {
       return "none";
     }
     if (started.outcome === "agent_inactive") return tellInactive(turnId);
-    // Deleted since (its message or its agent), the channel stopped, its
-    // one-to-one conversations off, its team's talk closed, or the rollout
-    // off: as a first try, nothing said.
-    // An input gone with a stop that came after this pass read the try's end
-    // (and the channel on again) is said nothing too.
+    if (
+      started.outcome === "rollout_off" ||
+      started.outcome === "dm_off" ||
+      started.outcome === "talk_closed"
+    ) {
+      if (await endedAsClosed(turnId)) return "none";
+      await deps.retries.keepRefusal(
+        turnId,
+        started.outcome === "talk_closed"
+          ? "requester_not_allowed"
+          : started.outcome,
+      );
+      await deps.retries.tell(turnId, "rollout_off");
+      await deps.retries.letGo(turnId);
+      return "none";
+    }
+    // Its message deleted since, or its agent, whose app went with it: nothing
+    // said. An input gone with a stop that came after this pass read the try's
+    // end (and the channel on again) is said nothing too.
     if (
       started.outcome === "source_deleted" ||
       started.outcome === "unknown_agent" ||
-      started.outcome === "channel_stopped" ||
-      started.outcome === "dm_off" ||
-      started.outcome === "talk_closed" ||
-      started.outcome === "rollout_off" ||
       (started.outcome === "input_gone" &&
         (await deps.retries.attemptOf(turnId)) === null)
     ) {
@@ -872,7 +900,7 @@ export async function endMentionTurns(deps: {
       }
       const ended = await deps.calls.endTurn(turn.turnId, outcome);
       if (refused !== undefined) {
-        await deps.retries.requesterRefused(turn.turnId, refused);
+        await deps.retries.keepRefusal(turn.turnId, refused);
       }
       result.ended += 1;
       deps.logger.info("Mention turn ended", {

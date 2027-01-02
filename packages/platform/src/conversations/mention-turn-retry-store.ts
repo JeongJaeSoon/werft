@@ -2,9 +2,10 @@ import {
   CONVERSATION_TURN_OUTPUT_BLOCKED,
   type ConversationInputId,
   type ConversationTurnId,
+  type SlackNotice,
 } from "@werft-ai/contracts";
 import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
-import type { RequesterRefusal } from "./web-inputs.ts";
+import type { TurnPickUpRefusal } from "./turn-pick-up.ts";
 
 /**
  * How many times a mention's turn is tried for the model's own end, the first
@@ -152,14 +153,16 @@ export type MentionTurnAttempt = {
  * `unfinished` once a try its writer never queued ended, or a turn no longer
  * tried again for another of those who asked in it, the person asked to send
  * it again; `author_unconfirmed`, who wrote it not told in time, to them
- * alone; `agent_inactive`, its agent paused.
+ * alone; `agent_inactive`, its agent paused; `rollout_off`, its agent, or its
+ * one-to-one conversations, no longer on.
  */
 export type MentionTurnLine =
   | "late"
   | MentionTurnLastLine
   | "unfinished"
   | "author_unconfirmed"
-  | "agent_inactive";
+  | "agent_inactive"
+  | "rollout_off";
 
 /** Those its tries end on. */
 export type MentionTurnLastLine =
@@ -182,11 +185,12 @@ export interface MentionTurnRetryStore {
    * one to speak for: an emergency stop ended it, or (for its last line)
    * its mention is a next try's now, or it holds none (but a reply's budget).
    * `slackUserId`: said of that person, one of those who asked in it: to them
-   * alone where the line is one person's, else once for them all.
+   * alone where the line is one person's, else once for them all. A notice is
+   * the one a new mention of theirs would be refused with: to them alone.
    */
   tell(
     turnId: ConversationTurnId,
-    line: MentionTurnLine,
+    line: MentionTurnLine | SlackNotice,
     slackUserId?: string,
   ): Promise<"enqueued" | "duplicate" | "no_thread" | "silent">;
   /**
@@ -218,9 +222,11 @@ export interface MentionTurnRetryStore {
    * model: the refusal itself is gone once that is put right.
    */
   providerRefused(turnId: ConversationTurnId): Promise<void>;
-  /** Writes on the try's row that none followed it, and why of who asked. */
-  requesterRefused(
+  /** Writes on the try's row that none followed it, and what refused one. */
+  keepRefusal(
     turnId: ConversationTurnId,
-    refusal: RequesterRefusal,
+    refusal: TurnPickUpRefusal | "dm_off",
   ): Promise<void>;
+  /** Whether its agent still answers, but not who asked (`turnClosedToAsker`). */
+  closedToAsker(turnId: ConversationTurnId): Promise<boolean>;
 }

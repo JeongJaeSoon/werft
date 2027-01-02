@@ -1663,7 +1663,7 @@ describe.each(ENGINES)(
       expect(postsIn("100.000100")).toEqual([]);
     });
 
-    test("a try whose agent's rollout went off is not tried again and says nothing, the thread active", async () => {
+    test("a try whose agent's rollout went off is not tried again: its thread is told once, and is active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -1679,7 +1679,9 @@ describe.each(ENGINES)(
       expect(await mentionTurnsOf(fixture)).toHaveLength(1);
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100")).toEqual([]);
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        SLACK_NOTICE_MESSAGES.en.rolloutLowered,
+      ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
@@ -2069,7 +2071,9 @@ describe.each(ENGINES)(
       expect(await mentionTurnsOf(fixture)).toHaveLength(1);
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100")).toEqual([]);
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        SLACK_NOTICE_MESSAGES.en.rolloutLowered,
+      ]);
     });
 
     test("a third try a stop ended after its runtime reported says nothing once the channel is on", async () => {

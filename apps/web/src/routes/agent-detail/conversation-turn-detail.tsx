@@ -75,6 +75,7 @@ const END_DETAIL_LABEL: Record<string, MessageKey> = {
   agent_inactive: "agent.conversations.detail.agentInactive",
   channel_stopped: "agent.conversations.detail.channelStopped",
   rollout_off: "agent.conversations.detail.rolloutOff",
+  dm_off: "agent.conversations.detail.dmOff",
   turn_unread: "agent.conversations.detail.turnUnread",
 };
 

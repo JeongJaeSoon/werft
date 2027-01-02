@@ -101,6 +101,8 @@ export const END_REASON: Readonly<
   lease_expired: "dm.ended.leaseExpired",
   stopped: "dm.ended.stopped",
   dm_turned_off: "dm.ended.dmTurnedOff",
+  no_right: "dm.ended.noRight",
+  unconfirmed: "dm.ended.unconfirmed",
   output_blocked: "dm.ended.outputBlocked",
   failed: "dm.ended.failed",
 };

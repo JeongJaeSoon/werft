@@ -116,6 +116,8 @@ export const agentConversationsKo = {
     "답하기 전에 확인했을 때 에이전트를 쓸 수 없는 채널이어서 답하지 않음",
   "agent.conversations.detail.rolloutOff":
     "답하기 전에 확인했을 때 에이전트의 대화가 꺼져 있어 답하지 않음",
+  "agent.conversations.detail.dmOff":
+    "답하기 전에 확인했을 때 개인 대화가 꺼져 있어 답하지 않음",
   "agent.conversations.detail.turnUnread":
     "이 메시지를 읽을 수 있는 새 버전의 서버가 없어 답하지 못함",
   "agent.conversations.detail.tools": "읽은 내용",
@@ -335,6 +337,8 @@ export const agentConversationsEn: Record<
     "Not answered: checked before answering, the agent could not be used in this channel",
   "agent.conversations.detail.rolloutOff":
     "Not answered: checked before answering, the agent's conversations were off",
+  "agent.conversations.detail.dmOff":
+    "Not answered: checked before answering, one-to-one conversations were off",
   "agent.conversations.detail.turnUnread":
     "Could not answer: no server new enough to read this message was running",
   "agent.conversations.detail.tools": "Content read",
@@ -556,6 +560,8 @@ export const agentConversationsJa: Record<
     "返信の前に確認したところ、エージェントを使えないチャンネルだったため、返信しませんでした",
   "agent.conversations.detail.rolloutOff":
     "返信の前に確認したところ、エージェントの会話がオフだったため、返信しませんでした",
+  "agent.conversations.detail.dmOff":
+    "返信の前に確認したところ、1対1の会話がオフだったため、返信しませんでした",
   "agent.conversations.detail.turnUnread":
     "このメッセージを読める新しいバージョンのサーバーがなかったため、返信できませんでした",
   "agent.conversations.detail.tools": "読んだ内容",

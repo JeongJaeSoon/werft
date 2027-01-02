@@ -154,9 +154,10 @@ function pass(
         providerRefused: async (turnId) => {
           calls.push(`providerRefused ${turnId}`);
         },
-        requesterRefused: async (turnId, refusal) => {
-          calls.push(`requesterRefused ${refusal} ${turnId}`);
+        keepRefusal: async (turnId, refusal) => {
+          calls.push(`keepRefusal ${refusal} ${turnId}`);
         },
+        closedToAsker: async () => false,
         latePast: async (waitMs) => {
           calls.push(`latePast ${waitMs}`);
           return options.late ?? [];

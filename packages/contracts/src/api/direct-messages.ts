@@ -66,8 +66,10 @@ export const DM_TURN_WAIT_REASON_VALUES = ["queued"] as const;
  * no runtime took it in time (`not_taken`); the runtime that took it went
  * silent (`lease_expired`); an owner's stop or the rollout's lowering
  * (`stopped`); the agent's one-to-one conversations turned off before it
- * started (`dm_turned_off`); the model provider's content filter stopped the
- * answer (`output_blocked`); or any other failure (`failed`).
+ * started (`dm_turned_off`); who asked could not use the agent any more by
+ * then (`no_right`), or that could not be confirmed (`unconfirmed`); the model
+ * provider's content filter stopped the answer (`output_blocked`); or any other
+ * failure (`failed`).
  */
 export const DM_TURN_END_REASON_VALUES = [
   "decided",
@@ -78,6 +80,8 @@ export const DM_TURN_END_REASON_VALUES = [
   "lease_expired",
   "stopped",
   "dm_turned_off",
+  "no_right",
+  "unconfirmed",
   "output_blocked",
   "failed",
 ] as const;

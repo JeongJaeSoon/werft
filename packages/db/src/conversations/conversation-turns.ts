@@ -12,10 +12,10 @@ import type {
 } from "@werft-ai/contracts";
 import {
   placeSource,
-  type RequesterRefusal,
   type StoredSourceSet,
   sourceSetOf,
   storedSourceSet,
+  type TurnPickUpRefusal,
 } from "@werft-ai/platform";
 import { eq, type SQL, sql } from "drizzle-orm";
 import { madeBy } from "../deletion-records.ts";
@@ -125,12 +125,12 @@ export async function markTurnGaveUp(
 /**
  * Writes on a try ended with no decision the server's own word for why its
  * message goes unanswered, over the engine's: its provider refused its call,
- * or a word of who asked. A turn with no reason kept may hold no detail.
+ * or what refused the next try. A turn with no reason kept may hold no detail.
  */
 export async function markTurnEndDetail(
   tx: Database,
   turnId: ConversationTurnId,
-  detail: "provider_refused" | RequesterRefusal,
+  detail: "provider_refused" | TurnPickUpRefusal | "dm_off",
 ): Promise<void> {
   await tx.execute(sql`
     UPDATE conversation_turns SET end_detail = ${detail}

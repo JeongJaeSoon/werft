@@ -13,6 +13,7 @@ import {
   type ConversationTurnPriorityClass,
   DEFAULT_USER_LOCALE,
   inBudgetTimeZone,
+  type SlackNotice,
   type SlackNoticeMessage,
   slackNoticeShown,
   slackNoticeText,
@@ -264,7 +265,12 @@ export function createPostgresMentionTurnRetries(
       };
     },
 
-    async tell(turnId, line: MentionTurnLine, slackUserId?: string) {
+    async tell(
+      turnId,
+      line: MentionTurnLine | SlackNotice,
+      slackUserId?: string,
+    ) {
+      const refusal = typeof line === "string" ? null : line;
       // Every other is a line a try ends on, with no try again: the turn's one.
       const late = line === "late";
       const reader = {
@@ -296,6 +302,7 @@ export function createPostgresMentionTurnRetries(
         queued: boolean;
         leased: boolean;
         rollout: string;
+        dm_off: boolean;
         caller_id: string | null;
         top_level: boolean;
         outsider: boolean;
@@ -367,6 +374,8 @@ export function createPostgresMentionTurnRetries(
             coalesce(q.state = 'queued', false) AS queued,
             (SELECT a.conversation_rollout FROM agents a
               WHERE a.id = t.agent_id) AS rollout,
+            EXISTS (SELECT 1 FROM agents a WHERE a.id = t.agent_id
+              AND NOT a.dm_enabled AND tp.slack_channel_id LIKE 'D%') AS dm_off,
             t.slack_subject ->> 'slackUserId' AS caller_id,
             EXISTS (SELECT 1 FROM conversation_engagements e
               WHERE e.conversation_turn_id = t.id
@@ -436,43 +445,52 @@ export function createPostgresMentionTurnRetries(
               ? "mentionExpired"
               : null;
       const text: SlackNoticeMessage =
-        line === "provider_refused"
-          ? direct && turn.for_member
-            ? "mentionProviderRefused"
-            : "mentionExpiredShort"
-          : line === "expired"
-            ? !direct || turn.outsider
-              ? "mentionExpiredShort"
-              : "mentionExpired"
-            : line !== "budget"
-              ? SAID[line]
-              : zeroNotice
-                ? zeroNotice.message
-                : turn.refused_by === "unknown_price_tokens"
-                  ? "unknownPriceTokens"
-                  : short
-                    ? budgetReserveNotice(
-                        turn.budget_tellable && !turn.outsider,
-                        turn.unasked_root,
-                        turn.budget_held,
-                      )
-                    : !turn.budget_tellable || turn.outsider
-                      ? "budgetUntold"
-                      : turn.unknown_price_too
-                        ? "budgetAccountAgentAndUnknownPrice"
-                        : "budgetAccountAgent";
+        typeof line !== "string"
+          ? line.message
+          : line === "rollout_off"
+            ? turn.dm_off
+              ? "dmOff"
+              : "rolloutLowered"
+            : line === "provider_refused"
+              ? direct && turn.for_member
+                ? "mentionProviderRefused"
+                : "mentionExpiredShort"
+              : line === "expired"
+                ? !direct || turn.outsider
+                  ? "mentionExpiredShort"
+                  : "mentionExpired"
+                : line !== "budget"
+                  ? SAID[line]
+                  : zeroNotice
+                    ? zeroNotice.message
+                    : turn.refused_by === "unknown_price_tokens"
+                      ? "unknownPriceTokens"
+                      : short
+                        ? budgetReserveNotice(
+                            turn.budget_tellable && !turn.outsider,
+                            turn.unasked_root,
+                            turn.budget_held,
+                          )
+                        : !turn.budget_tellable || turn.outsider
+                          ? "budgetUntold"
+                          : turn.unknown_price_too
+                            ? "budgetAccountAgentAndUnknownPrice"
+                            : "budgetAccountAgent";
       // A bot reads no message of its own: one that called is told nothing of
-      // a wait that ran out or of no budget at all, and the rest in the thread.
+      // a wait that ran out, of no budget at all or that it may not ask, and
+      // the rest in the thread.
       const readerId = slackUserId ?? turn.caller_id;
       if (
         !direct &&
         readerId === null &&
-        (line === "expired" || zeroNotice !== null)
+        (line === "expired" || zeroNotice !== null || refusal !== null)
       ) {
         return "silent";
       }
       const toCaller =
-        !direct && readerId !== null && slackNoticeShown(text).to === "one";
+        !direct &&
+        readerId !== null &&
+        (refusal !== null || slackNoticeShown(text).to === "one");
       // The last line is the turn's one line, as its answer would be. Of the
       // others who asked in it, each is told alone, or all by one line.
       const own = conversationReplyDedupeKey(turnId);
@@ -487,6 +505,7 @@ export function createPostgresMentionTurnRetries(
       // A used-up budget's line in a DM is its reader's alone too; in a
       // channel thread others read it, so it carries no link.
       const link_url =
+        refusal?.link_url ??
         zeroNotice?.link_url ??
         (text.startsWith("budgetAccountAgent") &&
         turn.budget_zero_reader?.role === "owner" &&
@@ -520,6 +539,7 @@ export function createPostgresMentionTurnRetries(
         text: inBudgetTimeZone(
           slackNoticeText(locale, {
             ...zeroNotice,
+            ...refusal,
             message: text,
           }),
           lift?.timeZone,
@@ -583,8 +603,18 @@ export function createPostgresMentionTurnRetries(
       await markTurnEndDetail(db, turnId, "provider_refused");
     },
 
-    async requesterRefused(turnId, refusal) {
+    async keepRefusal(turnId, refusal) {
       await markTurnEndDetail(db, turnId, refusal);
+    },
+
+    async closedToAsker(turnId) {
+      const [agent] = rowsOf<{ on: boolean }>(
+        await db.execute(sql`
+          SELECT a.conversation_rollout = 'on' AS "on"
+          FROM conversation_turns t JOIN agents a ON a.id = t.agent_id
+          WHERE t.id = ${turnId}::uuid`),
+      );
+      return agent?.on === true && (await turnClosedToAsker(db, turnId));
     },
 
     async unaskedRequestOf(turnId) {

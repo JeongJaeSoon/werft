@@ -170,6 +170,8 @@ type TurnOptions = {
   engagedTs?: string;
   /** The turn row's own end reason. */
   endReason?: string;
+  /** What refused it as it waited. */
+  endDetail?: string;
 };
 
 async function turn(
@@ -184,8 +186,9 @@ async function turn(
   await client.query(
     `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id,
        topic_id, origin, state, requester_kind, requester_id, decision, answer_text,
-       limit_reached, limit_reached_by, created_at, ended_at, end_reason)
-     VALUES ($1, $2, $3, $4, $5, 'm2', $6, 'user', $7, $8, $9, $10, $11, $12, $13, $14)`,
+       limit_reached, limit_reached_by, created_at, ended_at, end_reason,
+       end_detail)
+     VALUES ($1, $2, $3, $4, $5, 'm2', $6, 'user', $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     [
       id,
       WORKSPACE,
@@ -201,6 +204,7 @@ async function turn(
       at(second),
       state === "running" ? null : at(second + 1),
       options.endReason ?? null,
+      options.endDetail ?? null,
     ],
   );
   if (options.inputId !== null) {
@@ -653,6 +657,23 @@ describe("a DM topic's messages", () => {
         },
         "dm_turned_off",
       ],
+      ...(
+        [
+          ["requester_not_allowed", "no_right"],
+          ["requester_unconfirmed", "unconfirmed"],
+          ["agent_inactive", "stopped"],
+          ["rollout_off", "stopped"],
+          ["dm_off", "dm_turned_off"],
+        ] as const
+      ).map(([endDetail, reason]): [TurnOptions, DmTurnEndReason] => [
+        {
+          state: "no_decision",
+          outcome: { outcome: "failed", reason: "lease_expired" },
+          endReason: "lease_expired",
+          endDetail,
+        },
+        reason,
+      ]),
       // Off before the queue held it: the turn row's reason alone.
       [
         { state: "no_decision", inputId: null, endReason: "not_queued" },
