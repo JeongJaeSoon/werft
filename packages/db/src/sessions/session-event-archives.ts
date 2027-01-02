@@ -10,6 +10,7 @@ import {
   sessions,
   toolCallProgress,
   turns,
+  workerLaunches,
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -233,7 +234,9 @@ async function projectedThrough(db: Database): Promise<number> {
 }
 
 /**
- * Nothing running or waiting on anyone in the session, the projections have
+ * Nothing running or waiting on anyone in the session, no worker held by it
+ * (an idle one appends its next turn's events after those it sent, and is
+ * refused once they are gone), the projections have
  * passed every event it has, and it is not deleted as long unused: its purge
  * lists the session's objects once, and a chunk written after that would
  * outlive it. The restore days between the two outlast any chunk in flight.
@@ -247,6 +250,8 @@ function settled(sessionId: SQL, cap: number): SQL {
           WHERE c.id = t.session_id AND c.admission_state = 'closed'))))
     AND NOT EXISTS (SELECT 1 FROM ${pendingRequests} r
       WHERE r.session_id = ${sessionId} AND r.resolved_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM ${workerLaunches} l
+      WHERE l.session_id = ${sessionId} AND l.slot_released_at IS NULL)
     AND NOT EXISTS (SELECT 1 FROM ${events} e
       WHERE e.session_id = ${sessionId} AND e.id > ${cap})
     AND NOT EXISTS (SELECT 1 FROM ${sessionCleanups} c
