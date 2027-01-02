@@ -1081,10 +1081,10 @@ export class WorkerHost {
           continue;
         }
         const control = this.pauseControl;
-        const done = this.wakeups.pausing(run, () => this.commitPause(control));
-        if ((await done) !== "withdrawn") return;
-        // The pause was cancelled: the same engine carries on, and the time
-        // spent held is not idleness.
+        const commit = () => this.commitPause(run, control);
+        const done = await this.wakeups.pausing(run, commit);
+        if (done !== "withdrawn") return;
+        // Cancelled: the same engine carries on; time held is not idleness.
         lastInputAt = performance.now();
         continue;
       }
@@ -1176,14 +1176,13 @@ export class WorkerHost {
    * coordinator to commit the pause is the release itself. Everything the
    * attempt owes goes out first, since nothing it writes lands afterwards.
    * A refusal for want of a safe checkpoint keeps the lease and the engine:
-   * the session stays pausing and shows why, and the release is asked again
-   * every heartbeat interval until it commits or something else stops this
-   * attempt (terminate fences it, SIGTERM drains it). Once the pause is no
-   * longer the open one — a resume cancelled it, or a newer pause
-   * replaced it — the answer is REQUEST_STALE and the attempt goes back to
-   * its input loop as if it had never been asked.
+   * the session stays pausing and shows why, the save is tried again, and the
+   * release is asked every heartbeat interval until it commits or something
+   * else stops this attempt. Once the pause is not the open one (resumed, or
+   * replaced) the answer is REQUEST_STALE and the input loop goes on.
    */
   private async commitPause(
+    run: AgentRun,
     controlId: string,
   ): Promise<"committed" | "withdrawn" | "ended"> {
     const flushed = await settledWithin(
@@ -1288,6 +1287,7 @@ export class WorkerHost {
         await this.untilStopped(
           this.sleep(this.options.timeouts.heartbeatIntervalMs),
         );
+        await this.owedCapture.retryForPause(run);
         if (this.stopping !== undefined) return "ended";
       }
     }

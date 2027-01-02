@@ -2940,6 +2940,44 @@ describe("WorkerHost with a repository's start servers running", () => {
     await loop;
   });
 
+  test("a pause refused for want of its last save tries the save again, and commits once it lands", async () => {
+    const gateway = new FakeWorkerGateway();
+    gateway.pauseRefusal = new WorkerGatewayRequestError(
+      409,
+      "CHECKPOINT_UNAVAILABLE",
+      "The pause cannot commit yet (checkpoint_unavailable); keep the lease",
+      false,
+    );
+    const commit = gateway.commitCheckpoint.bind(gateway);
+    gateway.commitCheckpoint = async (request) => {
+      const response = await commit(request);
+      gateway.pauseRefusal = undefined;
+      return response;
+    };
+    const { captures, host, log } = harness(twoTurns, {
+      gateway,
+      // The turn's own, the one before the release, and one more while held.
+      failures: [INFRASTRUCTURE, INFRASTRUCTURE, INFRASTRUCTURE],
+      timeouts: { heartbeatIntervalMs: 5, idleTimeoutMs: 60_000 },
+    });
+    gateway.enqueue("write a file");
+    gateway.control = {
+      control_id: "0b6f7d1e-6a55-4c1e-9d59-2f7ad3a4c0ab",
+      kind: "pause",
+      target_turn_id: null,
+      issued_at: "2026-10-27T00:00:00.000Z",
+    };
+
+    const summary = await host.runLoop();
+
+    expect(summary.outcome).toBe("paused");
+    expect(log).toContain("worker.pause.blocked");
+    expect(captures.at(-1)).toEqual({ status: "ready", kind: "between_turns" });
+    expect(gateway.checkpointCommits.map((sent) => sent.turn_id)).toEqual([
+      "1",
+    ]);
+  });
+
   test("what no signal ends is signalled again with the next beats, and said to be stopped once", async () => {
     const work = shells();
     work.orphan(UNKILLABLE);

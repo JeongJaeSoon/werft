@@ -864,6 +864,21 @@ export class OwedCapture {
     await Promise.race([this.deps.sleep(pause), this.deps.stopped]);
   }
 
+  /**
+   * The save a pause or a close is refused for, tried again on the idle
+   * exit's times while the refusal stands: storage that comes back ends the
+   * hold with no one having to resume the session.
+   */
+  async retryForPause(run: AgentRun): Promise<void> {
+    const owed = this.owed;
+    if (owed === undefined || this.deps.stopping !== undefined) return;
+    if (owed.idleRetryAt !== undefined) {
+      if (performance.now() < owed.idleRetryAt) return;
+      await this.captureOwed(run, "between_turns");
+    }
+    if (this.owed === owed) this.retryLater(owed);
+  }
+
   private retryLater(owed: OwedCheckpoint): void {
     const { idleRetryMs, idleRetrySpread } = this.outsideTurn;
     const failures = owed.idleFailures ?? 0;
