@@ -10,7 +10,6 @@ import {
 import type {
   AgentIdentityRecord,
   AgentIdentityStore,
-  LinkAgentIdentityResult,
   RevokeAgentIdentityResult,
 } from "./ports/agent-identity-store.ts";
 import { SessionServiceError } from "./service-errors.ts";
@@ -39,13 +38,6 @@ const record: AgentIdentityRecord = {
   createdAt: new Date("2026-10-11T00:00:00Z"),
   revokedAt: null,
 };
-
-const REQUEST = {
-  provider: "slack_bot",
-  app_id: "A0APP",
-  team_id: "T0TEAM",
-  credential_ref: "slack-bot-token",
-} as const;
 
 // PERSON administers AGENT and nothing else.
 const agents: AgentAuthority = {
@@ -117,95 +109,28 @@ const asServiceKey = () =>
     { creatorId: null },
   );
 
-describe("linking an agent to its Slack app", () => {
-  test("the workspace's owners and the agent's manager link; another member and a key cannot", async () => {
+describe("listing and revoking", () => {
+  test("the workspace's owners and the agent's manager revoke; another member and a key cannot", async () => {
     const stranger = "019a0000-0000-7000-8000-0000000000a2";
-    for (const caller of [
-      asPerson("owner", stranger),
-      asPerson("owner", stranger),
-      asPerson("member"),
-    ]) {
+    for (const caller of [asPerson("owner", stranger), asPerson("member")]) {
       const { service } = serviceWith();
       expect(
-        (await service.linkAgentIdentity(caller, AGENT, REQUEST)).receipt_id,
+        (await service.revokeAgentIdentity(caller, AGENT, IDENTITY)).receipt_id,
       ).toBe(RECEIPT);
     }
     const { service, calls } = serviceWith();
     await expect(
-      service.linkAgentIdentity(asPerson("member"), OTHER_AGENT, REQUEST),
+      service.revokeAgentIdentity(asPerson("member"), OTHER_AGENT, IDENTITY),
     ).rejects.toMatchObject({
       code: "FORBIDDEN",
       details: { reason_code: "role" },
     });
     await expect(
-      service.linkAgentIdentity(asServiceKey(), AGENT, REQUEST),
+      service.revokeAgentIdentity(asServiceKey(), AGENT, IDENTITY),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(calls).toEqual([]);
   });
 
-  test("hands the store the caller's workspace, the request and the roles it re-reads", async () => {
-    const { service, calls } = serviceWith();
-    expect(
-      await service.linkAgentIdentity(asPerson("owner"), AGENT, REQUEST),
-    ).toEqual({
-      agent_identity: {
-        id: IDENTITY,
-        agent_id: AGENT,
-        provider: "slack_bot",
-        app_id: "A0APP",
-        team_id: "T0TEAM",
-        bot_user_id: "B0BOT",
-        credential_ref: "slack-bot-token",
-        status: "active",
-        revision: 1,
-        created_by: PERSON,
-        created_at: "2026-10-11T00:00:00.000Z",
-        revoked_at: null,
-      },
-      receipt_id: RECEIPT,
-    });
-    expect(calls).toMatchObject([
-      {
-        workspaceId: WORKSPACE,
-        agentId: AGENT,
-        key: { appId: "A0APP", teamId: "T0TEAM" },
-        credentialRef: "slack-bot-token",
-      },
-    ]);
-  });
-
-  test("each refusal from the store has its own code", async () => {
-    const cases: [LinkAgentIdentityResult, string, RegExp][] = [
-      [{ outcome: "agent_not_found" }, "NOT_FOUND", /not found/],
-      [{ outcome: "not_installed" }, "SLACK_NOT_INSTALLED", /설치/],
-      [{ outcome: "taken" }, "AGENT_IDENTITY_TAKEN", /다른 에이전트/],
-      [
-        { outcome: "exists", identity: record },
-        "ALREADY_EXISTS",
-        /이미 이 Slack 앱/,
-      ],
-      [
-        { outcome: "credential_ref_in_use" },
-        "CREDENTIAL_REF_IN_USE",
-        /전용 이름/,
-      ],
-      [{ outcome: "outranked" }, "FORBIDDEN", /no longer holds/],
-      [{ outcome: "actor_inactive" }, "FORBIDDEN", /no longer a member/],
-    ];
-    for (const [result, code, message] of cases) {
-      const { service } = serviceWith({ link: async () => result });
-      const refusal = service.linkAgentIdentity(
-        asPerson("owner"),
-        AGENT,
-        REQUEST,
-      );
-      await expect(refusal).rejects.toMatchObject({ code });
-      await expect(refusal).rejects.toThrow(message);
-    }
-  });
-});
-
-describe("listing and revoking", () => {
   test("lists the agent's identities for whoever may manage it", async () => {
     const { service, calls } = serviceWith();
     expect(
@@ -277,89 +202,33 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
   // A kind outside every result type, and names every object inherits.
   const ODD = ["mystery", "toString", "constructor", "__proto__"];
 
-  const ROWS: ["link" | "revoke", Record<string, unknown>, unknown][] = [
+  const ROWS: [Record<string, unknown>, unknown][] = [
     [
-      "link",
-      { outcome: "linked", identity: record, receiptId: RECEIPT_ID },
-      answered(RECEIPT_ID),
-    ],
-    ["link", { outcome: "agent_not_found" }, NOT_FOUND],
-    [
-      "link",
-      { outcome: "not_installed" },
-      error(
-        "SLACK_NOT_INSTALLED",
-        "이 Slack 앱은 이 워크스페이스에 설치·확인되지 않았어요. 앱을 설치한 뒤 다시 연결하세요",
-        409,
-      ),
-    ],
-    [
-      "link",
-      { outcome: "taken" },
-      error(
-        "AGENT_IDENTITY_TAKEN",
-        "이 Slack 앱은 다른 에이전트에 연결돼 있어요. 그 연결을 회수한 뒤 다시 연결하세요",
-        409,
-      ),
-    ],
-    [
-      "link",
-      { outcome: "exists", identity: record },
-      error(
-        "ALREADY_EXISTS",
-        "이 에이전트는 이미 이 Slack 앱에 연결돼 있어요",
-        409,
-      ),
-    ],
-    [
-      "link",
-      { outcome: "credential_ref_in_use" },
-      error(
-        "CREDENTIAL_REF_IN_USE",
-        "이 자격 이름은 다른 에이전트나 다른 Slack 앱 연결이 쓰고 있어요. 이 앱의 bot token은 전용 이름으로 등록하세요",
-        409,
-      ),
-    ],
-    ["link", { outcome: "actor_inactive" }, INACTIVE],
-    ["link", { outcome: "outranked" }, OUTRANKED],
-    ...ODD.map((outcome): ["link", Record<string, unknown>, unknown] => [
-      "link",
-      { outcome, identity: record, receiptId: RECEIPT_ID },
-      INACTIVE,
-    ]),
-    [
-      "revoke",
       { outcome: "revoked", identity: record, receiptId: RECEIPT_ID },
       answered(RECEIPT_ID),
     ],
-    [
-      "revoke",
-      { outcome: "already_revoked", identity: record },
-      answered(null),
-    ],
-    ["revoke", { outcome: "not_found" }, NOT_FOUND],
-    ["revoke", { outcome: "actor_inactive" }, INACTIVE],
-    ["revoke", { outcome: "outranked" }, OUTRANKED],
-    ...ODD.map((outcome): ["revoke", Record<string, unknown>, unknown] => [
-      "revoke",
+    [{ outcome: "already_revoked", identity: record }, answered(null)],
+    [{ outcome: "not_found" }, NOT_FOUND],
+    [{ outcome: "actor_inactive" }, INACTIVE],
+    [{ outcome: "outranked" }, OUTRANKED],
+    ...ODD.map((outcome): [Record<string, unknown>, unknown] => [
       { outcome, identity: record, receiptId: RECEIPT_ID },
       INACTIVE,
     ]),
   ];
 
-  for (const [method, result, expected] of ROWS) {
-    test(`${method} → ${result.outcome}`, async () => {
-      const { service } = serviceWith({ [method]: async () => result });
+  for (const [result, expected] of ROWS) {
+    test(`revoke → ${result.outcome}`, async () => {
+      const { service } = serviceWith({
+        revoke: async () => result as RevokeAgentIdentityResult,
+      });
       let seen: unknown;
       try {
-        const answer =
-          method === "link"
-            ? await service.linkAgentIdentity(asPerson("owner"), AGENT, REQUEST)
-            : await service.revokeAgentIdentity(
-                asPerson("owner"),
-                AGENT,
-                IDENTITY,
-              );
+        const answer = await service.revokeAgentIdentity(
+          asPerson("owner"),
+          AGENT,
+          IDENTITY,
+        );
         seen = {
           agent_identity: answer.agent_identity.id,
           receipt_id: answer.receipt_id,

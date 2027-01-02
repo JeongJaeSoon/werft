@@ -5,7 +5,6 @@ import {
   planSettingsImport,
   repositoryNameOf,
   SettingsDocumentError,
-  settingsDocumentDigest,
   settingsDocumentOf,
 } from "./settings-document.ts";
 
@@ -208,7 +207,7 @@ describe("parseSettingsDocument", () => {
     }
   });
 
-  test("exports back to the document it read, digest and all", () => {
+  test("exports back to the document it read", () => {
     const entries = parseSettingsDocument(DOCUMENT);
     const exported = settingsDocumentOf(
       entries,
@@ -216,10 +215,6 @@ describe("parseSettingsDocument", () => {
     );
     expect(exported).toEqual(DOCUMENT as typeof exported);
     expect(parseSettingsDocument(exported)).toEqual(entries);
-    expect(settingsDocumentDigest(exported)).toBe(
-      settingsDocumentDigest(structuredClone(DOCUMENT) as typeof exported),
-    );
-    expect(settingsDocumentDigest(exported)).toMatch(/^sha256:[0-9a-f]{64}$/);
   });
 
   test("an entry with no endpoint takes its kind's default, and a kind with none is refused", () => {

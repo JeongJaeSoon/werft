@@ -76,23 +76,6 @@ export const agentIdentitySchema = z
   })
   .strict();
 
-/** Pins the agent to its Slack app's install in one team. */
-export const linkAgentIdentityRequestSchema = z
-  .object({
-    provider: agentIdentityProviderSchema,
-    app_id: slackIdSchema,
-    team_id: slackIdSchema,
-    credential_ref: credentialRefSchema,
-  })
-  .strict();
-
-export const linkAgentIdentityResponseSchema = z
-  .object({
-    agent_identity: agentIdentitySchema,
-    receipt_id: receiptIdSchema,
-  })
-  .strict();
-
 export const AGENT_IDENTITY_LIST_LIMIT = 50;
 
 /** Active first, newest first within each. */
@@ -113,17 +96,6 @@ export const revokeAgentIdentityResponseSchema = z
     receipt_id: receiptIdSchema.nullable(),
   })
   .strict();
-
-// Shown as the API's error message, so the web screen says the same.
-export const AGENT_IDENTITY_MESSAGES = {
-  notInstalled:
-    "이 Slack 앱은 이 워크스페이스에 설치·확인되지 않았어요. 앱을 설치한 뒤 다시 연결하세요",
-  taken:
-    "이 Slack 앱은 다른 에이전트에 연결돼 있어요. 그 연결을 회수한 뒤 다시 연결하세요",
-  exists: "이 에이전트는 이미 이 Slack 앱에 연결돼 있어요",
-  refInUse:
-    "이 자격 이름은 다른 에이전트나 다른 Slack 앱 연결이 쓰고 있어요. 이 앱의 bot token은 전용 이름으로 등록하세요",
-} as const;
 
 export type AgentIdentityProvider = z.infer<typeof agentIdentityProviderSchema>;
 export type AgentIdentityStatus = z.infer<typeof agentIdentityStatusSchema>;
@@ -152,12 +124,6 @@ export type SlackEventAgent =
   | { status: "dropped"; reason: SlackEventDropReason };
 export type SlackEventKey = { appId: string; teamId: string };
 export type AgentIdentity = z.infer<typeof agentIdentitySchema>;
-export type LinkAgentIdentityRequest = z.infer<
-  typeof linkAgentIdentityRequestSchema
->;
-export type LinkAgentIdentityResponse = z.infer<
-  typeof linkAgentIdentityResponseSchema
->;
 export type ListAgentIdentitiesResponse = z.infer<
   typeof listAgentIdentitiesResponseSchema
 >;

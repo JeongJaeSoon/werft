@@ -40,6 +40,8 @@ const SERVER: WorkspaceMcpServer = {
   name: "tracker",
   url: "https://mcp.example.com/v1/mcp",
   auth_kind: "oauth",
+  accepted_auth_kinds: ["oauth"],
+  connection_layers: ["workspace"],
   redirect_uri: `https://console.example.com/settings/workspace/mcp-servers/${SERVER_ID}/callback`,
   oauth: {
     issuer: "https://auth.example.com",

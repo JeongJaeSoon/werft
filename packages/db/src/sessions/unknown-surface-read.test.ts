@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   listTurnsResponseSchema,
@@ -6,7 +7,7 @@ import {
   turnDetailSchema,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresSessionReader,
@@ -18,6 +19,7 @@ import {
   slackAcceptanceStage,
   slackStart,
 } from "../testing/slack-acceptance.ts";
+import { insertAskedToolCallAudit } from "./tool-call-audit.ts";
 
 let client: PGlite;
 let db: Database;
@@ -61,4 +63,28 @@ test("a surface a newer build stored reads as none, and the answer keeps to the 
   const turn = await reader.getTurn(owner, sessionId, "1");
   expect(turn?.channel).toBeNull();
   expect(() => turnDetailSchema.parse(turn)).not.toThrow();
+
+  // A call of it is audited, with no surface: the table takes no other.
+  const [row] = await db
+    .select()
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, sessionId));
+  const [first] = await db
+    .select({ id: schema.turns.id, sequence: schema.turns.sequence })
+    .from(schema.turns)
+    .where(eq(schema.turns.sessionId, sessionId));
+  if (row === undefined || first === undefined) throw new Error("no session");
+  await insertAskedToolCallAudit(db, {
+    session: row,
+    attemptId: randomUUID(),
+    turn: first,
+    requestId: randomUUID(),
+    toolUseId: null,
+    tool: { name: "Bash", mcpServer: null },
+  });
+  expect(
+    await db
+      .select({ surface: schema.toolCallAudits.surface })
+      .from(schema.toolCallAudits),
+  ).toEqual([{ surface: null }]);
 });

@@ -274,7 +274,6 @@ async function makeAgent() {
     language: "en",
     model: "claude-sonnet-5",
     capabilities: { mcp: null },
-    rules: [],
   };
   const made = await must(201, "/v1/agents", {
     ...web,

@@ -9,6 +9,7 @@ import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf } from "./message-of.ts";
 import {
   check,
+  committedInstructionsOf,
   type Git,
   type PinnedInstructions,
   pinInstructions,
@@ -168,6 +169,18 @@ export async function currentInstructions(
         : new InstructionsPins(now),
   };
 }
+
+/** What the plan of a restored run says of its instructions. */
+export const instructionsPlan = ({
+  file,
+  pins,
+}: {
+  file: CommittedInstructions;
+  pins: InstructionsPins;
+}) => ({
+  committedInstructions: () => committedInstructionsOf(file),
+  ...(pins.fetched && { instructionsPin: pins.fetched }),
+});
 
 /** Logs commits and a length, never the text. */
 async function refreshed(

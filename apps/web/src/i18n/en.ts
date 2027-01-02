@@ -187,6 +187,15 @@ export const slackEn = {
   "slack.issuerChanged.title": "Made by another Slack user",
   "slack.issuerChanged.body":
     "Slack user {previous} made this app, but the App Configuration Token now belongs to {user}. That token may not be able to install or change the app. If installing fails, register {previous}'s token again or add {user} as a collaborator on the app. If the app was already deleted in Slack, delete it under Danger zone and install again.",
+  "slack.teamChanged.title": "Made in another Slack workspace",
+  "slack.teamChanged.installed":
+    "This app keeps working as it is. But it was made in Slack workspace {from}, and the App Configuration Token is now {to}'s, so the app can't be reinstalled or have its settings changed. If you need to, have a workspace owner register a token of {from} again. To move to {to}, delete the app and create it again. Once deleted, the agent can't answer in Slack until the new app is installed.",
+  "slack.teamChanged.notInstalled":
+    "This app was made in Slack workspace {from}, but the App Configuration Token is now {to}'s, so it can't be installed. Once a workspace owner registers a token of {from} again, you can install this app. To install in {to}, delete the app and create it again.",
+  "slack.teamChanged.delete":
+    "The current App Configuration Token may not be able to delete this app, which is in Slack workspace {from}. If so, it stays there: delete it yourself in Slack's app management page (api.slack.com/apps).",
+  "slack.error.teamChanged":
+    "The install was not started: the app was made in Slack workspace {from}, but the App Configuration Token is now {to}'s. An app already installed keeps working. Install after a workspace owner registers a token of {from} again, or, to install in {to}, delete the app and create it again.",
   "slack.settingsUnavailable.title": "Sessions can't start from Slack",
   "slack.settingsUnavailable.body":
     "The current settings' model connection ({settings}) was disabled, or its model left the connection's model list. Slack mentions and DMs are refused and only a notice is left in the thread. Under {menu.instructions}, choose a connection and model you can use and save, and new settings are made.",

@@ -79,7 +79,6 @@ function useCards(of: Place | null) {
           },
         }),
       ),
-    retry: false,
     // Pressed in Slack, or put up where word of the turn was missed.
     refetchInterval: CONSOLE_COVER_MS,
   });

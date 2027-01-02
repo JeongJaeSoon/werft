@@ -35,6 +35,7 @@ const FIGURES = {
   judgment_count: 611,
   judge_calls: 1240,
   judge_cost_usd: "0.160000",
+  judge_estimated_call_count: 0,
   cost_per_achievement_usd: "5.647945",
   by_category: [
     { id: DEV, name: "개발", achievement_count: 71, needs_review_count: 0 },
@@ -754,31 +755,15 @@ describe("성과", () => {
   test("ja: 세션이 0개이고 미리보기 지출뿐이면 성과당 비용은 '—'이다", () =>
     expectDash("ja", "成果あたりの費用", "判定費用込み", "エージェント別"));
 
-  // An older server lists the sessions the reader cannot see as hidden rows;
-  // this one lists none. The screen is the same, its note included.
   test.each([
     ["ko", "볼 수 없는 세션의 비용도 합계에 들어 있습니다."],
     ["en", "The totals also include the cost of sessions you can't see."],
     ["ja", "閲覧できないセッションの費用も合計に含まれます。"],
   ] as const)(
-    "%s: 볼 수 없는 세션의 성과가 있든 없든 화면이 같고 합계 안내가 늘 나온다",
+    "%s: 볼 수 없는 세션의 비용도 합계에 들어 있다는 안내가 늘 나온다",
     async (locale, note) => {
-      const {
-        session_id: _id,
-        session_title: _title,
-        title: _file,
-        link: _link,
-        ...unnamed
-      } = FIGURES.recent[0] as (typeof FIGURES.recent)[number];
-      const older = { ...unnamed, id: crypto.randomUUID(), hidden: true };
-      const screens: string[] = [];
-      for (const recent of [FIGURES.recent, [...FIGURES.recent, older]]) {
-        await renderRecent(recent, {}, locale, "warn");
-        expect(document.body.textContent).toContain(note);
-        screens.push(screen.getByRole("main").textContent ?? "");
-        cleanup();
-      }
-      expect(screens[1]).toBe(screens[0] as string);
+      await renderRecent(FIGURES.recent, {}, locale);
+      expect(document.body.textContent).toContain(note);
     },
   );
 

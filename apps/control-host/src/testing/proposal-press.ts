@@ -48,6 +48,7 @@ import {
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { makeFixtureRelease, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
+import { testBox } from "@werft-ai/db/testing/web-address-key";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentRecord,
@@ -58,6 +59,7 @@ import {
   type SecretStore,
   type SessionService,
   SessionServiceError,
+  viewNoteSeals,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import { createRowDelivery, drainSlackOutbox } from "../wiring/chat-slack.ts";
@@ -572,6 +574,7 @@ export function wiredProposalPresses(
         };
       },
     } as unknown as SlackInteractionsStageDeps["botApi"],
+    viewSeals: viewNoteSeals(testBox),
     answerPress: async () => {},
     authorization: {
       authorize: async (
@@ -677,13 +680,19 @@ export function wiredProposalPresses(
 
   /** `slackUserId`'s submit of the window last shown. */
   function submit(slackUserId: string) {
-    const { callback_id, private_metadata } = views.at(-1) ?? {};
+    const { callback_id, private_metadata, external_id } = views.at(-1) ?? {};
     return send({
       type: "view_submission",
       api_app_id: stage.appId,
       team: { id: TEAM },
       user: { id: slackUserId },
-      view: { callback_id, private_metadata, state: { values: {} } },
+      view: {
+        id: "V0WINDOW",
+        callback_id,
+        private_metadata,
+        external_id,
+        state: { values: {} },
+      },
     });
   }
 

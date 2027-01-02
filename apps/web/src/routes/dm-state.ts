@@ -22,22 +22,19 @@ export const DM_LONGEST_REFETCH_MS = 5 * 60_000;
 /** A turn waiting this long behind others gets the "earlier requests" line. */
 export const QUEUED_NOTICE_MS = 10_000;
 
-/**
- * One-to-one conversations are on unless the server says they are off: an
- * older server leaves the field out and still answers them.
- */
+/** One-to-one conversations are on until an answer says they are off. */
 export function dmOn(
-  answer: { readonly dm_enabled?: boolean | undefined } | undefined,
+  answer: { readonly dm_enabled: boolean } | undefined,
 ): boolean {
   return answer?.dm_enabled !== false;
 }
 
 /**
  * A new message's turn may start: what a sent one's `rollout_not_on` says
- * after it, read before. An older server leaves the field out: on.
+ * after it, read before.
  */
 export function rolloutOn(
-  answer: { readonly rollout_on?: boolean | undefined } | undefined,
+  answer: { readonly rollout_on: boolean } | undefined,
 ): boolean {
   return answer?.rollout_on !== false;
 }

@@ -98,17 +98,6 @@ export function parseDestination(
   return { host, port };
 }
 
-export function parseDestinations(
-  spec: string,
-  source: string,
-): EgressDestination[] {
-  return spec
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0)
-    .map((entry) => parseDestination(entry, source));
-}
-
 function matches(
   list: readonly EgressDestination[],
   host: string,

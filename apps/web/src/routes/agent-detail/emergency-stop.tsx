@@ -133,7 +133,6 @@ function StopScope({ agentId }: { readonly agentId: string }) {
           params: { path: { id: agentId } },
         }),
       ),
-    retry: false,
     // Each opening counts again; a count left from the last says nothing.
     gcTime: 0,
   });

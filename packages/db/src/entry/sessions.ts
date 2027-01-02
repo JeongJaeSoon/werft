@@ -27,7 +27,10 @@ import {
 import { createPostgresSessionOutcomes as createSessionOutcomesWith } from "../sessions/session-outcomes.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "../sessions/task-close.ts";
 import { withStartingRoutines } from "../sessions/usage-record.ts";
-import { withoutWithheldPlace } from "../sessions/withheld-from-viewer.ts";
+import {
+  withoutUnseenChannels,
+  withoutWithheldPlace,
+} from "../sessions/withheld-from-viewer.ts";
 import { markPullRequestTold } from "../surface/code-channel-stops.ts";
 import {
   emergencyStopBindingOf,
@@ -167,10 +170,11 @@ export const createPostgresSessionReader = (
     async readEvents(ownerId, sessionId, query, readBy) {
       const page = await reader.readEvents(ownerId, sessionId, query);
       if (!page) return page;
-      const items = await withoutWithheldCalls(db, sessionId, page.items);
+      const kept = await withoutWithheldCalls(db, sessionId, page.items);
+      const calls = await withoutUnseenCalls(db, sessionId, kept, readBy);
       return {
         ...page,
-        items: await withoutUnseenCalls(db, sessionId, items, readBy),
+        items: await withoutUnseenChannels(db, sessionId, calls, readBy),
       };
     },
     async getReceipt(ownerId, receiptId) {

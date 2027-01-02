@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
-import { LayoutGrid, List } from "lucide-react";
+import { setupDom } from "@werft-ai/ui/test-support/dom";
 
 const { render } = await setupDom();
 // After setupDom: the toolbar loads @werft-ai/ui, whose Radix decides at
@@ -8,7 +7,7 @@ const { render } = await setupDom();
 const { FilterMenu, SegmentedControl, SegmentedControlItem } = await import(
   "@werft-ai/ui"
 );
-const { ListToolbar, ListViewSwitch } = await import("./list-toolbar.tsx");
+const { ListToolbar } = await import("./list-toolbar.tsx");
 
 function Filter() {
   return (
@@ -62,34 +61,5 @@ describe("ListToolbar", () => {
     expect(
       container.querySelector('[data-slot="list-toolbar-end"]'),
     ).toBeNull();
-  });
-});
-
-describe("ListViewSwitch", () => {
-  const OPTIONS = [
-    { value: "cards", label: "카드", icon: LayoutGrid },
-    { value: "table", label: "표", icon: List },
-  ] as const;
-
-  test("툴바 크기 세그먼트이고 좁은 화면에서 글자는 읽히기만 한다", async () => {
-    const picked: string[] = [];
-    const { getByRole } = render(
-      <ListViewSwitch
-        aria-label="보기"
-        value="table"
-        onValueChange={(view) => picked.push(view)}
-        options={OPTIONS}
-      />,
-    );
-    const group = getByRole("group", { name: "보기" });
-    expect(group.getAttribute("data-slot")).toBe("segmented-control");
-    const cards = getByRole("button", { name: "카드" });
-    expect(cards.getAttribute("aria-pressed")).toBe("false");
-    expect(cards.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
-      "true",
-    );
-    expect(cards.querySelector("span")?.className).toBe("max-sm:sr-only");
-    await (await setupUser()).click(cards);
-    expect(picked).toEqual(["cards"]);
   });
 });

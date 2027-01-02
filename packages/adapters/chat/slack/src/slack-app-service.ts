@@ -12,7 +12,6 @@ import {
   type SlackAgentWarning,
   type SlackApp,
   type SlackAppPermissions,
-  type SlackAppSettings,
   type SlackBot,
   type SlackBotRefusal,
   type SlackEventsUpdate,
@@ -56,7 +55,7 @@ import {
   SlackRateLimitedError,
   type SlackWorkspaceBot,
 } from "./slack-config-api.ts";
-import type { SlackConfigTokens } from "./slack-config-token.ts";
+import { type SlackConfigTokens, tokenTeamOf } from "./slack-config-token.ts";
 import { slackEventsUrl } from "./slack-events-finalize.ts";
 import {
   agentManifestDrift,
@@ -148,6 +147,37 @@ export function slackAppView(record: SurfaceAppRecord): SlackApp {
       slack_bot_token: slackSecretSummaryOf(record.secrets.slack_bot_token),
     },
   };
+}
+
+type TokenTeamChange = NonNullable<SlackApp["token_team_changed"]>;
+
+/** Null where either Slack workspace is unknown: such an app is left as it was. */
+export function tokenTeamChange(
+  record: SurfaceAppRecord,
+  issuer: { teamId: string } | null | undefined,
+): TokenTeamChange | null {
+  const madeIn = record.state === "created" ? record.createdInTeam : null;
+  return madeIn && issuer && madeIn !== issuer.teamId
+    ? { made_in_team_id: madeIn, token_team_id: issuer.teamId }
+    : null;
+}
+
+/**
+ * Refuses to start an install that cannot end: Slack installs the app where
+ * it was made, and only the token's own workspace is taken.
+ */
+export function requireTokenTeam(
+  record: SurfaceAppRecord,
+  issuer: { teamId: string } | null | undefined,
+): void {
+  const change = tokenTeamChange(record, issuer);
+  if (change === null) return;
+  throw new SessionServiceError(
+    "SLACK_INSTALL_REJECTED",
+    "This app was made in another Slack workspace than the App Configuration Token is of now; put back a token of that workspace, or delete the app and create it again",
+    undefined,
+    { reason_code: "token_team_changed", ...change },
+  );
 }
 
 function issuerWarnings(
@@ -271,13 +301,20 @@ export function createSlackAppService(deps: {
   const staleBefore = () =>
     new Date(now().getTime() - SLACK_APP_CREATE_STALE_MS);
 
-  /** An app as it stands, which says a cut-short creation is one. */
-  const currentView = (record: SurfaceAppRecord): SlackApp => ({
-    ...slackAppView(record),
-    ...(record.state === "creating" && record.createdAt < staleBefore()
-      ? { uncertain: true }
-      : {}),
-  });
+  /** An app as it stands, with what keeps an owner from managing it. */
+  const currentView = (
+    record: SurfaceAppRecord,
+    issuer: { teamId: string } | null,
+  ): SlackApp => {
+    const change = tokenTeamChange(record, issuer);
+    return {
+      ...slackAppView(record),
+      ...(record.state === "creating" && record.createdAt < staleBefore()
+        ? { uncertain: true }
+        : {}),
+      ...(change === null ? {} : { token_team_changed: change }),
+    };
+  };
 
   async function agentWarnings(
     workspaceId: string,
@@ -561,6 +598,7 @@ export function createSlackAppService(deps: {
       slackAppId: begun.app.id,
       created: created.app,
       tokenUserId: created.tokenUserId,
+      tokenTeamId: await tokenTeamOf(tokens, workspaceId, created.tokenUserId),
     });
     if (record === null) throw answerLost("apps.manifest.create");
     deps.onAgentAppChanged?.(agentId);
@@ -633,11 +671,11 @@ export function createSlackAppService(deps: {
       const token = await tokens.describe(caller.ownerId);
       if (
         record === null &&
-        (await apps.getSettings(caller.ownerId, agentId)) === null
+        (await apps.getAllowedBots(caller.ownerId, agentId)) === null
       )
         throw NOT_FOUND();
       return {
-        slack_app: record === null ? null : currentView(record),
+        slack_app: record === null ? null : currentView(record, token.issuer),
         event_url: await eventsUrlOf(agentId),
         events: record?.events ?? {
           state: "pending",
@@ -663,34 +701,6 @@ export function createSlackAppService(deps: {
       return manifestOf(record, agent, {
         eventsUrl: (await eventsUrlOf(agentId)) ?? undefined,
       });
-    },
-
-    async getAgentAppSettings(
-      caller: Caller,
-      agentId: string,
-    ): Promise<SlackAppSettings> {
-      await readAgent(caller, agentId);
-      const settings = await ready().apps.getSettings(caller.ownerId, agentId);
-      if (settings === null) throw NOT_FOUND();
-      return settings;
-    },
-
-    async putAgentAppSettings(
-      caller: Caller,
-      agentId: string,
-      settings: SlackAppSettings,
-    ): Promise<SlackAppSettings> {
-      await permitAgent(caller, agentId);
-      const result = await ready().apps.putSettings({
-        workspaceId: caller.ownerId,
-        agentId,
-        actor: actorOf(caller, SLACK_INSTALL_ACTION),
-        settings,
-      });
-      if (result === "not_found") throw NOT_FOUND();
-      if (result === "actor_inactive") throw ACTOR_INACTIVE();
-      if (result === "outranked") throw OUTRANKED();
-      return settings;
     },
 
     async getAgentAppBots(
@@ -756,9 +766,13 @@ export function createSlackAppService(deps: {
       workspaceId: string,
     ): Promise<ListWorkspaceSlackAppsResponse> {
       await permitWorkspace(caller, workspaceId);
-      const { apps } = ready();
+      const { apps, tokens } = ready();
+      const { issuer } = await tokens.describe(workspaceId);
       const view = (made: MadeSurfaceApp[]) =>
-        made.map(({ app, agent }) => ({ slack_app: currentView(app), agent }));
+        made.map(({ app, agent }) => ({
+          slack_app: currentView(app, issuer),
+          agent,
+        }));
       return {
         items: view(await apps.listMade(workspaceId)),
         left_in_slack: view(await apps.listLeftInSlack(workspaceId)),

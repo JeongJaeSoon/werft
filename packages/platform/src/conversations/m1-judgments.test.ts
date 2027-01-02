@@ -863,12 +863,19 @@ describe("createM1BatchJudge when posts change during judgment", () => {
       ...judgedQuiet(subject),
       left: subject.posts.filter((post) => post.ts === "1.1"),
     }));
+    const editedAt = new Date();
     const { store, kept, recorded } = batchStore([
       {
         outcome: "voided",
         reason: "voided_by_edit",
         remaining: [
-          { inputId: two.inputId, ts: "1.2", body: "edited", editMark: "m1" },
+          {
+            inputId: two.inputId,
+            ts: "1.2",
+            body: "edited",
+            editedAt,
+            editMark: "m1",
+          },
         ],
         readAt: "t1",
       },
@@ -881,6 +888,10 @@ describe("createM1BatchJudge when posts change during judgment", () => {
     ]);
     const result = await createM1BatchJudge({ judge, store }).judge(batch);
     expect(judge.subjects).toHaveLength(2);
+    // Its line is dated by the edit it was made from, which so leaves it.
+    expect(judge.subjects[1]?.posts).toMatchObject([
+      { ts: "1.2", body: "edited", editedAt },
+    ]);
     expect(recorded[1]?.final).toBe(true);
     expect(kept[1]).toEqual([one.inputId]);
     expect(result).toEqual({ modelCalled: true, left: [one.inputId] });

@@ -211,97 +211,22 @@ async function pasteConfigToken() {
 }
 
 describe("the agent Slack app API", () => {
-  test("settings persist before app creation and require an agent manager", async () => {
-    const path = `${appPath(IDLE_AGENT)}/settings`;
+  test("the manifest answers only the agent's manager, with Slack apps set up", async () => {
     const owner = cookieFor("owner");
-    expect((await call("GET", path, { cookie: owner })).json).toEqual({
-      mention_only: true,
-    });
+    const path = `${appPath(AGENT)}/manifest`;
     expect(
-      (
-        await call("PUT", path, {
-          cookie: owner,
-          body: { mention_only: false },
-        })
-      ).status,
-    ).toBe(200);
-    expect((await call("GET", path, { cookie: owner })).json).toEqual({
-      mention_only: false,
-    });
-    // The per-channel modes and the old field are gone.
-    for (const body of [
-      { mention_only: "false" },
-      { default_mode: "mention" },
-      { mention_only: true, default_mode: "mention" },
-    ]) {
-      expect((await call("PUT", path, { cookie: owner, body })).status).toBe(
-        400,
-      );
-    }
-    expect(
-      (
-        await call("PUT", path, {
-          cookie: owner,
-          body: { mention_only: true, pad: "a".repeat(70_000) },
-        })
-      ).status,
-    ).toBe(413);
-    expect(
-      (
-        await call("PUT", path, {
-          cookie: cookieFor("member"),
-          body: { mention_only: true },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (await call("GET", `${appPath(OTHER_AGENT)}/settings`, { cookie: owner }))
+      (await call("GET", `${appPath(OTHER_AGENT)}/manifest`, { cookie: owner }))
         .status,
     ).toBe(404);
-    expect((await call("GET", path, { key: true })).status).toBe(403);
-    for (const suffix of ["/manifest", "/settings"]) {
-      expect(
-        (
-          await call("GET", `${appPath(OTHER_AGENT)}${suffix}`, {
-            cookie: owner,
-          })
-        ).status,
-      ).toBe(404);
-      expect(
-        (
-          await call("GET", `${appPath(AGENT)}${suffix}`, {
-            cookie: cookieFor("member"),
-          })
-        ).status,
-      ).toBe(404);
-      expect(
-        (await call("GET", `${appPath(AGENT)}${suffix}`, { key: true })).status,
-      ).toBe(403);
-      expect(
-        (
-          await appWith(false)("GET", `${appPath(AGENT)}${suffix}`, {
-            cookie: owner,
-          })
-        ).status,
-      ).toBe(503);
-    }
     expect(
-      (
-        await appWith(false)("PUT", path, {
-          cookie: owner,
-          body: { mention_only: true },
-        })
-      ).status,
-    ).toBe(503);
-    expect(
-      (
-        await call("PUT", `${appPath(OTHER_AGENT)}/settings`, {
-          cookie: owner,
-          body: { mention_only: true },
-        })
-      ).status,
+      (await call("GET", path, { cookie: cookieFor("member") })).status,
     ).toBe(404);
+    expect((await call("GET", path, { key: true })).status).toBe(403);
+    expect((await appWith(false)("GET", path, { cookie: owner })).status).toBe(
+      503,
+    );
   });
+
   test("without a config token, creation answers 409 and records a failed attempt", async () => {
     const response = await create(AGENT, cookieFor("owner"));
     expect(response.status).toBe(409);

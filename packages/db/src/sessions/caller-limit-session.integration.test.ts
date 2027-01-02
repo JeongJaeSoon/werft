@@ -545,7 +545,6 @@ integration("caller limits on session create and input", () => {
       workflows: false,
       actions: false,
       checks: false,
-      issues: false,
       review: false,
     };
 
@@ -620,7 +619,6 @@ integration("caller limits on session create and input", () => {
           workflows: false,
           actions: false,
           checks: false,
-          issues: false,
           review: false,
         },
         actionsAllow: [],

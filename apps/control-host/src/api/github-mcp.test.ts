@@ -156,7 +156,6 @@ const settings = (
     workflows: false,
     actions: false,
     checks: false,
-    issues: false,
     review: false,
     ...features,
   },
@@ -2355,7 +2354,6 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
       workflows: true,
       actions: true,
       checks: true,
-      issues: true,
       review: true,
     };
     const world = await asked("guest");

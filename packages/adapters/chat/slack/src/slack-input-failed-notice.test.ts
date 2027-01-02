@@ -92,7 +92,6 @@ function harness(
       resolveSlackChannel: () => null,
       ensureDmBinding: () => null,
     },
-    settings: { getSettings: () => null },
     botToken: () => {
       throw new Error(SLACK_DOWN);
     },

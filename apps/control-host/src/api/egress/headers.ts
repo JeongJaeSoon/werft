@@ -25,6 +25,10 @@ export const REGISTERED_UPSTREAM_ROUTES = "registered-upstream-routes";
 // redirect or an LFS object is followed to. A proxy without it follows its
 // own list, and is sent none.
 export const REGISTERED_REDIRECTS = "registered-redirects";
+// And: on the tools' routes the proxy asks GitHub and nodejs.org only for what
+// its list holds. One without it would relay any path there, so it is granted
+// neither.
+export const TOOL_FILES = "tool-files";
 // On a release, and on a conversation call's usage report, after the
 // provider answered an error: its status and its retry-after as sent.
 // Headers for the reason above; a proxy from before sends none.

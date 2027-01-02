@@ -88,7 +88,6 @@ import {
   SlackSystemDisconnect,
   SlackSystemNotices,
   SlackSystemSection,
-  systemMissing,
   useSlackSystemApp,
 } from "./workspace-slack-system.tsx";
 
@@ -246,7 +245,7 @@ function WorkspaceSlackScreen() {
             <ConnectionParts>
               {connected ? null : setup}
               {ready ? <SlackApps /> : null}
-              {ready && !systemMissing(system.error) ? (
+              {ready ? (
                 <SlackSystemSection
                   app={system}
                   issuerTeam={token.data?.issuer?.team_id ?? null}
@@ -402,8 +401,15 @@ function useAppToken({
     }
   }, [summary?.state]);
 
-  const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: tokenKey(client, workspaceId) });
+  const refresh = () => {
+    // Which apps the token can manage changes with it.
+    void queryClient.invalidateQueries({
+      queryKey: scopedKey(client, "workspace", workspaceId, "slack-apps"),
+    });
+    return queryClient.invalidateQueries({
+      queryKey: tokenKey(client, workspaceId),
+    });
+  };
   const refusal = (error: ApiError) =>
     isApiError(error, "CONFIG_TOKEN_INVALID")
       ? t("workspace.tokenRejected")
@@ -444,7 +450,10 @@ function useAppToken({
       onOutcome({
         kind: "notice",
         text:
-          stored.warnings.length > 0
+          // Of another Slack workspace: the apps below say what that means.
+          stored.warnings.length > 0 &&
+          (!summary?.issuer ||
+            summary.issuer.team_id === stored.issuer?.team_id)
             ? `${verified} ${t("workspace.tokenIssuerChanged")}`
             : verified,
       });

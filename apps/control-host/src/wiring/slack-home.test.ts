@@ -18,6 +18,7 @@ import {
   createInterruptService,
   createSessionStop,
   SecretKey,
+  viewNoteSeals,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -737,6 +738,7 @@ function pressesOver(services: Services) {
     { db, secretKey: testBox },
     authorization,
   ).pendingRequests;
+  const viewSeals = viewNoteSeals(secretKey);
   const service = wireSlackInteractions({
     db,
     secrets: () => ({ get: async () => "for tests" }),
@@ -761,6 +763,7 @@ function pressesOver(services: Services) {
       updateView: show,
       updateMessage: async () => {},
     },
+    viewSeals,
     answerPress: async () => {},
     authorization,
     agents: {
@@ -805,12 +808,32 @@ function pressesOver(services: Services) {
     person: Person,
     actionId: string,
     value: unknown,
-    from: Record<string, unknown> = {
+    from: {
+      view?: {
+        id: string;
+        type: string;
+        callback_id?: string;
+        private_metadata?: string;
+      };
+    } & Record<string, unknown> = {
       container: { type: "view" },
       view: { id: "V0HOME", type: "home" },
     },
   ): Promise<string | undefined> {
     const before = results().length;
+    // As the window was filled: its note signed.
+    const view = from.view?.private_metadata
+      ? {
+          ...from.view,
+          external_id: await viewSeals.seal(
+            {
+              viewId: from.view.id,
+              callbackId: from.view.callback_id ?? "",
+            },
+            from.view.private_metadata,
+          ),
+        }
+      : from.view;
     const body = `payload=${encodeURIComponent(
       JSON.stringify({
         type: "block_actions",
@@ -826,6 +849,7 @@ function pressesOver(services: Services) {
           },
         ],
         ...from,
+        view,
       }),
     )}`;
     const timestamp = String(Math.floor(Date.now() / 1000));

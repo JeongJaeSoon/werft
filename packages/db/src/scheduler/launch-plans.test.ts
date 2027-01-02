@@ -306,7 +306,6 @@ describe("repository launch inputs", () => {
       decidedBy: "repository_file",
       dockerPolicy: "repository",
       tools: { node: "22" },
-      toolDeviation: "tool_image_unavailable",
       repositoryConfigs: [
         {
           repositoryId: "web",

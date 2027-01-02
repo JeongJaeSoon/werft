@@ -67,6 +67,7 @@ beforeEach(async () => {
     workspaceId,
     slackAppId,
     tokenUserId: "U0MAKER",
+    tokenTeamId: null,
     created: {
       appId: `A0${randomBytes(4).toString("hex").toUpperCase()}`,
       clientId: "1.2",

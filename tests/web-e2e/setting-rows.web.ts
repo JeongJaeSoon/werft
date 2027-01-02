@@ -376,7 +376,7 @@ const look = (page: Page) =>
     return { rows: rows.length, heads: heads.length, wrong };
   });
 
-const WIDTHS = [360, 390, 820, 1024, 1440, 2560];
+const WIDTHS = [360, 390, 820, 1024, 1280, 1440, 2560];
 
 for (const [who, locales] of [
   ["owner", ["ko", "en", "ja"]],

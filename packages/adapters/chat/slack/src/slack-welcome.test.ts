@@ -56,7 +56,6 @@ function binding(
     reportMode: null,
     ceiling: DEFAULT_SURFACE_CEILING as SurfaceBindingRecord["ceiling"],
     home: false,
-    memoryWritePolicy: "deny",
     agentAccount: false,
     agentAccountGuestPausedAt: null,
     status: "ready",
@@ -116,9 +115,10 @@ function world(
         expected !== undefined &&
         (held?.state !== expected?.state || held?.error !== expected?.error)
       ) {
-        return;
+        return held;
       }
       if (row) row.membership = membership;
+      return row ? membership : null;
     },
   };
   const approved = new Set<string>();

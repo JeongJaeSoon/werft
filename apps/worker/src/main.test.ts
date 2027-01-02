@@ -117,13 +117,11 @@ describe("each entry point names its lines", () => {
         S3_BUCKET: "claude-sessions",
         WORKER_OBJECT_PREFIX: "sessions/entry/",
         WORKER_PROVIDER_MAX_RETRIES: "0",
-        WORKER_CLAIM_TIMEOUT_SEC: "1",
         WERFT_VERSION: "v7.7.7",
       });
       expect(line).toMatchObject({
         service: "werft-worker",
         version: "v7.7.7",
-        message: "Ignored removed settings: WORKER_CLAIM_TIMEOUT_SEC",
       });
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -135,7 +133,6 @@ describe("each entry point names its lines", () => {
     try {
       const line = await firstLine("conversation/main.ts", {
         HOME: root,
-        CONVERSATION_RUNTIME_TOKEN: "entry",
         WORKER_GATEWAY_URL: "http://127.0.0.1:1/",
         WORKER_EGRESS_CREDENTIAL_URL: "http://127.0.0.1:1/",
         CONVERSATION_TOPICS_DIR: root,
@@ -145,7 +142,6 @@ describe("each entry point names its lines", () => {
       expect(line).toMatchObject({
         service: "werft-conversation-runtime",
         version: "v7.7.7",
-        message: "Ignored removed settings: CONVERSATION_RUNTIME_TOKEN",
       });
     } finally {
       await rm(root, { recursive: true, force: true });

@@ -54,9 +54,6 @@ export function repositoryEnvironment(
           : ("docker_unavailable" as const),
     tools,
     conflicts,
-    toolDeviation: Object.keys(tools).length
-      ? ("tool_image_unavailable" as const)
-      : null,
     repositoryConfigs: repositories.map(
       ({ repositoryId, branch, goodAt, outcome, good }) => ({
         repositoryId,

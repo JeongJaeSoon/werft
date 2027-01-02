@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { isApiError, unwrap } from "@werft-ai/client";
+import { unwrap } from "@werft-ai/client";
 import type { ExecutionQueueFlow } from "@werft-ai/contracts/execution-queue";
 import { readOnceMore, scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
@@ -49,25 +49,15 @@ const agentLink: AgentsNowCardProps["agentLink"] = (id, link) => (
 
 /**
  * The sessions the viewer may see, by agent: the split of the figures above,
- * from the same answer. An older api sends none, and the card is left out. A
- * failed read is said by the figures.
+ * from the same answer. A failed read is said by the figures.
  */
 function ViewerAgentsNow() {
   const counts = useNowCounts(true);
-  if (counts.isError || (counts.data && !counts.data.agents)) return null;
-  return (
-    <AgentsNowCard
-      agents={counts.data?.agents}
-      counted={true}
-      agentLink={agentLink}
-    />
-  );
+  if (counts.isError) return null;
+  return <AgentsNowCard agents={counts.data?.agents} agentLink={agentLink} />;
 }
 
-/**
- * The seats, their line and who holds them, for the installation's readers.
- * A card an older api sends no figures for is left out.
- */
+/** The seats, their line and who holds them, for the installation's readers. */
 function InstallationNow() {
   const { client } = useWerft();
   const { t, locale } = useI18n();
@@ -80,12 +70,8 @@ function InstallationNow() {
     queryFn: () =>
       unwrap(client.GET("/v1/execution-queue")) as Promise<ExecutionQueueFlow>,
     refetchInterval: readOnceMore(60_000),
-    retry: false,
   });
   const flow = queue.data;
-  const older = queue.isError && isApiError(queue.error, "NOT_FOUND");
-  const shows = (figures: unknown) =>
-    !queue.isError && (flow === undefined || figures !== undefined);
   return (
     <div aria-busy={queue.isPending || read.isPending || undefined}>
       {flow ? (
@@ -96,7 +82,7 @@ function InstallationNow() {
         </UsageClock>
       ) : null}
       <UsageGrid>
-        {queue.isError && !older ? (
+        {queue.isError ? (
           <UsageCell span={12}>
             <Card className="py-0">
               <LoadFailure
@@ -105,8 +91,7 @@ function InstallationNow() {
               />
             </Card>
           </UsageCell>
-        ) : null}
-        {shows(flow?.history) ? (
+        ) : (
           <UsageCell span={12}>
             <div id={SEATS_ID} className="flex scroll-mt-4 flex-col">
               <QueueHistoryChart
@@ -116,8 +101,8 @@ function InstallationNow() {
               />
             </div>
           </UsageCell>
-        ) : null}
-        {shows(flow) ? (
+        )}
+        {queue.isError ? null : (
           <UsageCell span={6}>
             <QueueLineCard
               flow={flow}
@@ -129,30 +114,25 @@ function InstallationNow() {
               )}
             />
           </UsageCell>
-        ) : null}
+        )}
         {limits === null ? null : (
           <UsageCell span={6}>
             <StorageCard limits={limits} />
           </UsageCell>
         )}
-        {shows(flow?.seat_sessions) ? (
+        {queue.isError ? null : (
           <UsageCell span={12}>
             <SeatSessionsCard
               sessions={flow?.seat_sessions}
               readAt={flow?.refreshed_at}
             />
           </UsageCell>
-        ) : null}
-        {shows(flow?.agents) ? (
+        )}
+        {queue.isError ? null : (
           <UsageCell span={12}>
-            <AgentsNowCard
-              agents={flow?.agents}
-              // The two came in one release.
-              counted={flow === undefined || flow.seat_sessions !== undefined}
-              agentLink={agentLink}
-            />
+            <AgentsNowCard agents={flow?.agents} agentLink={agentLink} />
           </UsageCell>
-        ) : null}
+        )}
       </UsageGrid>
     </div>
   );

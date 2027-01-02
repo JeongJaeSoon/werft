@@ -331,6 +331,9 @@ export function claudeStartConfig(
     ...(config.shellEnvironment === undefined
       ? {}
       : { shellEnvironment: config.shellEnvironment }),
+    ...(config.commandsFile === undefined
+      ? {}
+      : { commandsFile: config.commandsFile }),
     // Same reason: a trace ID is the attempt's.
     ...(config.egressTraceId === undefined
       ? {}
@@ -418,6 +421,7 @@ export class ClaudeAgentRuntime implements AgentRuntime {
       privateRepositories,
       privateRepositoriesLeftOut,
       repositoryEnvironments,
+      repositoryGuides,
       takeNotes,
     } = start;
     return claudeContractRun(
@@ -428,6 +432,7 @@ export class ClaudeAgentRuntime implements AgentRuntime {
           ...(repositoryEnvironments === undefined
             ? {}
             : { repositoryEnvironments }),
+          ...(repositoryGuides === undefined ? {} : { repositoryGuides }),
           ...(takeNotes === undefined ? {} : { takeNotes }),
           ...(allowRules === undefined ? {} : { allowRules }),
           ...(allowRulesLeftOut === undefined ? {} : { allowRulesLeftOut }),

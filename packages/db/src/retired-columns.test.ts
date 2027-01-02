@@ -6,17 +6,20 @@ import { getTableName } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { memberTeamColumns } from "./access-control/live-columns.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
+import { apiConnectionColumns } from "./extensions/api-connections/live-columns.ts";
 import { agentGitHubSettingsColumns } from "./github/live-columns.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentGitHubSettings,
   agentWaits,
+  apiConnections,
   authzDecisions,
   executions,
   memberTeams,
   memoryDocuments,
   skillGitSources,
+  surfaceBindings,
 } from "./schema.ts";
 
 let client: PGlite;
@@ -73,8 +76,15 @@ test.each([
       "repository_id",
       "repository",
       "ref",
+      "auto_approve",
+      "auto_approve_requested_by",
+      "auto_approve_consented_by",
+      "auto_approve_grant_id",
+      "auto_approve_checks_grant_id",
     ],
   ],
+  [apiConnections, apiConnectionColumns, ["subject_kinds"]],
+  [surfaceBindings, { id: surfaceBindings.id }, ["memory_write_policy"]],
 ] as const)(
   "%# writes and reads run with the retired columns gone, as a later release leaves the table",
   async (table, columns, retired) => {

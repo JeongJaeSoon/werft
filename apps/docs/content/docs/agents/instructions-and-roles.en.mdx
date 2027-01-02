@@ -42,7 +42,14 @@ New sessions use the new instructions at once, and open sessions from their next
 
 Put what differs by repository, such as build, test and coding rules, in `AGENTS.md` (or `CLAUDE.md` if there is none) at the root of the repository, and commit it. Every agent that works in the repository reads the same file.
 
-Once you commit the file, new sessions read it. You do not have to save the settings. A session does not start when the file is over 256 KiB.
+Commit how to do recurring work as a skill in `.claude/skills/<name>/SKILL.md` or `.agents/skills/<name>/SKILL.md` at the root. Say in the `description` of its header when to use it, and the agent reads and follows the skill on its own when the work fits. A skill with `disable-model-invocation: true` is used only when a person names it.
+
+- Nothing has to be registered or approved. Both the repository a session starts with and one attached during the session are followed from the moment they are attached.
+- What is committed on the branch set for the session counts. It stays the same when the agent moves to another branch.
+- With several repositories, each one's files apply to work in that repository only. When a [registered skill](/agents/skills) has the same name, both remain.
+- Subagents, which the agent hands parts of its work to, follow the same instructions and list of skills. They are not given the skills used only when a person names them.
+- Nothing a repository says widens permissions. Tools allowed and models named in a skill's header, hooks, commands in the body that would run by themselves, the repository's settings files and `.mcp.json` are not used. A command a skill asks for goes through [tool permissions and approvals](/agents/permissions) like any other.
+- A file over 256 KiB, or a link that points outside the repository, is not read. Nor is what remains once reading one repository has taken 10 seconds. The session goes on, and the agent knows what is missing.
 
 <a id="edit-the-card" />
 

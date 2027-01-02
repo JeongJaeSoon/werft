@@ -72,7 +72,7 @@ export const ENV_RESERVED_NAMES = [
  * After an engine bump, look through its new names for ones that change cost,
  * compaction, time limits or tools, then move this.
  */
-export const ENGINE_NAMES_CHECKED_AT = "0.3.334";
+export const ENGINE_NAMES_CHECKED_AT = "0.3.358";
 
 export const ENGINE_SETTING_PREFIXES = ["DISABLE_PROMPT_CACHING"] as const;
 

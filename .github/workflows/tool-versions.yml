@@ -1,0 +1,171 @@
+name: Tool versions
+
+# Makes the list of tool versions a session may install and puts it on the
+# branch every installation fetches it from. What the branch says of a version
+# never changes: a run that finds another hash for one fails and publishes
+# nothing. A run with nothing new adds no commit.
+on:
+  schedule:
+    - cron: '11 */6 * * *'
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - packages/system/src/tools.ts
+      - .github/scripts/tool-versions.ts
+      - .github/scripts/tool-versions.test.ts
+      - .github/scripts/tool-versions-published.sh
+      - .github/workflows/tool-versions.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tool-versions-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BRANCH: tool-version-data
+  FILE: tool-versions-v1.gz
+
+jobs:
+  # Here, as no test job looks into .github. Apart from the job that makes the
+  # list, which installs no package.
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - run: bun test ./.github/scripts/tool-versions.test.ts
+
+  make:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      failed: ${{ steps.make.outputs.failed }}
+      # The commit whose list this one was made over; empty for the first.
+      over: ${{ steps.last.outputs.head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      # The first run has no list before it.
+      - id: last
+        name: The list published last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head="$(.github/scripts/tool-versions-published.sh previous.gz)"
+          echo "head=$head" >>"$GITHUB_OUTPUT"
+      - id: make
+        name: Make the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=(--out "$FILE")
+          if [ -f previous.gz ]; then args+=(--previous previous.gz); fi
+          bun .github/scripts/tool-versions.ts "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tool-versions
+          path: tool-versions-v1.gz
+          if-no-files-found: error
+
+  publish:
+    needs: make
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The one job that writes, and it runs nothing it was handed.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: tool-versions
+      - name: Put the list on its branch
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          OVER: ${{ needs.make.outputs.over }}
+          MESSAGE: |
+            The tool versions Werft sessions may install
+
+            Checked every six hours. Each file's SHA-256 is the one its maker
+            publishes, or of a file whose GitHub attestation was verified.
+        run: |
+          set -o pipefail
+          if ! head="$(gh api "repos/${GH_REPO}/git/ref/heads/${BRANCH}" --jq .object.sha 2>ref.err)"; then
+            if ! grep -q 'HTTP 404' ref.err; then
+              cat ref.err >&2
+              exit 1
+            fi
+            head=""
+          fi
+          if [ "$head" != "$OVER" ]; then
+            echo "::error::the branch is not at the list this one was made over"
+            exit 1
+          fi
+          blob="$(base64 -w0 "$FILE" | jq -Rs '{encoding: "base64", content: .}' \
+            | gh api "repos/${GH_REPO}/git/blobs" --input - --jq .sha)"
+          tree="$(jq -n --arg path "$FILE" --arg sha "$blob" \
+            '{tree: [{path: $path, mode: "100644", type: "blob", sha: $sha}]}' \
+            | gh api "repos/${GH_REPO}/git/trees" --input - --jq .sha)"
+          commit() {
+            jq -n --arg message "$MESSAGE" --arg tree "$tree" --args \
+              '{message: $message, tree: $tree, parents: $ARGS.positional}' "$@" \
+              | gh api "repos/${GH_REPO}/git/commits" --input - --jq .sha
+          }
+          if [ -n "$head" ]; then
+            held="$(gh api "repos/${GH_REPO}/git/commits/${head}" --jq .tree.sha)"
+            if [ "$held" = "$tree" ]; then
+              echo "nothing new"
+              exit 0
+            fi
+            new="$(commit "$head")"
+            # Never forced: a branch that moved meanwhile fails this run.
+            gh api -X PATCH "repos/${GH_REPO}/git/refs/heads/${BRANCH}" -f sha="$new" --silent
+          else
+            new="$(commit)"
+            gh api "repos/${GH_REPO}/git/refs" \
+              -f ref="refs/heads/${BRANCH}" -f sha="$new" --silent
+          fi
+
+  report:
+    needs: [test, make, publish]
+    # A scheduled run nobody cancels, so a cancelled one hit a job timeout.
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      (!contains(needs.*.result, 'cancelled') || github.event_name == 'schedule')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Bring the issue up to date
+        env:
+          # A list without one tool's new versions is published, and told.
+          RESULT: ${{ needs.make.outputs.failed == '' && needs.publish.result || 'failure' }}
+          FAILED: ${{ needs.make.outputs.failed }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "<!-- tool-versions -->"
+            if [ -n "$FAILED" ]; then
+              echo "The list of tool versions has nothing new of: ${FAILED}. What it held of them stays. The [run](${RUN_URL}) log says why."
+            else
+              echo "The list of tool versions was not published. Installations keep the last one. The [run](${RUN_URL}) log says why."
+            fi
+          } >body.md
+          .github/scripts/upsert-ci-issue.sh "$RESULT" tool-versions \
+            "The list of tool versions was not brought up to date" body.md

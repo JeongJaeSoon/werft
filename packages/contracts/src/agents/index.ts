@@ -10,5 +10,6 @@ export * from "./env-variables.ts";
 export * from "./isolation.ts";
 export * from "./session-extensions.ts";
 export * from "./surfaces.ts";
+export * from "./tool-outcome.ts";
 export * from "./using-agent.ts";
 export * from "./werft-config.ts";

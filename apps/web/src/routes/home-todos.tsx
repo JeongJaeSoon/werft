@@ -151,7 +151,6 @@ export function useHomeTodos(now: number) {
   const servers = useQuery({
     ...responseServersQuery(client),
     enabled: installs,
-    retry: false,
   });
   const ownerless = useOwnerlessAttention().count;
   const ownerlessAgents = useQuery({
@@ -182,7 +181,6 @@ export function useHomeTodos(now: number) {
     queryKey: scopedKey(client, "agent-budget-alerts"),
     queryFn: async () =>
       (await unwrap(client.GET("/v1/agent-budget-alerts"))).items,
-    retry: false,
   });
   // The agents shown worked last; one past a line of its budget may not have.
   const shown = overview.data?.agents.map(({ agent }) => agent) ?? [];

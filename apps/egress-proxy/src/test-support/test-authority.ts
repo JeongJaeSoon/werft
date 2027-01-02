@@ -59,5 +59,3 @@ export function testAuthority(commonName: string) {
     },
   };
 }
-
-export type TestAuthority = ReturnType<typeof testAuthority>;

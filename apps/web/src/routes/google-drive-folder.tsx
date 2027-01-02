@@ -176,7 +176,6 @@ export function DriveFolder({
   const read = useQuery<McpDefaultFolder, ApiError>({
     queryKey,
     queryFn: () => readFolder(client, serverId, subject),
-    retry: false,
   });
   const folder = read.data?.folder;
   const title = t("drive.folder");
@@ -280,7 +279,6 @@ function FolderWindow({
     queryFn: () => readChoices(client, serverId, subject, name),
     staleTime: 0,
     gcTime: 0,
-    retry: false,
     placeholderData: keepPreviousData,
   });
   const save = useMutation<

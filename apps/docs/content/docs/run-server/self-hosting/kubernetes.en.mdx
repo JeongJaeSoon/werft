@@ -50,7 +50,7 @@ The chart uses labels to keep the workers, egress proxy, response server, hook J
 
 If the api is inside the mesh, check these too.
 
-- **mTLS STRICT**: the plaintext connections the egress proxy makes to the api's `3100`, `3200`, and `config.tracing.ingestPort` (default `4319`) are refused. Set only those three ports to PERMISSIVE, as in the example below. A NetworkPolicy lets only the egress proxy reach them. Where `networkPolicy.worker.allowDirectGateway` is on, workers also reach `3200`.
+- **mTLS STRICT**: the plaintext connections the egress proxy makes to the api's `3100`, `3200`, and `config.tracing.ingestPort` (default `4319`) are refused. Set only those three ports to PERMISSIVE, as in the example below. A NetworkPolicy lets only the egress proxy reach them.
 - **AuthorizationPolicy**: give the rule that allows these ports no `principals` condition. The proxy's requests carry no mesh identity.
 - **DestinationRule**: do not force `ISTIO_MUTUAL` on the egress proxy Service. If you do, connections from the api to proxy port `3129` fail.
 - **`outboundTrafficPolicy: REGISTRY_ONLY`**: calling a database, object store, Slack, or OIDC outside the cluster needs a ServiceEntry.
@@ -346,11 +346,22 @@ Use different names for the two values. If they are the same, or break the Kuber
 
 On EKS, gVisor needs containerd 2.0 or later on the nodes and cannot be used on Fargate. Kata Containers needs instances with nested virtualization turned on or bare metal (`.metal`) instances. Nested virtualization is turned on when you launch the instance.
 
-Before turning either on, run a session with a real repository on a trial cluster. We have only tested that a session on gVisor answers with a fake model, on a trial k3s cluster. We have not yet tested sessions in a dedicated VM, work on a real repository, or managed clusters, and Werft does not tell you which tools fail.
+Before turning either on, run a session with a real repository on a trial cluster. On a trial kind cluster, with a fake model, we have tested that a session on gVisor clones a repository, runs commands, saves its work, and continues in a new Pod. We have not yet tested sessions in a dedicated VM, work on a real repository, or managed clusters, and Werft does not tell you which tools fail.
 
-- **What gets slower**: work that opens many files, such as git clone, package installs, and builds.
+- **What gets slower**: work that opens many files or starts many processes, such as git clone, package installs, and builds. The table below has what we measured.
 - **What may not work**: gVisor does not support every feature, for example io_uring, eBPF, and kernel modules. Browsers that use their own sandbox may need extra settings.
 - **Network**: a higher isolation level still needs a CNI that enforces NetworkPolicy.
+
+These are medians of three sessions each, run one at a time on the same server (Ubuntu 24.04 on GitHub Actions, 4 CPUs, 15GiB of memory, kind 0.33.0, gVisor 20261214.0). They change with the server and the work, so use them only as a rough guide.
+
+| Measured | Default runtime | gVisor |
+| --- | --- | --- |
+| First turn, including starting the Pod and cloning the repository | 12.5 s | 32.3 s |
+| Turn that continues in a new Pod from the saved work | 10.1 s | 19.3 s |
+| Creating 2,000 files and committing them | 0.7 s | 3.8 s |
+| Running 300 processes | 0.4 s | 3.2 s |
+| sha256 of 500MB | 0.6 s | 3.9 s |
+| Peak memory of the Pod | 233MiB | 269MiB |
 
 ## 7. User namespace (optional) [#7-user-namespace선택]
 

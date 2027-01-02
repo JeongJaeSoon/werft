@@ -63,7 +63,6 @@ beforeEach(async () => {
           workflows: false,
           actions: false,
           checks: false,
-          issues: false,
           review: false,
         },
         actions_allow: [],
@@ -180,8 +179,7 @@ test("only the newly attached repository receives commands and scoped values, wi
     "manual-docs",
     unique,
     "EXTRA",
-    "cannot provide",
-    "earlier repository",
+    "run from the next message",
   ])
     expect(first).toContain(text);
   for (const text of [

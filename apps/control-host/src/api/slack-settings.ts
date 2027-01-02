@@ -18,7 +18,7 @@ import {
 import { slackEventsUrl } from "../wiring/chat-slack.ts";
 import { computedEventsBase, parseEventsPublicUrl } from "./slack-config.ts";
 
-const SETTINGS = workspacePathOf("slack").en;
+export const SLACK_EVENTS_UNSET = `Slack apps get no event subscription (CONSOLE_ORIGIN unset or not https, and no events address saved in ${workspacePathOf("slack").en}): installs finish with events_url_unset`;
 
 /**
  * The events base Slack is sent, read on every use so a saved address
@@ -134,84 +134,3 @@ export function createSlackSettingsAdmin(deps: {
 }
 
 export type SlackSettingsAdmin = ReturnType<typeof createSlackSettingsAdmin>;
-
-/**
- * SLACK_EVENTS_PUBLIC_URL is no longer read. The first start that finds it
- * and no saved settings carries a valid value in, once; the warnings say
- * what happened and never carry the value.
- */
-export async function importSlackEventsPublicUrl(
-  env: Record<string, string | undefined>,
-  store: SlackSettingsStore,
-): Promise<string[]> {
-  const raw = env.SLACK_EVENTS_PUBLIC_URL;
-  if (!raw) return [];
-  if ((await store.read()) !== null) {
-    return ["Ignored removed settings: SLACK_EVENTS_PUBLIC_URL"];
-  }
-  const value = parseEventsPublicUrl(raw.trim());
-  if (value === null) {
-    return [
-      `SLACK_EVENTS_PUBLIC_URL was not carried in: it is not an https URL without a query. Set the events address in ${SETTINGS}, then remove it`,
-    ];
-  }
-  return (await store.importEventsPublicUrl(value))
-    ? [
-        `SLACK_EVENTS_PUBLIC_URL was carried into ${SETTINGS} and is no longer read; remove it`,
-      ]
-    : ["Ignored removed settings: SLACK_EVENTS_PUBLIC_URL"];
-}
-
-const EVENTS_UNSET = `Slack apps get no event subscription (CONSOLE_ORIGIN unset or not https, and no events address saved in ${SETTINGS}): installs finish with events_url_unset`;
-
-/**
- * The store every reader uses: a read first finishes the carry-over, so no
- * request sends Slack the computed address while one is still due. The
- * start does not wait for the database; it tries the carry-over and the
- * no-address warning at once and again on a timer, as the catalog read
- * does. `started` settles after the first attempt.
- */
-export function carryOverSlackSettings(deps: {
-  env: Record<string, string | undefined>;
-  store: SlackSettingsStore;
-  consoleOrigin: string | null;
-  warn: (message: string, fields?: Record<string, unknown>) => void;
-  retryMs: number;
-}): { store: SlackSettingsStore; started: Promise<void> } {
-  let carried: Promise<void> | null = null;
-  const carry = () => {
-    carried ??= importSlackEventsPublicUrl(deps.env, deps.store).then(
-      (warnings) => {
-        for (const warning of warnings) deps.warn(warning);
-      },
-      (error: unknown) => {
-        carried = null;
-        throw error;
-      },
-    );
-    return carried;
-  };
-  const store: SlackSettingsStore = {
-    ...deps.store,
-    read: async () => {
-      await carry();
-      return deps.store.read();
-    },
-  };
-  const eventsBase = slackEventsBaseOf(store, deps.consoleOrigin);
-  const attempt = (): Promise<void> =>
-    eventsBase().then(
-      (base) => {
-        if (base === null) deps.warn(EVENTS_UNSET);
-      },
-      (error: unknown) => {
-        deps.warn("Slack settings could not be read; retrying", {
-          error_name: error instanceof Error ? error.name : typeof error,
-        });
-        setTimeout(() => {
-          void attempt();
-        }, deps.retryMs).unref();
-      },
-    );
-  return { store, started: attempt() };
-}

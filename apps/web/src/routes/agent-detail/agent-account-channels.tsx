@@ -45,9 +45,6 @@ export function AgentAccountChannels({
       setNotice(t("agentAccountChannels.saved"));
     },
   });
-  const on = agent.agent_account_public_channels;
-  // An older server has no such setting and would refuse one in a save.
-  if (on === undefined) return null;
   const label = t("agentAccountChannels.label");
   return (
     <SettingsSection
@@ -67,7 +64,7 @@ export function AgentAccountChannels({
           }
           control={
             <Switch
-              checked={on}
+              checked={agent.agent_account_public_channels}
               aria-disabled={save.isPending || undefined}
               onCheckedChange={(next) => {
                 if (!save.isPending) save.mutate(next);

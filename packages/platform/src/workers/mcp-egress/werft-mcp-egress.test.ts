@@ -1,18 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { verifyBuiltinMcpGrant } from "../../action/github/github-mcp-server.ts";
 import { WERFT_MCP_METHODS } from "../../extensions/builtin/index.ts";
-import {
-  createWerftMcpEgress,
-  WERFT_MCP_UPSTREAM_PATH,
-} from "./werft-mcp-egress.ts";
+import { createBuiltinMcpEgress } from "./builtin-mcp-egress.ts";
+import { WERFT_MCP_UPSTREAM_PATH, werftMcpEgress } from "./werft-mcp-egress.ts";
 
 const KEY = new Uint8Array(32).fill(3);
 const NOW = 1_800_000_000_000;
 const fenced = { sessionId: "session-1", attemptId: "att_1" };
-const decide = createWerftMcpEgress({
-  grantKey: async () => KEY,
-  now: () => NOW,
-});
+const decide = createBuiltinMcpEgress(
+  werftMcpEgress({ grantKey: async () => KEY, now: () => NOW }),
+);
 const request = (method: string | null, tool: string | null = null) => ({
   server: "werft",
   rpc: { method, tool },

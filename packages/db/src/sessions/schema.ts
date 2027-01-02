@@ -1030,7 +1030,9 @@ export const toolCallProgress = pgTable(
  * `filled_through` carries the engine-neutral fields its session's codec
  * gives it, where one could be told. `history_through` is the newest event
  * stored before the control plane wrote those fields itself; until the fill
- * passes it, `projectToolCalls` reads no further than the fill. One row.
+ * passes it, `projectToolCalls` reads no further than the fill. Once
+ * everything is filled, `finishNeutralFill` puts `filled_through` past every
+ * id. One row.
  */
 export const neutralFieldProgress = pgTable(
   "neutral_field_progress",

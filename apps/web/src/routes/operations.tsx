@@ -168,7 +168,6 @@ function usageSeriesQuery(
           },
         }),
       ) as Promise<UsageSeriesResponse>,
-    retry: false,
   });
 }
 
@@ -211,7 +210,6 @@ function usageBreakdownQuery(
           },
         }),
       ) as Promise<UsageBreakdownResponse>,
-    retry: false,
   });
 }
 
@@ -240,7 +238,6 @@ function usagePeopleQuery(
           },
         }),
       ) as Promise<UsagePeopleResponse>,
-    retry: false,
   });
 }
 
@@ -368,7 +365,6 @@ function usageToolsQuery(
           },
         }),
       ) as Promise<UsageToolsResponse>,
-    retry: false,
   });
 }
 
@@ -394,8 +390,8 @@ function usageToolCallsQuery(
       pick,
       sort,
     ),
-    queryFn: async () => {
-      const page = (await unwrap(
+    queryFn: () =>
+      unwrap(
         client.GET("/v1/usage/tools/{name}/calls", {
           params: {
             path: { name },
@@ -410,15 +406,8 @@ function usageToolCallsQuery(
             },
           },
         }),
-      )) as UsageToolCallsResponse;
-      // An older server lists nameless rows for the sessions it hides.
-      return {
-        ...page,
-        calls: page.calls.filter((call) => call.session_id !== null),
-      };
-    },
+      ) as Promise<UsageToolCallsResponse>,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
 }
 
@@ -1010,8 +999,7 @@ export function OperationsToolsScreen() {
             }),
         }}
       />
-      {/* An API from before the time answers without it. */}
-      {tools.isError || (tools.data && !tools.data.refreshed_at) ? null : (
+      {tools.isError ? null : (
         <UsageClock>
           <UsageReadAt refreshedAt={tools.data?.refreshed_at} />
         </UsageClock>
@@ -1025,7 +1013,7 @@ export function OperationsToolsScreen() {
         )}
         {tools.isError || rows?.length === 0 ? null : tools.data &&
           tools.data.per_day === undefined ? (
-          // An API from before per_day: its sentence over the listed tools.
+          // No per_day over a long period: a sentence over the listed tools.
           <ToolsSummary
             tools={loading ? undefined : rows}
             period={t("operations.recent", { days: filters.days })}

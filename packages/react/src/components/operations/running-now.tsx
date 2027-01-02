@@ -84,8 +84,7 @@ export function QueueLineCard({
                   : messages.count(format.count(ended)),
               ),
             },
-            // An api from before the figure answers without it.
-            ...(limits !== undefined && basis === undefined
+            ...(limits === null
               ? []
               : [
                   {
@@ -267,11 +266,6 @@ export interface AgentsNowCardProps {
    * for a viewer's own; undefined while it is read.
    */
   readonly agents: readonly AgentNow[] | undefined;
-  /**
-   * False for an api from before the counts: it lists the waiting agents
-   * alone, so none listed does not say that none works.
-   */
-  readonly counted: boolean;
   /** The host's link to an agent's page with its name as the text. */
   readonly agentLink: (
     id: string,
@@ -285,7 +279,6 @@ export interface AgentsNowCardProps {
  */
 export function AgentsNowCard({
   agents,
-  counted,
   agentLink,
 }: AgentsNowCardProps): JSX.Element {
   const { locale } = useWerft();
@@ -345,27 +338,27 @@ export function AgentsNowCard({
             <Rows
               items={agents}
               columns={showsLines ? 5 : 4}
-              empty={counted ? messages.empty : messages.emptyLine}
+              empty={messages.empty}
             >
               {(row) => {
                 const { agent, sessions, agent_hidden: hidden = false } = row;
                 const lines = waits(row);
-                const count = (value: number | undefined) =>
-                  value === undefined ? messages.unknown : format.count(value);
                 return (
                   <TableRow key={agent?.id ?? (hidden ? "hidden" : "")}>
                     <TableCell
-                      // A count an older server does not send is said; a 0 is not.
+                      // A 0 is not said.
                       summary={[
                         ...(
                           [
-                            [messages.running, sessions?.running],
-                            [messages.waiting, sessions?.needs_input],
-                            [messages.idle, sessions?.idle],
+                            [messages.running, sessions.running],
+                            [messages.waiting, sessions.needs_input],
+                            [messages.idle, sessions.idle],
                           ] as const
                         )
                           .filter(([, value]) => value !== 0)
-                          .map(([name, value]) => `${name} ${count(value)}`),
+                          .map(
+                            ([name, value]) => `${name} ${format.count(value)}`,
+                          ),
                         ...lines.map((wait) => `${wait.count} ${wait.words}`),
                       ].join(" · ")}
                     >
@@ -385,13 +378,13 @@ export function AgentsNowCard({
                       )}
                     </TableCell>
                     <TableCell variant="numeric">
-                      {count(sessions?.running)}
+                      {format.count(sessions.running)}
                     </TableCell>
                     <TableCell variant="numeric">
-                      {count(sessions?.needs_input)}
+                      {format.count(sessions.needs_input)}
                     </TableCell>
                     <TableCell variant="numeric">
-                      {count(sessions?.idle)}
+                      {format.count(sessions.idle)}
                     </TableCell>
                     {showsLines ? (
                       <TableCell className="text-right tabular-nums">

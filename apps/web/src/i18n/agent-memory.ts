@@ -39,8 +39,6 @@ export const agentMemoryKo = {
   "agent.memory.reason.unknown": "알 수 없는 사유",
   "agent.memory.index.over":
     "MEMORY.md가 {lines}줄, {length}자입니다. 세션은 앞에서부터 200줄 또는 24,000자 중 먼저 닿는 곳까지만 읽습니다. 에이전트에게는 턴을 시작할 때 줄이라고 알립니다.",
-  "agent.memory.index.overBytes":
-    "MEMORY.md가 {lines}줄, {bytes}바이트입니다. 세션은 앞에서부터 200줄 또는 24,576바이트 중 먼저 닿는 곳까지만 읽습니다. 에이전트에게는 턴을 시작할 때 줄이라고 알립니다.",
   "agent.memory.held.cause.held_apart": "다른 세션의 변경과 맞출 수 없음",
   "agent.memory.held.cause.instructions":
     "지시문이나 숨은 문자로 보이는 글이 있음",
@@ -64,9 +62,6 @@ export const agentMemoryKo = {
   "agent.memory.held.eraseUnconfirmed":
     "지웠는지 확인하지 못했습니다. 지금은 내용이 남아 있고, 서버가 다시 시작할 때 지워질 수 있습니다. 바로 지우려면 잠시 뒤 다시 누르세요. 계속 실패하면 서버 운영자에게 객체 저장소를 확인해 달라고 하세요.",
   "agent.memory.reason.folderUnread": "폴더 전체를 읽지 못함",
-  "agent.memory.unavailable.title": "아직 이 기록을 볼 수 없습니다",
-  "agent.memory.unavailable.body":
-    "서버를 올리는 중이라 이 목록을 아직 보여 줄 수 없습니다. 올리기가 끝나면 볼 수 있습니다.",
 } as const;
 
 export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
@@ -107,8 +102,6 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.reason.unknown": "Unknown reason",
   "agent.memory.index.over":
     "MEMORY.md is {lines} lines and {length} characters. A session loads it only up to 200 lines or 24,000 characters, whichever comes first. The agent is told to shorten it when its turns start.",
-  "agent.memory.index.overBytes":
-    "MEMORY.md is {lines} lines and {bytes} bytes. A session loads it only up to 200 lines or 24,576 bytes, whichever comes first. The agent is told to shorten it when its turns start.",
   "agent.memory.held.cause.held_apart":
     "Could not be lined up with another session's changes",
   "agent.memory.held.cause.instructions":
@@ -134,9 +127,6 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.held.eraseUnconfirmed":
     "Werft could not confirm that the text was erased. It is still there now, and may be erased when the server next starts. To erase it now, try again in a moment. If it keeps failing, ask the server's operator to check the object store.",
   "agent.memory.reason.folderUnread": "The whole folder could not be read",
-  "agent.memory.unavailable.title": "This list is not available yet",
-  "agent.memory.unavailable.body":
-    "The server is being upgraded and does not list this yet. It appears once the upgrade is done.",
 };
 
 export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
@@ -174,8 +164,6 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.reason.unknown": "不明な理由",
   "agent.memory.index.over":
     "MEMORY.md は {lines} 行、{length} 文字です。セッションが読み込むのは先頭から 200 行または 24,000 文字のうち先に達するところまでです。エージェントにはターンの始めに短くするよう伝えます。",
-  "agent.memory.index.overBytes":
-    "MEMORY.md は {lines} 行、{bytes} バイトです。セッションが読み込むのは先頭から 200 行または 24,576 バイトのうち先に達するところまでです。エージェントにはターンの始めに短くするよう伝えます。",
   "agent.memory.held.cause.held_apart": "別のセッションの変更と合わせられない",
   "agent.memory.held.cause.instructions":
     "指示や隠し文字に見えるテキストを含む",
@@ -199,7 +187,4 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.held.eraseUnconfirmed":
     "消去できたか確認できませんでした。内容は今は残っていますが、サーバーが次に起動するときに消去されることがあります。すぐに消去するには、しばらくしてからもう一度押してください。失敗が続く場合は、サーバーの運用者にオブジェクトストレージの確認を依頼してください。",
   "agent.memory.reason.folderUnread": "フォルダ全体を読み取れなかった",
-  "agent.memory.unavailable.title": "この記録はまだ表示できません",
-  "agent.memory.unavailable.body":
-    "サーバーを更新中のため、この一覧はまだ表示できません。更新が終わると表示されます。",
 };

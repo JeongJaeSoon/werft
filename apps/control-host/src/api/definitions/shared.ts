@@ -239,6 +239,7 @@ export const EXAMPLE_AGENT = {
   packages_enabled: false,
   security_level: "standard",
   docker_policy: "repository",
+  agent_account_public_channels: false,
   dm_enabled: true,
   without_manager: false,
   without_manager_since: null,

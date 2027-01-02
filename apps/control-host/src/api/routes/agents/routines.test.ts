@@ -36,6 +36,7 @@ const ROUTINE_VIEW: Routine = {
   consecutive_misses: 0,
   created_by_user_id: null,
   created_at: "2026-12-14T00:00:00.000Z",
+  revision: 1,
 };
 
 const refused =

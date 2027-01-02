@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
   MemoryLogSink,
   REDACTED,
@@ -982,13 +981,7 @@ describe("pass loop configuration", () => {
   });
 
   test("reads only the status file from the environment, each role its own", () => {
-    const set = Object.fromEntries(
-      REMOVED_TIMER_SETTINGS.map((name) => [name, "0"]),
-    );
-    const environment = {
-      ...set,
-      SCHEDULER_STATUS_FILE: "/run/scheduler.json",
-    };
+    const environment = { SCHEDULER_STATUS_FILE: "/run/scheduler.json" };
     expect(passLoopConfigFromEnv(environment, RECONCILER)).toEqual(
       passLoopConfigFromEnv({}, RECONCILER),
     );

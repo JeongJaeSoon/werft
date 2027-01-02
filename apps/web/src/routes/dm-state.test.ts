@@ -53,10 +53,9 @@ const waiting = (over: Partial<DmTurn> = {}) =>
   });
 
 describe("웹 DM 상태 읽기", () => {
-  test("개인 대화는 서버가 false라고 할 때만 꺼짐이고, 칸이 없으면 켜짐이다", () => {
+  test("개인 대화는 서버가 false라고 할 때만 꺼짐이고, 읽기 전에는 켜짐이다", () => {
     expect(dmOn({ dm_enabled: true })).toBe(true);
     expect(dmOn({ dm_enabled: false })).toBe(false);
-    expect(dmOn({})).toBe(true);
     expect(dmOn(undefined)).toBe(true);
   });
 

@@ -23,6 +23,30 @@ describe("formatClockTime", () => {
   });
 });
 
+describe("formatTimestamp", () => {
+  test("러너의 시간대·ICU와 무관하게 세 언어 모두 서울 시각의 같은 문자열을 만든다", () => {
+    // Pinned literally: `dateStyle: "short"` rendered the year as "26" on
+    // macOS and "2026" on the CI runner.
+    for (const [at, locale, text] of [
+      ["2026-09-21T02:15:00.000Z", "ko", "2026. 09. 21. 11:15"],
+      // An instant before 15:00Z still belongs to that day; the next one
+      // rolls over, at hour 00 rather than 24.
+      ["2026-09-21T14:59:59.000Z", "ko", "2026. 09. 21. 23:59"],
+      ["2026-09-21T15:00:00.000Z", "ko", "2026. 09. 22. 00:00"],
+      ["2026-09-21T02:15:00.000Z", "en", "Sep 21, 2026, 11:15"],
+      ["2026-09-21T15:00:00.000Z", "en", "Sep 22, 2026, 00:00"],
+      ["2026-09-21T02:15:00.000Z", "ja", "2026/09/21 11:15"],
+      ["2026-09-21T15:00:00.000Z", "ja", "2026/09/22 00:00"],
+    ] as const) {
+      expect(formatTimestamp(at, locale)).toBe(text);
+    }
+  });
+
+  test("날짜가 아니면 받은 문자열을 그대로 둔다", () => {
+    expect(formatTimestamp("나중에")).toBe("나중에");
+  });
+});
+
 describe("formatTableDateTime", () => {
   test("연도 없이 월·일과 24시간제 시각을 적는다", () => {
     expect(formatTableDateTime(MORNING, "ko")).toBe("11월 11일 09:42");

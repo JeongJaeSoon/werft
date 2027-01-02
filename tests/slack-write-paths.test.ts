@@ -190,12 +190,14 @@ test("each call that writes in Slack is one of these", () => {
     [`${slack}/slack-home-press.ts`]: 4,
     [`${slack}/slack-emoji-ask.ts`]: 1,
     // The window of an exchange: only the work its presser may see.
-    [`${slack}/slack-handoff-line.ts`]: 3,
+    [`${slack}/slack-handoff-line.ts`]: 2,
     [`${slack}/slack-owner-card.ts`]: 3,
     // The window of a request, to a presser its card would take an answer of.
-    [`${slack}/slack-request-window.ts`]: 3,
+    [`${slack}/slack-request-window.ts`]: 2,
     // The window of a routine draft, to a presser judged as its [Start] is.
-    [`${slack}/slack-routine-proposal-window.ts`]: 3,
+    [`${slack}/slack-routine-proposal-window.ts`]: 2,
+    // The windows the files here fill, with their notes signed.
+    [`${slack}/slack-view-note.ts`]: 2,
     // `postWerftEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account, and what
@@ -210,7 +212,7 @@ test("each call that writes in Slack is one of these", () => {
     [`${slack}/slack-sent-files.ts`]: 1,
     // Posts already up: a card or a notice once it is over, a pressed button's.
     [`${slack}/slack-card-settle.ts`]: 2,
-    [`${slack}/slack-interactions.ts`]: 5,
+    [`${slack}/slack-interactions.ts`]: 6,
     // A card only its presser sees, closed or taken away.
     [`${slack}/slack-close-card.ts`]: 1,
     [`${slack}/slack-emoji-pick.ts`]: 1,

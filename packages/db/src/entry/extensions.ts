@@ -22,7 +22,6 @@ export { apiConnectionsSection } from "../extensions/api-connections/setting-sec
 export * from "../extensions/api-connections/store.ts";
 export { githubAppInstalled } from "../extensions/builtin/connected-apps.ts";
 export * from "../extensions/builtin/status.ts";
-export { createPostgresSkillDefaultInstallStore } from "../extensions/bundles/default-installs.ts";
 export * from "../extensions/bundles/extension-bundles.ts";
 export { createPostgresMcpAccountAskStore } from "../extensions/mcp/account-asks.ts";
 export * from "../extensions/mcp/agent-workspace-mcp.ts";

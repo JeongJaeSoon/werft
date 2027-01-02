@@ -24,7 +24,6 @@ export function useSlackOverduePurges() {
         }),
       ),
     enabled: workspaceId !== "" && canManage,
-    retry: false,
   });
   const day = new Intl.DateTimeFormat(locale, { dateStyle: "long" });
   const lines = (read.data?.items ?? []).map((item) => ({

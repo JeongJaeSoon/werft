@@ -242,14 +242,14 @@ export const workspaceMcpServerSchema = z
      * The kinds a connection to it may sign in with, the workspace's
      * `auth_kind` among them; empty for a server that takes no credential.
      * Each connection (the workspace's, an agent's, a person's own) picks one
-     * of them. Absent from a release before it: then `auth_kind` alone.
+     * of them.
      */
-    accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema).optional(),
+    accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema),
     /**
      * Whose connections it takes. A layer turned off has none, and none can
-     * be made. Absent from a release before it: then all three.
+     * be made.
      */
-    connection_layers: z.array(workspaceMcpConnectionLayerSchema).optional(),
+    connection_layers: z.array(workspaceMcpConnectionLayerSchema),
     /**
      * Where the authorization server sends the browser back; null unless the
      * server takes OAuth.

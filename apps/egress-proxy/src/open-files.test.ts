@@ -11,53 +11,23 @@ const LIMITS = (soft: string, hard: string) =>
   ].join("\n");
 
 describe("openFileLimit", () => {
-  const noShell = () => null;
-
   test("reads the soft limit off the kernel's table, not the hard one", () => {
-    expect(openFileLimit(() => LIMITS("1024", "524288"), noShell)).toBe(1024);
-    expect(openFileLimit(() => LIMITS("524288", "1048576"), noShell)).toBe(
-      524_288,
-    );
+    expect(openFileLimit(() => LIMITS("1024", "524288"))).toBe(1024);
+    expect(openFileLimit(() => LIMITS("524288", "1048576"))).toBe(524_288);
   });
 
   test("an unlimited soft limit is what the kernel lets one process open", () => {
-    expect(openFileLimit(() => LIMITS("unlimited", "unlimited"), noShell)).toBe(
+    expect(openFileLimit(() => LIMITS("unlimited", "unlimited"))).toBe(
       1_048_576,
     );
   });
 
-  test("with no table to read, a child shell is asked", () => {
-    expect(
-      openFileLimit(
-        () => null,
-        () => "10240\n",
-      ),
-    ).toBe(10_240);
-    expect(
-      openFileLimit(
-        () => null,
-        () => "unlimited\n",
-      ),
-    ).toBe(1_048_576);
-  });
-
-  test("a table without the row, or an answer that is no count, reads as unknown", () => {
-    expect(
-      openFileLimit(() => "Max cpu time  1  1  seconds", noShell),
-    ).toBeNull();
-    expect(openFileLimit(() => null, noShell)).toBeNull();
-    for (const answer of ["", "0", "-1", "many", "12.5"]) {
-      expect(
-        openFileLimit(
-          () => null,
-          () => answer,
-        ),
-      ).toBeNull();
+  test("no table, one without the row, or a limit that is no count reads as unknown", () => {
+    expect(openFileLimit(() => null)).toBeNull();
+    expect(openFileLimit(() => "Max cpu time  1  1  seconds")).toBeNull();
+    for (const soft of ["0", "-1", "many", "12.5"]) {
+      expect(openFileLimit(() => LIMITS(soft, "1024"))).toBeNull();
     }
-  });
-
-  test("this process's own limit can be read here", () => {
-    expect(openFileLimit()).toBeGreaterThan(0);
   });
 });
 

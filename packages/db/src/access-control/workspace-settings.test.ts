@@ -53,28 +53,9 @@ async function joined(workspaceId: string, role: string, disabled = false) {
   return userId;
 }
 
-test("the Slack guest setting reads as off whatever is stored, and turning it off adds nothing to a workspace that never had it", async () => {
-  const setting = createPostgresSlackGuestSetting(db);
-  const stored = async (id: string) =>
-    (
-      await db
-        .select({ settings: workspaces.settings })
-        .from(workspaces)
-        .where(eq(workspaces.id, id))
-    )[0]?.settings;
+test("the Slack guest setting reads as off whatever is stored", async () => {
   const on = await workspace({ slack_guest_enabled: true });
-  expect(await setting.enabled(on)).toBe(false);
-  expect(await stored(on)).toEqual({ slack_guest_enabled: true });
-
-  const never = await workspace({ audit_retention_days: 45 });
-  const off = { workspaceId: never, enabled: false };
-  expect(
-    await setting.setSlackGuestEnabled({
-      ...off,
-      actorUserId: await joined(never, "owner"),
-    }),
-  ).toBe(true);
-  expect(await stored(never)).toEqual({ audit_retention_days: 45 });
+  expect(await createPostgresSlackGuestSetting(db).enabled(on)).toBe(false);
 });
 
 test("only an active owner sets how Slack channels are read, each value on its own, with what changed before and after", async () => {

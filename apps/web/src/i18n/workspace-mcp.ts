@@ -177,11 +177,6 @@ export const workspaceMcpKo = {
     "이 주소로는 연결할 수 없습니다. 이름은 공개 주소로만 또는 사설 주소로만 풀려야 하고, loopback·link-local·metadata 주소나 이 설치의 구성 요소 주소로 풀리면 거절합니다.",
   "workspaceMcp.error.endpoint_not_allowed":
     "서버나 인가 서버가 알려 준 주소를 부를 수 없습니다. https가 아니거나(http는 사설 주소로만 풀리는 서버만 됩니다), 계정 정보나 #이 들어 있거나, URL 형식이 아닙니다.",
-  // The next two stay one release: an API from before the address check still returns them.
-  "workspaceMcp.error.credential_allowlist_unset":
-    "이 설치의 API가 이 콘솔보다 오래되어, 운영자 설정 없이는 서버를 등록할 수 없습니다. 운영자에게 API 업그레이드를 요청하세요.",
-  "workspaceMcp.error.host_not_allowed":
-    "이 설치의 API가 이 콘솔보다 오래되어, 운영자 설정에 없는 host:port의 서버는 등록할 수 없습니다. 운영자에게 API 업그레이드를 요청하세요.",
   "workspaceMcp.error.url_insecure":
     "https 주소만 등록할 수 있습니다. http는 사설 주소로만 풀리는 호스트만 됩니다.",
   "workspaceMcp.error.discovery_failed":
@@ -308,8 +303,6 @@ export const workspaceMcpKo = {
   "agentWorkspaceMcp.saved": "켠 서버를 저장했습니다.",
   "agentWorkspaceMcp.error.server_unknown":
     "워크스페이스에 없는 서버입니다. 새로고침하세요.",
-  "agentCard.forbiddenMcp":
-    "MCP 도구는 카드의 금지 목록으로 막을 수 없습니다. {menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
   "agentCard.unsupportedCapability":
     "카드 모델을 이 연결이 제공하지 않거나, 연결이 켜져 있지 않거나, 이 연결을 돌릴 런타임이 없습니다.",
   "agentWorkspaceMcp.error.agent_cannot_allow":
@@ -542,11 +535,6 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "That address cannot be reached. Its name must resolve to public addresses alone or to private addresses alone, and is refused when it resolves to a loopback, link-local or metadata address or to one of this installation's components.",
   "workspaceMcp.error.endpoint_not_allowed":
     "The address the server or its authorization server gave cannot be called: it is not https (http works only for a server that resolves to private addresses alone), it carries credentials or a #, or it is not a URL.",
-  // The next two stay one release: an API from before the address check still returns them.
-  "workspaceMcp.error.credential_allowlist_unset":
-    "This installation's API is older than this console, so no server can be registered without an operator setting. Ask the operator to upgrade the API.",
-  "workspaceMcp.error.host_not_allowed":
-    "This installation's API is older than this console, so a server whose host:port is not in an operator setting cannot be registered. Ask the operator to upgrade the API.",
   "workspaceMcp.error.url_insecure":
     "Only https addresses can be registered; http only for a host that resolves to private addresses alone.",
   "workspaceMcp.error.discovery_failed":
@@ -674,8 +662,6 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.saved": "Saved the servers that are on.",
   "agentWorkspaceMcp.error.server_unknown":
     "That server is not the workspace's. Reload.",
-  "agentCard.forbiddenMcp":
-    "A card's forbidden list cannot block MCP tools. In {menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}, open the server and block each tool under Tool permissions.",
   "agentCard.unsupportedCapability":
     "The connection does not offer the card's model, the connection is not enabled, or no runtime serves it.",
   "agentWorkspaceMcp.error.agent_cannot_allow":
@@ -914,11 +900,6 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "このアドレスには接続できません。名前は公開アドレスだけ、またはプライベートアドレスだけに解決される必要があり、loopback・link-local・metadata のアドレスやこのインストールのコンポーネントのアドレスに解決されると拒否します。",
   "workspaceMcp.error.endpoint_not_allowed":
     "サーバーか認可サーバーが示したアドレスを呼び出せません。https ではない（http はプライベートアドレスにだけ解決されるサーバーに限られます）、認証情報や # を含む、または URL ではありません。",
-  // The next two stay one release: an API from before the address check still returns them.
-  "workspaceMcp.error.credential_allowlist_unset":
-    "このインストールの API がこのコンソールより古いため、運用者の設定なしではサーバーを登録できません。運用者に API のアップグレードを依頼してください。",
-  "workspaceMcp.error.host_not_allowed":
-    "このインストールの API がこのコンソールより古いため、運用者の設定にない host:port のサーバーは登録できません。運用者に API のアップグレードを依頼してください。",
   "workspaceMcp.error.url_insecure":
     "登録できるのは https のアドレスだけです。http はプライベートアドレスにだけ解決されるホストに限られます。",
   "workspaceMcp.error.discovery_failed":
@@ -1047,8 +1028,6 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.saved": "オンにしたサーバーを保存しました。",
   "agentWorkspaceMcp.error.server_unknown":
     "ワークスペースにないサーバーです。再読み込みしてください。",
-  "agentCard.forbiddenMcp":
-    "カードの禁止リストでは MCP ツールをブロックできません。{menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}でサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
   "agentCard.unsupportedCapability":
     "カードのモデルをこの接続が提供していないか、接続が有効でないか、この接続を動かすランタイムがありません。",
   "agentWorkspaceMcp.error.agent_cannot_allow":

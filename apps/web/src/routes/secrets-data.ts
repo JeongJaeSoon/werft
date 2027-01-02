@@ -51,7 +51,6 @@ export const workspaceSecretsQuery = (client: ApiClient) =>
       sayingWhatCloses(
         await unwrap(client.GET("/v1/workspace/api-connections")),
       ),
-    retry: false,
     staleTime: 0,
   });
 
@@ -68,12 +67,11 @@ export function useAgentSecrets(agentId: string) {
           }),
         ),
       ),
-    retry: false,
   });
 }
 
-/** Registered, with no value saved yet; an older API does not tell. */
-export const withoutValue = (secret: Secret) => secret.has_key === false;
+/** Registered, with no value saved yet. */
+export const withoutValue = (secret: Secret) => !secret.has_key;
 
 /** Werft's own credentials take every address of it, so it is never attached. */
 export const neverUsed = (secret: Secret) =>

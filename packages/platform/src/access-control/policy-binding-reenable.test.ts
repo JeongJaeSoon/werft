@@ -83,7 +83,6 @@ function recordOf(which: keyof typeof BINDINGS): SurfaceBindingRecord {
     reportMode: null,
     ceiling: { actions: [], disclosure: "full" },
     home: false,
-    memoryWritePolicy: "deny",
     agentAccount: false,
     agentAccountGuestPausedAt: null,
     sharedTools: false,

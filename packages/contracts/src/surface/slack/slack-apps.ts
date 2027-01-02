@@ -59,6 +59,19 @@ export const slackAppSchema = z
     redirect_url: z.url(),
     /** The Slack user whose config token created the app (its collaborator). */
     created_by_token_user: slackIdSchema.nullable(),
+    /**
+     * On a read of a `created` app whose Slack workspace is not the one the
+     * workspace's config token is of now: that token can neither manage nor
+     * install it. An installed app goes on working. Left out otherwise, and
+     * where the app's Slack workspace is not known.
+     */
+    token_team_changed: z
+      .object({
+        made_in_team_id: slackIdSchema,
+        token_team_id: slackIdSchema,
+      })
+      .strict()
+      .optional(),
     created_at: timestampSchema,
     updated_at: timestampSchema,
     /** Whether each secret is stored; never the values. */
@@ -258,13 +271,6 @@ export const recheckSlackAppEventsResponseSchema = getSlackAppResponseSchema
   .extend({ reinstall_required: z.boolean() })
   .strict();
 
-export const slackAppSettingsSchema = z
-  .object({
-    // Every channel in use, connected before or after, follows it; DMs do not.
-    mention_only: z.boolean(),
-  })
-  .strict();
-
 /**
  * `gone`: Slack deleted or deactivated the bot, or no longer lists it.
  * `unverified`: allowed and still answered, but outside the part of a large
@@ -342,8 +348,6 @@ export const getSlackAppManifestResponseSchema = z
     manifest_yaml: z.string(),
   })
   .strict();
-
-export type SlackAppSettings = z.infer<typeof slackAppSettingsSchema>;
 
 export const slackAppParamsSchema = workspaceParamsSchema
   .extend({ app_id: slackAppIdSchema })

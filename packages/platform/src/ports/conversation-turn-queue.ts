@@ -156,20 +156,6 @@ export interface ConversationTurnQueue {
     } & ConversationRuntimeTokenCaller,
   ): Promise<ConversationRuntimeTurn | null>;
   /**
-   * Ends every turn leased to a runtime other than `runtimeId` under a token
-   * of the caller's seat (`succeedsHolder`) as `lease_expired`, as if its
-   * lease ran out at `now`: asked on a runtime process's first poll, when the
-   * process before it in that seat is gone and reports none of them. Another
-   * seat's turns are not its to end. Answers the runtime each ended turn was
-   * leased to.
-   */
-  endHeldByOthers(
-    input: {
-      runtimeId: ConversationRuntimeId;
-      now: Date;
-    } & ConversationRuntimeTokenCaller,
-  ): Promise<string[]>;
-  /**
    * Ends every turn leased under the token `tokenId` as `lease_expired`, as
    * if its lease ran out at `now`: asked when that token is taken back.
    * Turns leased under any other token stay. Answers the turns ended.

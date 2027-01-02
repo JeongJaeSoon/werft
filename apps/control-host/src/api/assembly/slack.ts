@@ -28,11 +28,12 @@ import { registerSlackInstallRoutes } from "../routes/surface/slack-install.ts";
 import { registerSlackSecretRoutes } from "../routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "../routes/surface/slack-settings.ts";
 import { registerSlackSystemAppRoutes } from "../routes/surface/slack-system-app.ts";
+import { sayUnsetAddress } from "../say-unset-address.ts";
 import { slackIssuerFrom } from "../slack-config.ts";
 import { signInWithSlackOff } from "../slack-link.ts";
 import {
-  carryOverSlackSettings,
   createSlackSettingsAdmin,
+  SLACK_EVENTS_UNSET,
   slackEventsBaseOf,
 } from "../slack-settings.ts";
 import type { Access } from "./access.ts";
@@ -103,11 +104,11 @@ export function wireSlack(
   }
   const slackLinkOff = signInWithSlackOff(consoleOrigin, true);
   if (slackLinkOff !== null) logger.warn(slackLinkOff, {});
-  const { store: slackSettingsStore } = carryOverSlackSettings({
-    env: process.env,
-    store: createPostgresSlackSettingsStore(db),
-    consoleOrigin,
-    warn: (message, fields) => logger.warn(message, fields ?? {}),
+  const slackSettingsStore = createPostgresSlackSettingsStore(db);
+  const slackEventsBase = slackEventsBaseOf(slackSettingsStore, consoleOrigin);
+  void sayUnsetAddress(logger, "Slack settings", {
+    read: slackEventsBase,
+    unset: () => logger.warn(SLACK_EVENTS_UNSET, {}),
     retryMs: CATALOG_READ_RETRY_MS,
   });
   const {
@@ -137,7 +138,7 @@ export function wireSlack(
     installStates: slackStores.installs,
     approvals: createPostgresSlackAppApprovalStore(db),
     consoleOrigin,
-    eventsPublicUrl: slackEventsBaseOf(slackSettingsStore, consoleOrigin),
+    eventsPublicUrl: slackEventsBase,
     activeReleaseWarning: slackActiveReleaseWarning(db, agentStore, catalog),
   });
   const slackSystemApp = startSlackSystemApp({

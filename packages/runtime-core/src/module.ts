@@ -24,6 +24,7 @@ export type RuntimeProfileInput = {
     | "gitEnvironment"
     | "sessionEnvironment"
     | "shellEnvironment"
+    | "commandsFile"
     | "localTranscriptResume"
     | "maxBudgetUsd"
     | "mode"

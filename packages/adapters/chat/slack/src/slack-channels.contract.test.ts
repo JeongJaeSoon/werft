@@ -218,7 +218,6 @@ const binding = (
   reportMode: null,
   ceiling: DEFAULT_SURFACE_CEILING as SurfaceBindingRecord["ceiling"],
   home: false,
-  memoryWritePolicy: "deny",
   agentAccount: false,
   agentAccountGuestPausedAt: null,
   status: "ready",
@@ -239,6 +238,7 @@ function joinSubject(slack: Slack): ChannelJoinSubject {
       bindings: {
         setMembership: async (bindingId, membership) => {
           recorded.push({ bindingId, membership });
+          return membership;
         },
         botRemovedFrom: async () => false,
         lastLeaveNoted: async () => null,

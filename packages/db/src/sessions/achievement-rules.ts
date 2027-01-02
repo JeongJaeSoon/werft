@@ -68,7 +68,6 @@ function ruleOf(row: typeof achievementRules.$inferSelect): AchievementRule {
     type_id: row.typeId,
     definition: row.definition,
     judge: row.judge as AchievementRuleJudge,
-    agent_ids: row.agentIds,
     created_by: row.createdBy,
     created_at: row.createdAt.toISOString(),
     superseded_by: row.supersededBy,
@@ -582,7 +581,6 @@ export function createPostgresAchievementRuleStore(
               typeId: rule.type_id,
               definition: rule.definition,
               judge: rule.judge,
-              agentIds: rule.agent_ids,
               createdBy: actor.userId,
             })
             .returning();
@@ -649,7 +647,6 @@ export function createPostgresAchievementRuleStore(
               typeId: rule.type_id,
               definition: rule.definition,
               judge: rule.judge,
-              agentIds: rule.agent_ids,
               createdBy: actor.userId,
               disabledAt: latest.disabledAt,
               disabledBy: latest.disabledBy,

@@ -2,10 +2,6 @@ import { type ApiError, isApiError } from "@werft-ai/client";
 import type {
   AuthMeResponse,
   AuthorizationAction,
-  ListMembersResponse,
-  MemberActions,
-  MemberRow,
-  MemberVerdict,
   SessionScope,
   WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -22,36 +18,6 @@ export const WORKSPACE_ROLE_VALUES: readonly WorkspaceRole[] = [
   "owner",
   "member",
 ];
-
-const OFFERED: MemberVerdict = { allowed: true };
-
-/*
- * What the member list offers. An API older than a field leaves it out, and
- * production hands such an answer on (validate "warn"): offer everything and
- * let the server's refusal speak, rather than fail the screen or lock it.
- */
-
-/** What may be done to the member on a row. */
-export function offeredActions(member: MemberRow): MemberActions {
-  return (
-    member.actions ?? {
-      change_role: { owner: OFFERED, member: OFFERED },
-      disable: OFFERED,
-      enable: OFFERED,
-    }
-  );
-}
-
-/**
- * The roles an invite may carry; POST /v1/invites refuses any other. An API
- * older than the field leaves it out: offer every role and let the server's
- * refusal speak, rather than lock the owner out too.
- */
-export function offeredInviteRoles(
-  page: Pick<ListMembersResponse, "assignable_roles"> | undefined,
-): readonly WorkspaceRole[] {
-  return page?.assignable_roles ?? WORKSPACE_ROLE_VALUES;
-}
 
 /** The signed-in principal; screens under the authenticated layout only. */
 export function useMe(): AuthMeResponse | undefined {

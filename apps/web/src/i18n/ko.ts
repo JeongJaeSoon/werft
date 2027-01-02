@@ -194,6 +194,15 @@ export const slackKo = {
   "slack.issuerChanged.title": "다른 Slack 사용자가 만든 앱입니다",
   "slack.issuerChanged.body":
     "앱을 만든 Slack 사용자({previous})와 지금 App Configuration Token의 사용자({user})가 다릅니다. 이 토큰으로는 앱을 설치하거나 고치지 못할 수 있습니다. 설치가 실패하면 {previous}의 토큰을 다시 등록하거나 {user} 님을 앱 공동 작업자로 추가하세요. 앱을 Slack에서 이미 지웠다면 위험 구역에서 앱을 삭제하고 다시 설치하세요.",
+  "slack.teamChanged.title": "다른 Slack 워크스페이스에서 만든 앱입니다",
+  "slack.teamChanged.installed":
+    "이 앱은 지금 그대로 일합니다. 다만 앱은 Slack 워크스페이스 {from}에서 만들었고 지금 App Configuration Token은 {to}의 것이라, 앱을 다시 설치하거나 앱 설정을 바꿀 수 없습니다. 바꿔야 하면 워크스페이스 오너가 {from}의 토큰을 다시 등록하세요. {to} 워크스페이스로 옮기려면 앱을 삭제하고 다시 만드세요. 삭제하면 새 앱을 설치할 때까지 에이전트가 Slack에서 답하지 못합니다.",
+  "slack.teamChanged.notInstalled":
+    "앱은 Slack 워크스페이스 {from}에서 만들었는데 지금 App Configuration Token은 {to}의 것이라 설치할 수 없습니다. 워크스페이스 오너가 {from}의 토큰을 다시 등록하면 이 앱을 설치할 수 있습니다. {to}에 설치하려면 앱을 삭제하고 다시 만드세요.",
+  "slack.teamChanged.delete":
+    "지금 App Configuration Token으로는 Slack 워크스페이스 {from}에 있는 이 앱을 삭제하지 못할 수 있습니다. 그러면 앱이 그 워크스페이스에 남으니 Slack 앱 관리 화면(api.slack.com/apps)에서 직접 삭제하세요.",
+  "slack.error.teamChanged":
+    "앱은 Slack 워크스페이스 {from}에서 만들었는데 지금 App Configuration Token은 {to}의 것이라 설치를 시작하지 않았습니다. 이미 설치한 앱은 그대로 일합니다. 워크스페이스 오너가 {from}의 토큰을 다시 등록한 뒤 설치하거나, {to}에 설치하려면 앱을 삭제하고 다시 만드세요.",
   "slack.settingsUnavailable.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.settingsUnavailable.body":
     "지금 설정({settings})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. {menu.instructions}에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",

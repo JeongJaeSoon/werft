@@ -17,7 +17,7 @@ version: 1
 # Required tools and versions
 tools:
   node: "22"
-  postgres: "16"
+  python: "3.13"
 
 # true if you need docker (default false)
 docker: false
@@ -42,7 +42,7 @@ start:
 | Field | What to write | If omitted |
 | --- | --- | --- |
 | `version` | Version of the file format. It is `1` for now and is required | The file is treated as invalid |
-| `tools` | Tool names and versions. Not applied yet: the session starts on the default worker image | None |
+| `tools` | Tool names and versions ([tool versions](#tool-versions)). This field is read from the branch checked out now | None |
 | `docker` | `true` or `false`. When on, only that repository runs in a **Dedicated VM · Kata** instead of the agent's **Default isolation level**. It does not work yet: even with `true` the session starts without docker, at the agent's isolation level | `false` |
 | `env` | Non-secret environment variables read by programs inside the session | None |
 | `setup` | A list of commands that finish. They run in the order written | None |
@@ -50,6 +50,29 @@ start:
 | `when` on a line | A list of `session_start` (new session) and `resume` (resumed after resting), or the single word `on_request`. The agent runs an `on_request` command only when asked or when the work needs it | `[session_start, resume]` |
 
 The file can be up to 64 KiB, with 100 environment variables and 50 commands each for `setup` and `start`. One value or command can be up to 4 KiB.
+
+## Tool versions [#tool-versions]
+
+The agent's commands run with the tool versions the repository names. The version files you already have are read as they are, so there is no need to repeat them in `.werft/config.yaml`. The top folder of the branch checked out now counts, and when the branch changes, the versions change with the next message.
+
+When several files name the same tool, the first of these is used.
+
+1. `tools` in `.werft/config.yaml`
+2. `mise.toml`, `.mise.toml`. With a lock file beside it, the exact version written there
+3. `.tool-versions`
+4. `.nvmrc`, `.node-version`, `.python-version`, `.ruby-version`, `.bun-version`, `.deno-version`, `.dvmrc`
+5. `packageManager` in `package.json`
+
+| | Tools |
+| --- | --- |
+| Matched | Node.js, Python, Ruby, Bun, Deno, pnpm, yarn, uv, ripgrep, fd, yq, actionlint, shfmt, hadolint, buf, just, task, golangci-lint, lefthook, gitleaks, hugo |
+| Not matched | shellcheck and protoc, whose makers publish no checksum; any other tool (such as Rust, Java, Terraform and kubectl); servers such as a database; ranges in `engines` or `requires-python` |
+
+- A short version such as `22` or `3.13` means the newest one within it that can be fetched. When the version in the image already fits, nothing is fetched.
+- The agent's [Package downloads](/agents/web-reading#package-registries) must be on. A newly released version is fetched once the [waiting period](/agents/web-reading#package-wait) has passed.
+- The first command waits for the tools for one minute at most, all of them together. When a version is not there by then, or cannot be fetched, the version in the image runs. The web conversation says why, and the agent knows too.
+- Only the versions are read. Commands written in the files, such as mise hooks, tasks and environment variables, do not run.
+- One version of each tool runs in a repository. When a folder below asks for another one, the agent is told.
 
 ## Writing commands [#commands]
 

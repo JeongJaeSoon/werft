@@ -164,14 +164,9 @@ integration("surface bindings on PostgreSQL", () => {
       ceiling: DEFAULT_SURFACE_CEILING,
     });
 
-  test("a new binding listens to every message, even for an agent that waits for a mention", async () => {
+  test("a new binding listens to every message", async () => {
     const owner = await person(await workspace(), "owner");
     const { agentId, installationId } = await slackAgent(owner);
-    await db
-      .update(agents)
-      .set({ slackMentionOnly: true })
-      .where(eq(agents.id, agentId));
-
     const set = await setAs(owner, agentId, { channelId: "C0NEWSET" });
     const invited = await store().ensureInvitedChannel(
       installationId,
@@ -184,11 +179,6 @@ integration("surface bindings on PostgreSQL", () => {
       invited?.listen,
       dm?.listen,
     ]).toEqual(["free", "free", "free"]);
-    const [agent] = await db
-      .select({ mentionOnly: agents.slackMentionOnly })
-      .from(agents)
-      .where(eq(agents.id, agentId));
-    expect(agent).toEqual({ mentionOnly: true });
   });
 
   test("a save without listen keeps the channel's; a save with it changes it and its receipt says so", async () => {

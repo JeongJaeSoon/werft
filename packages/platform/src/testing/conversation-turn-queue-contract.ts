@@ -166,14 +166,6 @@ function harness(subject: ConversationTurnQueueSubject) {
         ...(token === undefined ? {} : { token }),
       });
     },
-    /** A runtime process's first poll, under `token`: the turns it ended, by their runtime. */
-    firstPoll(runtimeId: typeof runtimeA, token?: ConversationRuntimeToken) {
-      return turns.queue.endHeldByOthers({
-        runtimeId,
-        now: at(),
-        ...(token === undefined ? {} : { token }),
-      });
-    },
   };
 }
 
@@ -328,31 +320,7 @@ export function conversationTurnQueueContract(
       });
     });
 
-    test("B6 a first poll ends what its own seat's earlier processes hold, under an earlier token of the seat, and no other seat's turn", async () => {
-      const h = harness(subject);
-      const seat = seatOf();
-      const earlier = await subject.token(seat, "enrolled");
-      const elsewhere = await subject.token(seatOf(), "enrolled");
-      const expired = { outcome: "failed", reason: "lease_expired" } as const;
-      const gone = await h.enqueue();
-      const other = await h.enqueue();
-      const a = await h.take(runtimeA, earlier);
-      const b = await h.take(runtimeB, elsewhere);
-      expect([a.turn_id, b.turn_id]).toEqual([gone.turn_id, other.turn_id]);
-      // The seat's next token, while the one before still holds its turn.
-      const now = await subject.token(seat, "enrolled");
-
-      expect(await h.firstPoll(runtimeC, now)).toEqual([runtimeA]);
-      expect(await h.turns.queue.outcome(gone.turn_id, h.at())).toEqual(
-        expired,
-      );
-      expect(await h.turns.queue.outcome(other.turn_id, h.at())).toBe(
-        "pending",
-      );
-      expect(await h.report(b, done, runtimeB, elsewhere)).toBe("recorded");
-    });
-
-    test("B14 a lease that names no token is no token's: none reports it or ends it on a first poll", async () => {
+    test("B14 a lease that names no token is no token's: none reports it", async () => {
       const h = harness(subject);
       const tokens = [
         await subject.token(seatOf(), "enrolled"),
@@ -367,7 +335,6 @@ export function conversationTurnQueueContract(
 
       for (const token of tokens) {
         expect(await h.report(a, done, runtimeA, token)).toBe("not_holder");
-        expect(await h.firstPoll(runtimeC, token)).toEqual([]);
       }
       expect(await h.turns.queue.outcome(first.turn_id, h.at())).toBe(
         "pending",
@@ -395,53 +362,6 @@ export function conversationTurnQueueContract(
       expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toEqual(
         expired,
       );
-    });
-
-    test("another runtime ending what a runtime holds closes both its topics' turns as lease expired: its late report is refused, the other's own turn runs on, the topic's next turn goes at once, and an ended turn never goes again", async () => {
-      const h = harness(subject);
-      const first = await h.enqueue();
-      const behind = await h.enqueue({ sameTopicAs: first });
-      const second = await h.enqueue();
-      const own = await h.enqueue();
-      const a1 = await h.take();
-      const a2 = await h.take();
-      const b = await h.take(runtimeB);
-      expect([a1.turn_id, a2.turn_id, b.turn_id]).toEqual([
-        first.turn_id,
-        second.turn_id,
-        own.turn_id,
-      ]);
-
-      h.advance(1_000);
-      expect(
-        await h.turns.queue.endHeldByOthers({
-          runtimeId: runtimeB,
-          now: h.at(),
-        }),
-      ).toEqual([runtimeA, runtimeA]);
-
-      const expired = { outcome: "failed", reason: "lease_expired" } as const;
-      expect(await h.turns.queue.outcome(first.turn_id, h.at())).toEqual(
-        expired,
-      );
-      expect(await h.turns.queue.outcome(second.turn_id, h.at())).toEqual(
-        expired,
-      );
-      expect(await h.report(a1)).toBe("lease_expired");
-      expect(await h.report(a2)).toBe("lease_expired");
-      expect(await h.turns.queue.outcome(own.turn_id, h.at())).toBe("pending");
-      // Long before the ended leases would have run out.
-      expect((await h.take(runtimeB)).turn_id).toBe(behind.turn_id);
-      expect(
-        await h.turns.nextTurn({ runtimeId: runtimeB, waitMs: 0 }),
-      ).toBeNull();
-      expect(
-        await h.turns.queue.endHeldByOthers({
-          runtimeId: runtimeB,
-          now: h.at(),
-        }),
-      ).toEqual([]);
-      expect(await h.report(b, done, runtimeB)).toBe("recorded");
     });
 
     test("a lease its runtime beat for ends 30 s after its last beat, and one never beaten for runs its whole length: the quiet turn's late report is refused, its topic's next turn goes, and it is never handed out again", async () => {

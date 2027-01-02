@@ -210,6 +210,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "slack_settings",
     "storage_usage",
     "tool_call_progress",
+    "tool_version_list",
     "worker_startup_totals",
   ],
   "counts summed per name, model, status or duration": [

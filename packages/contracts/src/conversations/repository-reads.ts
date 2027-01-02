@@ -36,26 +36,6 @@ export const REPOSITORY_READ_KIND_VALUES = [
 ] as const;
 export type RepositoryReadKind = (typeof REPOSITORY_READ_KIND_VALUES)[number];
 
-const KIND_OF_TOOL: Record<
-  ConversationRepositoryReadTool,
-  RepositoryReadKind | null
-> = {
-  list_repositories: null,
-  read_repository_tree: "tree",
-  read_repository_file: "file",
-  read_pull_request: "pull_request",
-  read_pull_request_files: "pull_request",
-  read_ci_status: "ci_status",
-  read_ci_log: "ci_log",
-};
-
-/** The kind of a tool's read; null for one that reads nothing from GitHub. */
-export function repositoryReadKindOf(
-  tool: ConversationRepositoryReadTool,
-): RepositoryReadKind | null {
-  return KIND_OF_TOOL[tool];
-}
-
 /**
  * Why a repository read is refused. The first six are the turn's place and
  * the path; the gate's three say only which door is shut, its log the why.

@@ -829,48 +829,51 @@ describe.each(ENGINES)(
       );
     });
 
-    test("the handed input and its line carry the turn's whole source set; a read message deleted stops the line", async () => {
-      const fixture = await agentInSlack("main", { rollout: "on" });
-      const task = await openTask(fixture, "100.000100");
-      await followUp(fixture, "100.000200");
-      // The turn read another post of the channel with a tool.
-      const turn = await routeDecided(task, ["100.000150"]);
-      const kept = await taskOfTurn(turn.turn_id);
-      const tsOf = (keys: StoredSourceSet["direct"] | undefined) =>
-        (keys ?? []).map((key) => key.ts).sort();
-      expect(tsOf(kept?.sources?.direct)).toEqual(["100.000150", "100.000200"]);
-      // Listed again as what was only read, not asked by.
-      expect(tsOf(kept?.sources?.inherited)).toEqual(["100.000150"]);
-      expect(await endings()).toMatchObject({ routed: 1 });
-      const handed = (await taskTurns(task))[1]?.sources as
-        | StoredSourceSet
-        | null
-        | undefined;
-      const handedTs = [
-        ...(handed?.direct ?? []),
-        ...(handed?.inherited ?? []),
-      ].map((key) => key.ts);
-      // Its own, what the turn read, and the task's first input's.
-      expect(handedTs).toEqual(
-        expect.arrayContaining(["100.000100", "100.000150", "100.000200"]),
-      );
-      await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
-        workspaceId: fixture.workspaceId,
-        teamId: TEAM,
-        channelId: CHANNEL,
-        ts: "100.000150",
-        at: new Date(),
-      });
-      await sendOutbox();
-      expect(postsIn("100.000200")).toEqual([]);
-      // The task's next input carries the deleted read too, and is refused.
-      await deliver(
-        fixture,
-        message("100.000400", { thread_ts: "100.000100", text: "go on" }),
-      );
-      await drain(handler().handle);
-      expect(await taskTurns(task)).toHaveLength(2);
-    });
+    test.each([
+      ["the post that asked", "100.000200", "voided"],
+      ["a post the turn only read", "100.000150", "routed"],
+    ] as const)(
+      "the handed input carries the post that asked and its line the turn's whole source set: with %s (%s) deleted the line is not sent and the task's next input is %s",
+      async (_, deleted, effect) => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        const task = await openTask(fixture, "100.000100");
+        await followUp(fixture, "100.000200");
+        // The turn read another post of the channel with a tool.
+        const turn = await routeDecided(task, ["100.000150"]);
+        const kept = await taskOfTurn(turn.turn_id);
+        const tsOf = (keys: StoredSourceSet["direct"] | undefined) =>
+          (keys ?? []).map((key) => key.ts).sort();
+        expect(tsOf(kept?.sources?.direct)).toEqual([
+          "100.000150",
+          "100.000200",
+        ]);
+        // Listed again as what was only read, not asked by.
+        expect(tsOf(kept?.sources?.inherited)).toEqual(["100.000150"]);
+        expect(await endings()).toMatchObject({ routed: 1 });
+        const handed = (await taskTurns(task))[1]?.sources as
+          | StoredSourceSet
+          | null
+          | undefined;
+        expect(tsOf(handed?.direct)).toEqual(["100.000200"]);
+        // The task's first input's.
+        expect(tsOf(handed?.inherited)).toEqual(["100.000100"]);
+        await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+          workspaceId: fixture.workspaceId,
+          teamId: TEAM,
+          channelId: CHANNEL,
+          ts: deleted,
+          at: new Date(),
+        });
+        await sendOutbox();
+        expect(postsIn("100.000200")).toEqual([]);
+        // The task's next input inherits what the handed one carries.
+        await followUp(fixture, "100.000400");
+        const next = await routeDecided(task);
+        await endings();
+        expect(await taskOfTurn(next.turn_id)).toMatchObject({ effect });
+        expect(await taskTurns(task)).toHaveLength(effect === "routed" ? 3 : 2);
+      },
+    );
 
     test("a task's first turn carries what the turn that opened it read, beside its own message", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });

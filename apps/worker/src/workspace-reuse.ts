@@ -263,6 +263,7 @@ export async function resumeSealedVolume(
     reusedVolume: true,
     ...(store.mirror === undefined ? {} : { sessionStore: store.mirror }),
     ...(file && { committedInstructions: () => committedInstructionsOf(file) }),
+    ...(current?.pins.fetched && { instructionsPin: current.pins.fetched }),
     ...(current?.changed ? { instructionsChanged: true as const } : {}),
     restoredRevision: restoring.revision,
     // Gone since an earlier restore; all else is on the volume still.

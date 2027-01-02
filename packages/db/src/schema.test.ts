@@ -388,6 +388,7 @@ describe("database schema", () => {
       "tool_call_progress",
       "tool_calls",
       "tool_descriptions",
+      "tool_version_list",
       "turn_continuations",
       "turn_failed_totals",
       "turn_settled_totals",

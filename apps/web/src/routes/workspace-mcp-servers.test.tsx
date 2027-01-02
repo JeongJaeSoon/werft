@@ -33,6 +33,8 @@ function oauthServer(
     name: "wiki",
     url: "https://mcp.example.com/mcp",
     auth_kind: "oauth",
+    accepted_auth_kinds: [over.auth_kind ?? "oauth"],
+    connection_layers: ["workspace", "agent", "user"],
     redirect_uri: `https://console.test${PAGE}/${WIKI}/callback`,
     oauth: {
       issuer: "https://auth.example.com",
@@ -587,29 +589,6 @@ describe("워크스페이스 MCP 서버", () => {
     expect(refusal.textContent).toContain("IP 주소가 아닌 호스트 이름");
   });
 
-  test("an old API's host_not_allowed answer says the operator opens it by upgrading the API", async () => {
-    renderAt(PAGE, {
-      ...routes([]),
-      [`POST ${LIST}/discover`]: () =>
-        apiError(400, "BAD_REQUEST", "refused", false, {
-          reason_code: "host_not_allowed",
-        }),
-    });
-    const user = await setupUser();
-    await byAddress(user);
-    const dialog = await screen.findByRole("dialog");
-    await user.type(
-      within(dialog).getByLabelText("서버 URL"),
-      "https://mcp.example.com/mcp",
-    );
-    await user.click(within(dialog).getByRole("button", { name: "탐색" }));
-    expect(
-      await screen.findByText(
-        /운영자 설정에 없는 host:port의 서버는 등록할 수 없습니다\. 운영자에게 API 업그레이드를 요청하세요/,
-      ),
-    ).toBeDefined();
-  });
-
   test("a replaced static value leaves the cache and the keyboard goes back", async () => {
     const { api, services } = renderAt(PAGE, {
       ...routes([bearerServer()]),
@@ -840,7 +819,7 @@ describe("워크스페이스 MCP 서버", () => {
       "배포, 문의 외 1개",
       "워크스페이스 · 개인",
     ]);
-    expect((await cells("tracker")).slice(3)).toEqual(["0", "—", "—"]);
+    expect((await cells("tracker")).slice(3, 5)).toEqual(["0", "—"]);
     // An older API tells no agents: the cell stays empty, not "none".
     expect((await cells("deepwiki")).slice(4)).toEqual(["", "—"]);
   });
@@ -1081,19 +1060,15 @@ describe("서버가 받는 인증 방식", () => {
     expect(writes(api.calls)[0]?.body).toEqual({ token: secret });
   });
 
-  test("a row from an API before the field offers no other kind", async () => {
+  test("a server that takes one kind offers no other", async () => {
     renderAt(PAGE, routes([oauthServer(), bearerServer()]));
-    const names = async (row: string) =>
-      within(await pageOf(row))
+    for (const row of ["wiki", "tracker"]) {
+      const labels = within(await pageOf(row))
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label") ?? "");
-    for (const row of ["wiki", "tracker"]) {
-      const labels = await names(row);
       expect(labels.filter((label) => label.includes("로 바꾸기"))).toEqual([]);
       // What the server takes can still be set.
       expect(labels).toContain(`${row} 서버에 쓸 수 있는 로그인 방식 변경`);
-      // Nor the levels, which that API has no route for.
-      expect(labels).not.toContain(`${row}의 연결 단위 변경`);
     }
   });
 

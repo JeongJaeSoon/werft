@@ -471,32 +471,6 @@ describe("bootstrap checklist", () => {
       ],
     },
     {
-      name: "Slack 설치 수를 주지 않는 옛 서버에서는 Slack 단계는 모른다",
-      routes: () => ({
-        "GET /v1/agents/counts": () =>
-          json(200, {
-            counts: {
-              all: 1,
-              assigned: 1,
-              active: 0,
-              draft: 1,
-              inactive: 0,
-              without_manager: 0,
-            },
-          }),
-      }),
-      states: [
-        "done",
-        "done",
-        "done",
-        "pending",
-        "pending",
-        "pending",
-        "unknown",
-        "pending",
-      ],
-    },
-    {
       name: "GitHub App이 어디든 설치되어 있으면 GitHub 단계가 완료다",
       routes: () => ({
         [`GET ${GITHUB_SETTINGS}`]: () =>
@@ -580,10 +554,6 @@ describe("bootstrap checklist", () => {
       ],
     },
   ];
-
-  test("the checklist reads are ten rows", () => {
-    expect(CHECKLIST_READS).toHaveLength(10);
-  });
 
   test.each(CHECKLIST_READS)("$name", async ({ routes, states: expected }) => {
     renderAt("/", {

@@ -186,6 +186,15 @@ export const slackJa = {
   "slack.issuerChanged.title": "別の Slack ユーザーが作成したアプリです",
   "slack.issuerChanged.body":
     "アプリを作成した Slack ユーザー（{previous}）と、現在の App Configuration Token のユーザー（{user}）が異なります。このトークンではアプリのインストールや変更ができない場合があります。インストールに失敗したら、{previous} のトークンを登録し直すか、{user} をアプリのコラボレーターに追加してください。Slack でアプリを削除済みの場合は、危険な操作でアプリを削除して、もう一度インストールしてください。",
+  "slack.teamChanged.title": "別の Slack ワークスペースで作成したアプリです",
+  "slack.teamChanged.installed":
+    "このアプリは今のまま動作します。ただし、アプリは Slack ワークスペース {from} で作成され、現在の App Configuration Token は {to} のものなので、アプリの再インストールや設定の変更はできません。変更が必要な場合は、ワークスペースのオーナーが {from} のトークンを登録し直してください。{to} に移すには、アプリを削除して作成し直してください。削除すると、新しいアプリをインストールするまでエージェントは Slack で応答できません。",
+  "slack.teamChanged.notInstalled":
+    "アプリは Slack ワークスペース {from} で作成されましたが、現在の App Configuration Token は {to} のものなので、インストールできません。ワークスペースのオーナーが {from} のトークンを登録し直すと、このアプリをインストールできます。{to} にインストールするには、アプリを削除して作成し直してください。",
+  "slack.teamChanged.delete":
+    "現在の App Configuration Token では、Slack ワークスペース {from} にあるこのアプリを削除できない場合があります。その場合、アプリはそのワークスペースに残るので、Slack のアプリ管理画面（api.slack.com/apps）で直接削除してください。",
+  "slack.error.teamChanged":
+    "アプリは Slack ワークスペース {from} で作成されましたが、現在の App Configuration Token は {to} のものなので、インストールを開始しませんでした。インストール済みのアプリはそのまま動作します。ワークスペースのオーナーが {from} のトークンを登録し直してからインストールするか、{to} にインストールする場合はアプリを削除して作成し直してください。",
   "slack.settingsUnavailable.title": "Slack からはセッションを開始できません",
   "slack.settingsUnavailable.body":
     "現在の設定（{settings}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「{menu.instructions}」で使える接続とモデルを選んで保存すると、新しい設定が作成されます。",

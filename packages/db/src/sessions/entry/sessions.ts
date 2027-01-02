@@ -133,7 +133,6 @@ export {
   privateSession,
   type SessionRowName,
   sessionAdmission,
-  sessionExecutionRevoked,
   sessionIsPrivate,
   sessionNarrowed,
   sessionRuntimeKind,

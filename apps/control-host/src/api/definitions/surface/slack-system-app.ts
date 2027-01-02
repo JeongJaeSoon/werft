@@ -80,7 +80,7 @@ export const slackSystemAppApi = defineApi({
     errorNotes: {
       REVISION_CONFLICT: "Here: the app was deleted or replaced meanwhile.",
       SLACK_INSTALL_REJECTED:
-        "Here: Slack refused the manifest (`error.details.slack_error`).",
+        "Here: Slack refused the manifest (`error.details.slack_error`), or the app was made in another Slack workspace than the config token is of (`error.details.reason_code` `token_team_changed`).",
     },
     idempotent: false,
   },

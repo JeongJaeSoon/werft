@@ -23,8 +23,12 @@ import {
 // snapshot holds.
 export const RELEASE_ID_VERSION = 5;
 
+/**
+ * A card without the retired `rules` hashes as the empty list every card held
+ * before, so saving an unchanged card makes no new version.
+ */
 export function cardContentSha256(card: AgentCard): string {
-  return sha256Hex(canonicalJsonOfJson(card));
+  return sha256Hex(canonicalJsonOfJson({ rules: [], ...card }));
 }
 
 export type ReleaseIdentity = Pick<
