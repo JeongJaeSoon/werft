@@ -95,7 +95,7 @@ sc_policies() { kubectl get networkpolicies -A -o json | jq -cS '[.items[] | sel
 
 sc_outputs_made() {
   local days
-  days="$(console PUT "/v1/workspaces/${sc_workspace}/output-retention" '{"output_retention_days":7}')"
+  days="$(console POST "/v1/workspaces/${sc_workspace}/output-retention" '{"output_retention_days":7}')"
   echo "output retention: $(jq -c '{output_retention_days}' <<<"$days")"
   sc_out="$(new_session "$(jq -nc --argjson s "$(rb_bash 'mkdir -p out && echo report-one >out/report.md && echo notes-one >notes.txt && echo made')" '{id: "sc-out", steps: $s, final: "OUT first answer"}')")"
   rb_settle "$sc_out"
@@ -155,7 +155,7 @@ sc_database() {
   sc_open_database
   psql --version
   rb_docs_prepare
-  sc_workspace="$(console GET /v1/auth/me | jq -r .workspace.id)"
+  sc_workspace="$(console GET /v1/agents | jq -r '.items[0].workspace_id')"
 
   step "the page's statements, where there is nothing to find"
   sc_statement retired-empty 'FROM installation_config'
@@ -203,13 +203,16 @@ EOF
 
   step "upgraded with the token shared"
   rb_docs_prepare
+  sc_page_sql 'dense_rank() OVER (ORDER BY i.workspace_id, i.credential_ref)' >"$work/docs/shared-slack.sql"
+  rb_phase_proxy ", token shared"
+  open_api
   revision="$(rb_deployed_revision)"
   # Pods of the release before still going away would read as a change.
   sleep 60
   pods="$(rb_pods)"
   before="$(rb_migration_count) $(rb_sql 'select count(*) from installation_config') $(rb_sql "select count(*) from secret_values")"
   rb_mark refused_start
-  rb_expect "the page's first command with a token shared" "$(rb_docs_run proxy-held 'deployed_values()' '> proxy-phase.json' >"$work/sc-held.log" 2>&1 && echo went through || echo stopped)" stopped
+  rb_expect "the page's control phase with a token shared" "$(rb_docs_run control-held 'deployed_values()' '-f control-phase.json' >"$work/sc-held.log" 2>&1 && echo went through || echo stopped)" stopped
   rb_mark refused_end
   sed -n '/^---$/,$p' "$work/sc-held.log" | cut -c1-500 | tail -n 8
   k logs "job/${fullname}-migrate" --tail=60 >"$work/sc-migrate.log" 2>&1 || true
@@ -238,11 +241,11 @@ EOF
   sc_ask shared-gone '-f shared-slack.sql'
   rb_expect "shared-slack.sql, one left" "$(tail -n 1 <<<"$sc_said")" "(0 rows)"
   rb_phase_proxy ", again"
+  rb_phase_control ", again"
   verdict="$(k logs "job/${fullname}-upgrade-check" | jq -cR 'fromjson? | select(.verdict)')"
   echo "upgrade-check: ${verdict}"
   rb_expect "retired_settings of the upgrade-check Job" "$(jq -c '[.retired_settings[]?.setting] | sort' <<<"$verdict")" "$(jq -c 'del(.session_archive_dry_run) | keys' <<<"$sc_retired")"
   rb_expect "GitHub Packages tokens after the migrate Job" "$(rb_sql "select count(*) from secret_values where purpose = 'github_packages_token'")" 0
-  rb_phase_control ", again"
   rb_phase_workers ", again"
   rb_running "after the upgrade" new
   rb_expect "applied migrations" "$(rb_migration_count)" "$(sc_migrations_wanted)"

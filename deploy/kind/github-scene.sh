@@ -501,6 +501,7 @@ rb_direct() {
   rb_stage=gap
   rb_try "packages and model calls on ${FROM_RELEASE}" gh_gap_before
   rb_phase_proxy
+  open_api
   rb_try "packages and model calls between the egress proxy and the api" gh_gap_between
   rb_phase_control
   rb_phase_workers
@@ -587,7 +588,7 @@ rb_direct() {
   pass
 }
 gh_gap_before() { gh_gap "on ${FROM_RELEASE}"; }
-gh_gap_between() { open_api; gh_gap "new proxy, older api"; }
+gh_gap_between() { gh_gap "new proxy, older api"; }
 # gh_later_target: what follows upgrades to it.
 gh_later_target() {
   rm -rf "$work/target" "$work/untar"

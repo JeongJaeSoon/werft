@@ -87,8 +87,14 @@ for n in idle busy; do
   fi
   # Refused until the stop of the work it had is seen: how long, and by whom.
   asked=$SECONDS
-  for _ in $(seq 1 40); do
+  for look in $(seq 1 24); do
     [ "${answer:0:1}" != 2 ] || break
+    # A worker that came after the page's delete: the same line once more.
+    if [ "$look" = 9 ]; then
+      echo "$n: still refused after $((SECONDS - asked)) s"
+      rows "$n"
+      run_line "${lines[3]}"
+    fi
     sleep 15
     answer="$(decide "$n" start_fresh)"
   done
