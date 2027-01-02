@@ -223,6 +223,19 @@ test.each([
   },
 );
 
+test("once the answer was gone over, it is not said again that it will be shown first", async () => {
+  const user = await setupUser();
+  let step: Step = "review";
+  open(() => mine(step));
+  const post = await button("세션에 올리기");
+  await says(ANSWER);
+  step = "working";
+  await user.click(post);
+  await waitFor(() => expect(document.body.textContent).not.toContain(ANSWER));
+  await screen.findByRole("link", { name: "내 작업 보기" });
+  expect(document.body.textContent).not.toContain("먼저 보여 드립니다");
+});
+
 test.each([
   ["release", "Slack #release 채널의 사람이 모두 봅니다."],
   [null, "이어진 Slack 채널의 사람이 모두 봅니다."],

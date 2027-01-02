@@ -55,6 +55,10 @@ const FINISH_OUTSIDE = {
 };
 const SAY_OUTSIDE =
   "say in one short line, in their language, that the rest needs an account connection and that they have been sent the guidance privately. People from outside the company may read this: do not name or hint at the service, even if they named it themselves.";
+// What a session's events know the list by, to leave it out. It is given
+// without structured content, which an engine keeps in place of the text.
+export const OWN_ACCOUNT_SERVERS_LISTED =
+  "MCP servers usable here only with the account of the person asking:";
 const NONE = "No MCP server can be used that way in this turn.";
 const NOT_ONE_OF_THEM = agentError("NOT_FOUND", {
   fill: {
@@ -117,12 +121,7 @@ export function ownAccountPart(deps: {
             const names = await deps.needs.servers(call);
             return names.length === 0
               ? said(NONE)
-              : {
-                  ...said(
-                    `MCP servers usable here only with the account of the person asking: ${names.join(", ")}`,
-                  ),
-                  structuredContent: { servers: names },
-                };
+              : said(`${OWN_ACCOUNT_SERVERS_LISTED} ${names.join(", ")}`);
           },
         }),
         writes: true,

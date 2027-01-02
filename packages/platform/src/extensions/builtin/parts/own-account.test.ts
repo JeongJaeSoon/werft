@@ -3,6 +3,7 @@ import type { Connects } from "../../ports/account-need-store.ts";
 import { createWerftMcpServer } from "../server.ts";
 import {
   CONNECTION_TOOL,
+  OWN_ACCOUNT_SERVERS_LISTED,
   OWN_ACCOUNT_TOOL,
   ownAccountPart,
 } from "./own-account.ts";
@@ -79,7 +80,11 @@ const listed = async () =>
 test("lists the servers by name, and notes nothing", async () => {
   const { result } = await call();
   expect(result?.isError).toBeUndefined();
-  expect(result?.structuredContent).toEqual({ servers: usable });
+  expect(result?.content[0]?.text).toBe(
+    `${OWN_ACCOUNT_SERVERS_LISTED} ${usable.join(", ")}`,
+  );
+  // An engine keeps structured content in place of the text it is known by.
+  expect(result?.structuredContent).toBeUndefined();
   expect(noted).toEqual([]);
 });
 

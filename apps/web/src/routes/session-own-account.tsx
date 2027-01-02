@@ -31,6 +31,8 @@ import { errorKey, useI18n } from "../i18n/i18n.tsx";
 type Item = SessionOwnAccountWork["items"][number];
 type Mine = NonNullable<Item["yours"]>;
 type Choice = AnswerAccountAskRequest["choice"];
+/** `reviewed`: whether to post the answer was answered, either way. */
+type Pressed = Choice | "reviewed";
 type Asks = NonNullable<SessionDetailProps["asks"]>;
 
 const ASKED = {
@@ -91,11 +93,11 @@ export function useSessionOwnAccount(
   const { t } = useI18n();
   const { data, refetch } = useOwnAccountWork(sessionId);
   // What was pressed here, until the server's word on it is read.
-  const [pressed, setPressed] = useState<ReadonlyMap<string, Choice>>(
+  const [pressed, setPressed] = useState<ReadonlyMap<string, Pressed>>(
     new Map(),
   );
   const onPressed = useCallback(
-    (askId: string, choice: Choice | null) => {
+    (askId: string, choice: Pressed | null) => {
       if (choice !== null) {
         setPressed((now) => new Map(now).set(askId, choice));
       }
@@ -158,7 +160,7 @@ export function useSessionOwnAccount(
                         channel: slack.channel,
                       })
               }
-              onDone={() => onPressed(key, null)}
+              onDone={() => onPressed(key, "reviewed")}
             />
           ),
         },
@@ -397,13 +399,16 @@ function OthersSee({ item: { status, requester } }: { readonly item: Item }) {
 /**
  * What the person who asked is shown under the answer. Null while the card
  * says it, and as the turn has just ended and the question is coming. What
- * was pressed stands until the server tells a later step.
+ * was pressed stands until the server tells a later step: an answer already
+ * gone over is not promised again while the work with it ends.
  */
 function shownAs(
   { step, session_id: own }: Mine,
-  pressed: Choice | undefined,
+  pressed: Pressed | undefined,
 ): "using" | Exclude<Mine["step"], "ask" | "connect" | "working"> | null {
-  if (step === "working" && own !== null) return "using";
+  if (step === "working" && own !== null) {
+    return pressed === "reviewed" ? "posted" : "using";
+  }
   if (step === "ask" || step === "connect" || step === "working") {
     if (pressed === undefined) return null;
     return pressed === "use" ? "using" : "declined";
@@ -417,7 +422,7 @@ function AskerSees({
   pressed,
 }: {
   readonly mine: Mine;
-  readonly pressed: Choice | undefined;
+  readonly pressed: Pressed | undefined;
 }) {
   const { t } = useI18n();
   const { step, server_name: server, session_id: own } = mine;
