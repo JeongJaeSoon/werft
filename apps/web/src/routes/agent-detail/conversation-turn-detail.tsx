@@ -69,6 +69,7 @@ export const withheldLabel = (
 // has no line.
 const END_DETAIL_LABEL: Record<string, MessageKey> = {
   provider_refused: "agent.conversations.detail.providerRefused",
+  output_blocked: "agent.conversations.detail.outputBlocked",
   requester_not_allowed: "agent.conversations.detail.requesterNotAllowed",
   requester_unconfirmed: "agent.conversations.detail.requesterUnconfirmed",
   agent_inactive: "agent.conversations.detail.agentInactive",

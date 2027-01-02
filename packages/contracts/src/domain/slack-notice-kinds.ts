@@ -257,6 +257,7 @@ export const SLACK_NOTICE_KINDS = {
   startLate: going("waiting"),
   mentionFailed: log("not_done"),
   mentionTooLarge: log("not_done"),
+  mentionOutputBlocked: log("not_done"),
   mentionProviderRefused: log("not_done"),
   mentionExpired: log("not_done"),
   mentionExpiredShort: log("not_done"),

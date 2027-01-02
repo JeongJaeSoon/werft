@@ -108,6 +108,8 @@ export const agentConversationsKo = {
   "agent.conversations.detail.noReason": "남긴 까닭이 없습니다",
   "agent.conversations.detail.providerRefused":
     "모델 연결에 문제가 있어 모델을 부르지 못함",
+  "agent.conversations.detail.outputBlocked":
+    "모델 제공자의 내용 필터가 답을 막음",
   "agent.conversations.detail.requesterNotAllowed":
     "답하기 전에 확인했을 때 시킨 사람이 이 에이전트를 쓸 수 없어 답하지 않음",
   "agent.conversations.detail.requesterUnconfirmed":
@@ -329,6 +331,8 @@ export const agentConversationsEn: Record<
   "agent.conversations.detail.noReason": "No reason was left",
   "agent.conversations.detail.providerRefused":
     "Could not call the model because of a problem with the model connection",
+  "agent.conversations.detail.outputBlocked":
+    "The model provider's content filter stopped the answer",
   "agent.conversations.detail.requesterNotAllowed":
     "Not answered: checked before answering, the person who asked could not use this agent",
   "agent.conversations.detail.requesterUnconfirmed":
@@ -552,6 +556,8 @@ export const agentConversationsJa: Record<
   "agent.conversations.detail.noReason": "理由は残されていません",
   "agent.conversations.detail.providerRefused":
     "モデル接続に問題があるため、モデルを呼び出せませんでした",
+  "agent.conversations.detail.outputBlocked":
+    "モデル提供元のコンテンツフィルターが返答を止めました",
   "agent.conversations.detail.requesterNotAllowed":
     "返信の前に確認したところ、依頼した人がこのエージェントを使えなかったため、返信しませんでした",
   "agent.conversations.detail.requesterUnconfirmed":

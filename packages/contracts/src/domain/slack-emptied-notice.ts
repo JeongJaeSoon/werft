@@ -227,6 +227,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
 
     mentionFailed: "unanswered",
     mentionTooLarge: "own",
+    mentionOutputBlocked: "own",
     mentionProviderRefused: "unanswered",
     mentionExpired: "unanswered",
     mentionExpiredShort: "unanswered",

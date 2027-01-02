@@ -808,6 +808,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
 
   test.each([
     ["provider_refused", "모델 연결에 문제가 있어 모델을 부르지 못함"],
+    ["output_blocked", "모델 제공자의 내용 필터가 답을 막음"],
     [
       "requester_not_allowed",
       "답하기 전에 확인했을 때 시킨 사람이 이 에이전트를 쓸 수 없어 답하지 않음",

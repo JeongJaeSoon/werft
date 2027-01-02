@@ -43,8 +43,10 @@ import {
   MENTION_TURN_RETRY_DELAYS_MS,
   MENTION_TURN_WAIT_LINE_MS,
   type MentionTurnAttempt,
+  type MentionTurnLastLine,
   type MentionTurnLine,
   type MentionTurnRetryStore,
+  outputBlocked,
 } from "./mention-turn-retry-store.ts";
 import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";
 import type { WrittenPost } from "./text-authors.ts";
@@ -648,10 +650,7 @@ export async function endMentionTurns(deps: {
     }
     const attempt = await deps.retries.attemptOf(turnId);
     if (attempt === null) return "none";
-    const giveUp = async (
-      line: "failed" | "budget" | "too_large" | "provider_refused" | "expired",
-      triesUsed = false,
-    ) => {
+    const giveUp = async (line: MentionTurnLastLine, triesUsed = false) => {
       // Before its line: a pass that fails after it writes the same again.
       if (triesUsed) await deps.retries.gaveUp(turnId);
       if (line === "provider_refused")
@@ -673,6 +672,7 @@ export async function endMentionTurns(deps: {
     // The next try's call would be as large.
     if (attempt.callTooLarge) return giveUp("too_large");
     if (attempt.providerRefused) return giveUp("provider_refused");
+    if (outputBlocked(outcome)) return giveUp("output_blocked");
     // No runtime all its wait: the next try would wait as long. Before
     // `wentOut`, so a line its thread was told while it waited, under
     // whatever key, never turns this into the failure line.

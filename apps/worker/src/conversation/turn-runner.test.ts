@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CONVERSATION_LEASE_HEADERS,
+  CONVERSATION_TURN_OUTPUT_BLOCKED,
   CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   type ConversationRuntimeTurn,
   conversationRuntimeIdSchema,
@@ -1085,6 +1086,24 @@ describe("createConversationTurnRunner", () => {
     expect(await runnerOf(module).run(turn, live())).toEqual({
       outcome: "failed",
       reason: "model_call_limit",
+    });
+  });
+
+  test("an answer the provider's content filter stopped is named apart from any other provider error", async () => {
+    const of = async (failure: { reason: string; outputBlocked?: true }) => {
+      const end = ended(true) as Extract<RuntimeEvent, { type: "turn.ended" }>;
+      const { module } = scripted([{ ...end, turn: { ...end.turn, failure } }]);
+      return runnerOf(module).run(turn, live());
+    };
+    expect(await of({ reason: "api_error", outputBlocked: true })).toEqual({
+      outcome: "failed",
+      reason: "engine_failed",
+      detail: CONVERSATION_TURN_OUTPUT_BLOCKED,
+    });
+    expect(await of({ reason: "api_error" })).toEqual({
+      outcome: "failed",
+      reason: "engine_failed",
+      detail: "api_error",
     });
   });
 

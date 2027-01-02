@@ -629,6 +629,17 @@ describe("a DM topic's messages", () => {
       [
         {
           state: "no_decision",
+          outcome: {
+            outcome: "failed",
+            reason: "engine_failed",
+            detail: "output_blocked",
+          },
+        },
+        "output_blocked",
+      ],
+      [
+        {
+          state: "no_decision",
           queue: "ended",
           outcome: { outcome: "completed", text: "" },
         },
