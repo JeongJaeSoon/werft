@@ -110,22 +110,17 @@ describe("저장하지 못해 끝나지 않는 일시 정지와 닫기", () => {
     expect(text).not.toContain("다시 시도");
   });
 
-  const held = (
-    checkpoint_pending_reason: string | null,
-    kind?: string,
-  ): Partial<SessionDetail> => ({
+  const held = (kind: string | null): Partial<SessionDetail> => ({
     durability: {
       ...base.durability,
-      checkpoint_pending_reason,
-      checkpoint_pending_cause:
-        kind === undefined ? null : { kind, path: null },
+      checkpoint_pending_cause: kind === null ? null : { kind, path: null },
     },
   });
 
   test("켜 둔 프로그램 때문이면 그렇다고 하고, 저장 공간을 보라고 하지 않는다", async () => {
     const program =
       "작업을 저장하지 못해 일시 정지가 끝나지 않고 있습니다. 에이전트가 켜 둔 프로그램이 아직 돌고 있습니다. 그 프로그램이 끝나야 저장됩니다. 저장은 계속 다시 시도합니다.";
-    const session = pausing(held("background_writer"));
+    const session = pausing(held("program_running"));
     expect(await said(session)).toBe(
       `${program} 기다릴 수 없으면 [긴급 정지]로 바로 멈출 수 있습니다. 그러면 마지막으로 저장한 뒤에 바꾼 파일과 나눈 이야기는 에이전트에게 남지 않습니다.`,
     );
@@ -136,24 +131,14 @@ describe("저장하지 못해 끝나지 않는 일시 정지와 닫기", () => {
 
   test("저장 공간은 까닭이 거기 있거나 모를 때만 말한다", async () => {
     const storage = "저장 공간";
-    for (const over of [
-      held("publish_failed", "storage"),
-      held("publish_failed", "a_later_kind"),
-      held("publish_failed"),
-      held("turn_in_flight"),
-    ])
-      expect(await said(pausing(over))).toContain(storage);
-    for (const over of [
-      held("publish_failed", "merge_conflict"),
-      held("workspace_too_large"),
-    ])
-      expect(await said(pausing(over))).not.toContain(storage);
+    for (const kind of ["storage", "unknown", null])
+      expect(await said(pausing(held(kind)))).toContain(storage);
+    for (const kind of ["merge_conflict", "too_large"])
+      expect(await said(pausing(held(kind)))).not.toContain(storage);
   });
 
   test("다시 해 보지 않는 저장은 다시 시도한다고 하지 않는다", async () => {
-    expect(await said(pausing(held("workspace_too_large")))).not.toContain(
-      "다시 시도",
-    );
+    expect(await said(pausing(held("too_large")))).not.toContain("다시 시도");
   });
 
   test("일본어는 문장 사이를 띄우지 않는다", async () => {

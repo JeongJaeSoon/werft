@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { startFakeCutAnswerServer } from "@werft-ai/testkit/fakes/cut-answer";
 import {
   createIsolatedWorkspace,
   type IsolatedWorkspace,
@@ -8,10 +9,10 @@ import { TurnAccounting } from "./turn-accounting.ts";
 import { turnEndedOf } from "./turn-ended.ts";
 
 let isolated: IsolatedWorkspace | undefined;
-let server: ReturnType<typeof Bun.serve> | undefined;
+let server: ReturnType<typeof startFakeCutAnswerServer> | undefined;
 
 afterEach(async () => {
-  await server?.stop(true);
+  server?.stop();
   await isolated?.dispose();
   isolated = undefined;
   server = undefined;
@@ -19,52 +20,9 @@ afterEach(async () => {
 
 type Native = Record<string, unknown> & { type: string };
 
-/** An answer the provider begins and then ends with `error`. */
-function cutAnswer(error: { type: string; message: string }): Response {
-  const events: [string, object][] = [
-    [
-      "message_start",
-      {
-        message: {
-          id: "msg_cut",
-          type: "message",
-          role: "assistant",
-          model: "claude-sonnet-4-5",
-          content: [],
-          stop_reason: null,
-          stop_sequence: null,
-          usage: { input_tokens: 5, output_tokens: 1 },
-        },
-      },
-    ],
-    [
-      "content_block_start",
-      { index: 0, content_block: { type: "text", text: "" } },
-    ],
-    [
-      "content_block_delta",
-      { index: 0, delta: { type: "text_delta", text: "Here is" } },
-    ],
-    ["error", { error }],
-  ];
-  return new Response(
-    events
-      .map(
-        ([type, data]) =>
-          `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`,
-      )
-      .join(""),
-    { headers: { "content-type": "text/event-stream" } },
-  );
-}
-
 async function resultOf(error: { type: string; message: string }) {
-  server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: () => cutAnswer(error),
-  });
-  const endpoint = `http://127.0.0.1:${server.port}`;
+  server = startFakeCutAnswerServer(error);
+  const endpoint = server.url;
   isolated = await createIsolatedWorkspace({ prefix: "output-blocked-" });
   const { home, workspace } = isolated;
   const run = new ClaudeSdkRuntime({

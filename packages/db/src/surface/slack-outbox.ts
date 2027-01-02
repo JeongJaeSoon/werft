@@ -125,6 +125,7 @@ import {
   titleSources,
   turnGoesOnColumns,
   turnsJoined,
+  turnsWithAnswers,
   turnUnasked,
   waitsAtSave,
   withHowItGoesOn,
@@ -1327,16 +1328,7 @@ export function createPostgresSlackOutboxStore(
           )
           .limit(limit),
       );
-      const said = await answersSaid(
-        db,
-        rows
-          .filter(
-            (row) =>
-              (row.status === "completed" && row.attemptId !== null) ||
-              (row.answeredUnsaved && !row.muted),
-          )
-          .map((row) => row.turnRowId),
-      );
+      const said = await answersSaid(db, turnsWithAnswers(rows));
       const cut = await cutTurnNotesOf(db, rows);
       const asked = await askedInOrigin(db, rows);
       return rows.map(

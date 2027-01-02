@@ -56,6 +56,24 @@ export const answeredUnsaved = (turn: SQL) => {
     ELSE false END)`;
 };
 
+/** The turns of `rows` whose answer their thread gets, if it is not muted. */
+export const turnsWithAnswers = (
+  rows: readonly {
+    turnRowId: number;
+    status: string;
+    attemptId: string | null;
+    answeredUnsaved: boolean;
+    muted: boolean;
+  }[],
+): number[] =>
+  rows
+    .filter(
+      (row) =>
+        (row.status === "completed" && row.attemptId !== null) ||
+        (row.answeredUnsaved && !row.muted),
+    )
+    .map((row) => row.turnRowId);
+
 type TurnAt = { sessionId: string; sequence: number };
 
 async function answeredRow(tx: Database, turn: TurnAt): Promise<number | null> {
