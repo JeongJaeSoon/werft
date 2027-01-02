@@ -27,9 +27,12 @@ import { slackIdentitiesQuery } from "./slack/queries.ts";
  */
 export function MissingConnections({
   agentId,
+  here = false,
   onSlack,
 }: {
   readonly agentId: string;
+  /** On the Slack tab, whose steps say it already. */
+  readonly here?: boolean;
   /** Opens the agent's Slack tab, where its app is installed. */
   readonly onSlack: () => void;
 }) {
@@ -43,9 +46,12 @@ export function MissingConnections({
   // Drawn once every read it waits on has settled, so it never grows a line.
   if (identities.isPending || github.isPending) return null;
   if (wantsApp && settings.isPending) return null;
-  const noSlack =
+  const unconnected =
     identities.isSuccess &&
     !identities.data.items.some((item) => item.status === "active");
+  // One thing at a time: Slack's own steps come before what else is missing.
+  if (here && unconnected) return null;
+  const noSlack = unconnected;
   const noGitHubApp =
     wantsApp &&
     settings.isSuccess &&

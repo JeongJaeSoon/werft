@@ -13,13 +13,15 @@ import {
   CopyButton,
   Link,
   OpenRow,
-  RowLines,
   RowList,
   RowListItem,
+  StepActions,
+  Steps,
+  type StepsItem,
   Text,
 } from "@werft-ai/ui";
 import { ExternalLink } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useRole } from "../auth/guard.tsx";
 import { ChoiceWindow } from "../components/choice-window.tsx";
@@ -54,48 +56,10 @@ export const GOOGLE_CLOUD = {
   /** The two a company that connected before slides came has not turned on. */
   slides: enable(API_HOSTS.filter((host) => host.startsWith("slides"))),
   audience: `${CLOUD}/auth/audience`,
+  scopes: `${CLOUD}/auth/scopes`,
+  clients: `${CLOUD}/auth/clients`,
   serviceAccounts: `${CLOUD}/iam-admin/serviceaccounts`,
 } as const;
-
-/** One step of something done in order, with what it opens or copies. */
-export function StepRow({
-  number,
-  title,
-  description,
-  meta,
-  action,
-}: {
-  readonly number: number;
-  readonly title: string;
-  readonly description?: string;
-  readonly meta?: ReactNode;
-  readonly action: ReactNode;
-}) {
-  const { t } = useI18n();
-  return (
-    <RowListItem className="sm:flex-nowrap">
-      <span
-        aria-hidden="true"
-        className="grid size-6 flex-none place-content-center self-start rounded-full bg-(--werft-color-tile) font-medium text-caption"
-      >
-        {number}
-      </span>
-      <RowLines className="max-sm:basis-[calc(100%-(--spacing(12)))]">
-        <Text as="span" weight="medium">
-          <span className="sr-only">{t("drive.step", { number })}. </span>
-          {title}
-        </Text>
-        {description ? (
-          <span className="text-description text-muted-foreground leading-5!">
-            {description}
-          </span>
-        ) : null}
-        {meta}
-      </RowLines>
-      <span className="flex-none max-sm:ms-9">{action}</span>
-    </RowListItem>
-  );
-}
 
 export function OutsideLink({
   href,
@@ -106,35 +70,31 @@ export function OutsideLink({
 }) {
   const { t } = useI18n();
   return (
-    <Button asChild variant="outline" size="sm">
+    <Button asChild variant="outline">
       <Link
         href={href}
         target="_blank"
-        newTabLabel={`(${t("drive.newTab")})`}
+        newTabLabel=""
+        aria-label={`${children} (${t("drive.newTab")})`}
         className="text-foreground hover:no-underline"
       >
-        {children}
+        {t("steps.open")}
         <ExternalLink aria-hidden="true" className="size-3.5" />
       </Link>
     </Button>
   );
 }
 
-export function ApisStep({ number }: { readonly number: number }) {
-  const { t } = useI18n();
-  return (
-    <StepRow
-      number={number}
-      title={t("drive.apis")}
-      description={t("drive.apis.body")}
-      action={
-        <OutsideLink href={GOOGLE_CLOUD.apis}>
-          {t("drive.apis.open")}
-        </OutsideLink>
-      }
-    />
-  );
-}
+export const apisStep = (t: ReturnType<typeof useI18n>["t"]): StepsItem => ({
+  id: "apis",
+  title: t("drive.apis"),
+  description: t("drive.apis.body"),
+  body: (
+    <StepActions>
+      <OutsideLink href={GOOGLE_CLOUD.apis}>{t("drive.apis.open")}</OutsideLink>
+    </StepActions>
+  ),
+});
 
 /** What a key's save answered, and the account it connected. */
 export type DriveConnected =
@@ -331,60 +291,68 @@ function KeyWindow({
         </Button>
       }
     >
-      <RowList variant="joined" aria-label={t("drive.key.title")}>
-        <ApisStep number={1} />
-        <StepRow
-          number={2}
-          title={t("drive.key.make")}
-          description={t("drive.key.makeBody")}
-          action={
-            <OutsideLink href={GOOGLE_CLOUD.serviceAccounts}>
-              {t("drive.key.open")}
-            </OutsideLink>
-          }
-        />
-        <StepRow
-          number={3}
-          title={t("drive.key.upload")}
-          description={t("drive.key.uploadBody")}
-          meta={
-            <span aria-live="polite" className="wrap-anywhere leading-5!">
-              {file === null
-                ? null
-                : t("drive.key.picked", { name: file.name })}
-            </span>
-          }
-          action={
-            <>
-              <input
-                ref={input}
-                type="file"
-                hidden
-                accept=".json,application/json"
-                aria-label={t("drive.key.upload")}
-                onChange={(event) => {
-                  const [picked] = event.currentTarget.files ?? [];
-                  // The same file picked again after a refusal counts too.
-                  event.currentTarget.value = "";
-                  if (picked === undefined) return;
-                  const fits = picked.size <= SERVICE_ACCOUNT_KEY_FILE_MAX;
-                  setFile(fits ? picked : null);
-                  setError(fits ? null : t("drive.key.tooLarge"));
-                }}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={save.isPending}
-                onClick={() => input.current?.click()}
-              >
-                {t(file === null ? "drive.key.pick" : "drive.key.pickAgain")}
-              </Button>
-            </>
-          }
-        />
-      </RowList>
+      <Steps
+        items={[
+          apisStep(t),
+          {
+            id: "make",
+            title: t("drive.key.make"),
+            description: t("drive.key.makeBody"),
+            body: (
+              <StepActions>
+                <OutsideLink href={GOOGLE_CLOUD.serviceAccounts}>
+                  {t("drive.key.open")}
+                </OutsideLink>
+              </StepActions>
+            ),
+          },
+          {
+            id: "upload",
+            title: t("drive.key.upload"),
+            description: t("drive.key.uploadBody"),
+            body: (
+              <>
+                <StepActions>
+                  <input
+                    ref={input}
+                    type="file"
+                    hidden
+                    accept=".json,application/json"
+                    aria-label={t("drive.key.upload")}
+                    onChange={(event) => {
+                      const [picked] = event.currentTarget.files ?? [];
+                      // The same file picked again after a refusal counts too.
+                      event.currentTarget.value = "";
+                      if (picked === undefined) return;
+                      const fits = picked.size <= SERVICE_ACCOUNT_KEY_FILE_MAX;
+                      setFile(fits ? picked : null);
+                      setError(fits ? null : t("drive.key.tooLarge"));
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={save.isPending}
+                    onClick={() => input.current?.click()}
+                  >
+                    {t(
+                      file === null ? "drive.key.pick" : "drive.key.pickAgain",
+                    )}
+                  </Button>
+                </StepActions>
+                <span
+                  aria-live="polite"
+                  className="min-w-0 empty:hidden text-description text-muted-foreground wrap-anywhere"
+                >
+                  {file === null
+                    ? null
+                    : t("drive.key.picked", { name: file.name })}
+                </span>
+              </>
+            ),
+          },
+        ]}
+      />
     </ChoiceWindow>
   );
 }

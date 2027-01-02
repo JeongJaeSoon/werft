@@ -282,6 +282,11 @@ import {
   slackApprovalsJa,
   slackApprovalsKo,
 } from "./slack-approvals.ts";
+import {
+  stepsScreensEn,
+  stepsScreensJa,
+  stepsScreensKo,
+} from "./steps-screens.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { usingAgentsEn, usingAgentsJa, usingAgentsKo } from "./using-agents.ts";
@@ -909,6 +914,7 @@ describe("i18n", () => {
         shellKo,
         authKo,
         homeKo,
+        stepsScreensKo,
         hiddenConversationsKo,
         inboxKo,
         managingTeamChangeKo,
@@ -1012,6 +1018,7 @@ describe("i18n", () => {
         shellJa,
         authJa,
         homeJa,
+        stepsScreensJa,
         hiddenConversationsJa,
         inboxJa,
         managingTeamChangeJa,
@@ -1115,6 +1122,7 @@ describe("i18n", () => {
         shellEn,
         authEn,
         homeEn,
+        stepsScreensEn,
         hiddenConversationsEn,
         inboxEn,
         managingTeamChangeEn,

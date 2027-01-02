@@ -5,13 +5,13 @@ import {
   Alert,
   AlertDescription,
   Button,
-  Code,
-  CopyButton,
+  CopyField,
+  DisabledReason,
   Field,
   FieldLabel,
-  FormActions,
   SettingInput,
-  SettingsSection,
+  StepActions,
+  Steps,
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { isGoogleDrive } from "../components/mcp-server-mark.tsx";
@@ -19,10 +19,9 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import {
-  ApisStep,
+  apisStep,
   GOOGLE_CLOUD,
   OutsideLink,
-  StepRow,
 } from "./google-drive-connect.tsx";
 import { McpServerPage } from "./settings-mcp-server.tsx";
 import {
@@ -56,6 +55,7 @@ function SignInSetup({ server }: { readonly server: ListedMcpServer }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [refusal, setRefusal] = useState<Outcome | null>(null);
+  const [filled, setFilled] = useState(false);
   const clientId = server.oauth?.client_id ?? "";
   const redirect = server.redirect_uri ?? "";
   const back = (driveSignInSaved: boolean) =>
@@ -78,132 +78,161 @@ function SignInSetup({ server }: { readonly server: ListedMcpServer }) {
     },
   );
   return (
-    <>
-      <SettingsSection
-        title={t("drive.setup.cloud")}
-        rows={
-          <>
-            <StepRow
-              number={1}
-              title={t("drive.setup.project")}
-              description={t("drive.setup.projectBody")}
-              action={
-                <OutsideLink href={GOOGLE_CLOUD.projects}>
-                  {t("drive.setup.projectOpen")}
+    <Steps
+      completedLabel={t("common.done")}
+      items={[
+        {
+          id: "project",
+          title: t("drive.setup.project"),
+          description: t("drive.setup.projectBody"),
+          body: (
+            <StepActions>
+              <OutsideLink href={GOOGLE_CLOUD.projects}>
+                {t("drive.setup.projectOpen")}
+              </OutsideLink>
+            </StepActions>
+          ),
+        },
+        apisStep(t),
+        {
+          id: "audience",
+          title: t("drive.setup.audience"),
+          description: t("drive.setup.audienceBody"),
+          body: (
+            <StepActions>
+              <OutsideLink href={GOOGLE_CLOUD.audience}>
+                {t("drive.setup.audienceOpen")}
+              </OutsideLink>
+            </StepActions>
+          ),
+        },
+        {
+          id: "scope",
+          title: t("drive.setup.scope"),
+          description: t("drive.steps.scope"),
+          body: (
+            <>
+              <StepActions>
+                <OutsideLink href={GOOGLE_CLOUD.scopes}>
+                  {t("drive.steps.scopeOpen")}
                 </OutsideLink>
-              }
-            />
-            <ApisStep number={2} />
-            <StepRow
-              number={3}
-              title={t("drive.setup.audience")}
-              description={t("drive.setup.audienceBody")}
-              action={
-                <OutsideLink href={GOOGLE_CLOUD.audience}>
-                  {t("drive.setup.audienceOpen")}
+              </StepActions>
+              <CopyField
+                value={GOOGLE_DRIVE_MCP.scope}
+                name={t("drive.steps.scopeValue")}
+                caption={t("drive.steps.scopeValue")}
+                label={t("slack.copy")}
+                copiedLabel={t("drive.share.copied")}
+              />
+            </>
+          ),
+        },
+        {
+          id: "client",
+          title: t("drive.setup.client"),
+          description: t("drive.steps.client"),
+          body: (
+            <>
+              <StepActions>
+                <OutsideLink href={GOOGLE_CLOUD.clients}>
+                  {t("drive.steps.clientOpen")}
                 </OutsideLink>
+              </StepActions>
+              <CopyField
+                value={redirect}
+                name={t("drive.steps.redirect")}
+                caption={t("drive.steps.redirect")}
+                label={t("slack.copy")}
+                copiedLabel={t("drive.share.copied")}
+              />
+            </>
+          ),
+        },
+        {
+          id: "values",
+          title: t("drive.steps.values"),
+          description: t("drive.setup.valuesBody"),
+          // The one step the server knows about.
+          state: clientId === "" ? "open" : "done",
+          body: (
+            <form
+              className="flex flex-col gap-4"
+              onInput={(event) =>
+                setFilled(
+                  [...event.currentTarget.querySelectorAll("input")].every(
+                    (input) => input.value.trim() !== "",
+                  ),
+                )
               }
-            />
-            <StepRow
-              number={4}
-              title={t("drive.setup.scope")}
-              meta={
-                <Code className="w-fit wrap-anywhere leading-5!">
-                  {GOOGLE_DRIVE_MCP.scope}
-                </Code>
-              }
-              action={
-                <CopyButton
-                  value={GOOGLE_DRIVE_MCP.scope}
-                  label={t("drive.setup.scopeCopy")}
-                  copiedLabel={t("drive.share.copied")}
-                  variant="outline"
-                  size="sm"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (save.isPending) return;
+                const form = new FormData(event.currentTarget);
+                setRefusal(null);
+                save.mutate(
+                  {
+                    client_id: String(form.get("client_id")).trim(),
+                    client_secret: String(form.get("client_secret")),
+                  },
+                  // The settled write and its secret leave the mutation cache.
+                  { onSettled: () => save.reset() },
+                );
+              }}
+            >
+              {clientId === "" ? null : (
+                <Alert variant="amber">
+                  <AlertDescription>
+                    {t("drive.setup.replaces")}
+                  </AlertDescription>
+                </Alert>
+              )}
+              <OutcomeLine outcome={refusal} live />
+              <Field>
+                <FieldLabel>{t("drive.setup.clientId")}</FieldLabel>
+                <SettingInput
+                  kind="text"
+                  name="client_id"
+                  required
+                  maxLength={512}
+                  autoComplete="off"
+                  defaultValue={clientId}
                 />
-              }
-            />
-            <StepRow
-              number={5}
-              title={t("drive.setup.client")}
-              description={t("drive.setup.clientBody")}
-              meta={
-                <Code className="w-fit wrap-anywhere leading-5!">
-                  {redirect}
-                </Code>
-              }
-              action={
-                <CopyButton
-                  value={redirect}
-                  label={t("drive.setup.redirectCopy")}
-                  copiedLabel={t("drive.share.copied")}
-                  variant="outline"
-                  size="sm"
+              </Field>
+              <Field>
+                <FieldLabel>{t("drive.setup.clientSecret")}</FieldLabel>
+                <SettingInput
+                  kind="secret"
+                  name="client_secret"
+                  required
+                  minLength={8}
+                  maxLength={16 * 1024}
+                  autoComplete="off"
                 />
-              }
-            />
-          </>
-        }
-      />
-      <SettingsSection
-        title={t("drive.setup.values")}
-        description={t("drive.setup.valuesBody")}
-        box
-      >
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (save.isPending) return;
-            const form = new FormData(event.currentTarget);
-            setRefusal(null);
-            save.mutate(
-              {
-                client_id: String(form.get("client_id")).trim(),
-                client_secret: String(form.get("client_secret")),
-              },
-              // The settled write and its secret leave the mutation cache.
-              { onSettled: () => save.reset() },
-            );
-          }}
-        >
-          {clientId === "" ? null : (
-            <Alert variant="amber">
-              <AlertDescription>{t("drive.setup.replaces")}</AlertDescription>
-            </Alert>
-          )}
-          <OutcomeLine outcome={refusal} live />
-          <Field>
-            <FieldLabel>{t("drive.setup.clientId")}</FieldLabel>
-            <SettingInput
-              kind="text"
-              name="client_id"
-              required
-              maxLength={512}
-              autoComplete="off"
-              defaultValue={clientId}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>{t("drive.setup.clientSecret")}</FieldLabel>
-            <SettingInput
-              kind="secret"
-              name="client_secret"
-              required
-              minLength={8}
-              maxLength={16 * 1024}
-              autoComplete="off"
-            />
-          </Field>
-          <FormActions>
-            <Button type="button" variant="outline" onClick={() => back(false)}>
-              {t("common.cancel")}
-            </Button>
-            <Button type="submit" aria-disabled={save.isPending || undefined}>
-              {t(save.isPending ? "settings.saving" : "settings.save")}
-            </Button>
-          </FormActions>
-        </form>
-      </SettingsSection>
-    </>
+              </Field>
+              <StepActions>
+                <DisabledReason
+                  mode="control"
+                  reason={filled ? undefined : t("drive.steps.missing")}
+                >
+                  <Button
+                    type="submit"
+                    aria-disabled={save.isPending || undefined}
+                  >
+                    {t(save.isPending ? "settings.saving" : "settings.save")}
+                  </Button>
+                </DisabledReason>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => back(false)}
+                >
+                  {t("common.cancel")}
+                </Button>
+              </StepActions>
+            </form>
+          ),
+        },
+      ]}
+    />
   );
 }

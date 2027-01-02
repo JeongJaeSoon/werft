@@ -312,7 +312,7 @@ export function SessionStepList({
       data-slot="session-steps"
       className="flex min-w-0 flex-col"
     >
-      <h2 id={titleId} className="m-0 mt-1 mb-1 font-medium text-control">
+      <h2 id={titleId} className="m-0 mb-1 font-medium text-control leading-5">
         {t("session.steps.title")}
       </h2>
       {steps.steps.length === 0 ? (

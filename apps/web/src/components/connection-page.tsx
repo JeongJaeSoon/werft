@@ -9,7 +9,7 @@ import {
 } from "@werft-ai/ui";
 import { createContext, type ReactNode, useContext, useId } from "react";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import { PartSections } from "../menu/parts.tsx";
+import { PartSections, usePart } from "../menu/parts.tsx";
 import { LandOnHash } from "../routes/agent-detail/placement.tsx";
 import { SECTIONS } from "../routes/workspace-settings.tsx";
 import { Advanced } from "./advanced.tsx";
@@ -25,6 +25,8 @@ interface Slot {
 export interface ConnectionPageProps {
   /** What stops the connection; its state stands on the page's head. */
   readonly status?: ReactNode;
+  /** What is left to do, in order, before the connection works. */
+  readonly steps?: ReactNode;
   /** What agents reach through it: channels, repositories, tools. */
   readonly target?: Slot | false | null;
   readonly features?: Slot | false | null;
@@ -126,12 +128,14 @@ export function ConnectionParts({
  */
 export function ConnectionPage({
   status,
+  steps,
   target,
   advanced,
   danger,
   ...slots
 }: ConnectionPageProps) {
   const { t } = useI18n();
+  const at = usePart();
   const all = { target, advanced, danger, ...slots };
   const shown = ORDER.flatMap((name) => {
     const slot = all[name];
@@ -143,6 +147,10 @@ export function ConnectionPage({
     <div className={SECTIONS}>
       <LandOnHash />
       {status}
+      {/* On the first of a page's parts; hidden on the others, not lost. */}
+      {steps ? (
+        <div hidden={at !== null && at.part !== at.parts[0]}>{steps}</div>
+      ) : null}
       <PartSections
         sections={shown.map(({ name, id, title, body }) => [
           id,

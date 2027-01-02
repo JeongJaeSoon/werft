@@ -94,7 +94,12 @@ const PARTS = {
             "slack-addresses",
           ],
         },
-        { id: "slack-advanced", label: "connection.advanced" },
+        {
+          id: "slack-advanced",
+          label: "connection.advanced",
+          // There without the apps' section too, before the first app.
+          within: ["slack-token", "slack-addresses"],
+        },
         { id: "slack-danger", label: "workspace.danger" },
       ],
     },

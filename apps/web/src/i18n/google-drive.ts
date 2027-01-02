@@ -137,7 +137,6 @@ export const googleDriveKo = {
   "drive.setup": "Google 로그인 준비",
   "drive.setup.body":
     "처음 한 번만 합니다. Google Cloud 설정 권한이 필요합니다.",
-  "drive.setup.cloud": "1. Google Cloud에서 준비",
   "drive.setup.project": "프로젝트를 고르거나 새로 만듭니다",
   "drive.setup.projectBody": "이미 쓰는 프로젝트가 있으면 그것으로 됩니다.",
   "drive.setup.projectOpen": "프로젝트 열기",
@@ -146,12 +145,7 @@ export const googleDriveKo = {
     "회사 사람만 로그인할 수 있고, Google의 심사를 받지 않아도 됩니다. Google Workspace를 쓰는 회사의 프로젝트에서 고를 수 있습니다.",
   "drive.setup.audienceOpen": "동의 화면 열기",
   "drive.setup.scope": "권한 범위를 추가합니다",
-  "drive.setup.scopeCopy": "권한 범위 복사",
   "drive.setup.client": "OAuth 클라이언트 ID를 만듭니다",
-  "drive.setup.clientBody":
-    "유형은 ‘웹 애플리케이션’을 고르고 ‘Use this client for an AI-powered agent’를 켭니다. 켜지 않으면 Google이 연결을 거절합니다. ‘승인된 리디렉션 URI’에는 이 주소를 붙여 넣습니다.",
-  "drive.setup.redirectCopy": "리디렉션 주소 복사",
-  "drive.setup.values": "2. 클라이언트 정보 입력",
   "drive.setup.valuesBody":
     "5단계에서 만든 값을 붙여 넣습니다. 비밀번호는 저장한 뒤 다시 보이지 않습니다.",
   "drive.setup.replaces":
@@ -160,7 +154,6 @@ export const googleDriveKo = {
   "drive.setup.clientSecret": "클라이언트 보안 비밀번호",
   "drive.setup.saved":
     "Google 로그인을 준비했습니다. 이제 계정을 연결할 수 있습니다.",
-  "drive.step": "{number}단계",
   "drive.newTab": "새 탭",
   "drive.range": "허용 범위",
   "drive.range.body":
@@ -322,7 +315,6 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.setup": "Set up Google sign-in",
   "drive.setup.body":
     "You do this once. It needs permission to change Google Cloud settings.",
-  "drive.setup.cloud": "1. In Google Cloud",
   "drive.setup.project": "Pick a project or make a new one",
   "drive.setup.projectBody": "One you already use will do.",
   "drive.setup.projectOpen": "Open projects",
@@ -332,12 +324,7 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
     "Only people in your company can sign in, and Google needs no review. It can be picked in a project of a company that uses Google Workspace.",
   "drive.setup.audienceOpen": "Open consent screen",
   "drive.setup.scope": "Add the scope",
-  "drive.setup.scopeCopy": "Copy scope",
   "drive.setup.client": "Create an OAuth client ID",
-  "drive.setup.clientBody":
-    "Pick “Web application” and turn on “Use this client for an AI-powered agent”. Google refuses the connection without it. Paste this address under “Authorized redirect URIs”.",
-  "drive.setup.redirectCopy": "Copy redirect address",
-  "drive.setup.values": "2. Enter the client",
   "drive.setup.valuesBody":
     "Paste the values made in step 5. The secret is never shown again once saved.",
   "drive.setup.replaces":
@@ -346,7 +333,6 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.setup.clientSecret": "Client secret",
   "drive.setup.saved":
     "Google sign-in is set up. You can connect accounts now.",
-  "drive.step": "Step {number}",
   "drive.newTab": "new tab",
   "drive.range": "What is allowed",
   "drive.range.body":
@@ -513,7 +499,6 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
   "drive.setup": "Googleログインの準備",
   "drive.setup.body":
     "最初に一度だけ行います。Google Cloudの設定権限が必要です。",
-  "drive.setup.cloud": "1. Google Cloudでの準備",
   "drive.setup.project": "プロジェクトを選ぶか、新しく作ります",
   "drive.setup.projectBody":
     "すでに使っているプロジェクトがあれば、それで構いません。",
@@ -523,12 +508,7 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
     "会社の人だけがログインでき、Googleの審査を受ける必要もありません。Google Workspaceを使う会社のプロジェクトで選べます。",
   "drive.setup.audienceOpen": "同意画面を開く",
   "drive.setup.scope": "スコープを追加します",
-  "drive.setup.scopeCopy": "スコープをコピー",
   "drive.setup.client": "OAuthクライアントIDを作ります",
-  "drive.setup.clientBody":
-    "種類は「ウェブ アプリケーション」を選び、「Use this client for an AI-powered agent」をオンにします。オンにしないとGoogleが接続を拒否します。「承認済みのリダイレクト URI」にはこのアドレスを貼り付けます。",
-  "drive.setup.redirectCopy": "リダイレクト先をコピー",
-  "drive.setup.values": "2. クライアント情報の入力",
   "drive.setup.valuesBody":
     "手順5で作った値を貼り付けます。シークレットは保存した後はもう表示されません。",
   "drive.setup.replaces":
@@ -537,7 +517,6 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
   "drive.setup.clientSecret": "クライアント シークレット",
   "drive.setup.saved":
     "Googleログインを準備しました。アカウントを接続できます。",
-  "drive.step": "手順{number}",
   "drive.newTab": "新しいタブ",
   "drive.range": "許可する範囲",
   "drive.range.body":

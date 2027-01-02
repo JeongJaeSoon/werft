@@ -415,7 +415,11 @@ function AgentView({
       <OwnerlessAlert agent={agent} onAdmins={() => open("permissions")} />
       {manages ? <DepartedRequesterSessions agentId={agent.id} /> : null}
       {manages && agent.status !== "archived" ? (
-        <MissingConnections agentId={agent.id} onSlack={() => open("slack")} />
+        <MissingConnections
+          agentId={agent.id}
+          here={tab === "slack"}
+          onSlack={() => open("slack")}
+        />
       ) : null}
       {manages && !published(agent) && agent.status !== "archived" ? (
         <UnpublishedAlert detail={detail} activation={activation} />

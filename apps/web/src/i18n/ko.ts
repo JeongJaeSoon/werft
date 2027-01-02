@@ -88,6 +88,7 @@ import { skillRepositorySkillsKo } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
 import { slackApprovalsKo } from "./slack-approvals.ts";
+import { stepsScreensKo } from "./steps-screens.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
 import { usingAgentsKo } from "./using-agents.ts";
@@ -506,6 +507,7 @@ export const ko = {
   ...shellKo,
   ...authKo,
   ...homeKo,
+  ...stepsScreensKo,
   ...inboxKo,
   ...managingTeamChangeKo,
   ...membersKo,

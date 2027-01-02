@@ -218,6 +218,11 @@ const openSettings = async (
   return screen.findByRole("dialog", { name: `${channel} · 채널 설정` });
 };
 
+/** One of the steps to an agent in Slack, by its name. */
+const step = async (name: string) =>
+  (await screen.findByText(name)).closest("li") as HTMLElement;
+const HOME_STEP = "홈 채널 지정하기";
+
 describe("Slack management", () => {
   test("a failed read asks again for that query only and saves nothing", async () => {
     let down = true;
@@ -320,8 +325,12 @@ describe("Slack management", () => {
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [] }),
     });
     const user = await setupUser();
-    await screen.findByRole("heading", { name: "홈 채널 지정" });
-    // Channels and basic settings wait for the home; the app sections stay.
+    const home = await step(HOME_STEP);
+    // Slack has not checked the address, yet a home can be picked.
+    expect(home.dataset.state).toBe("open");
+    // The step stands in for the channels; what else can be set stays below it.
+    expect(screen.queryByRole("region", { name: "채널" })).toBeNull();
+    expect(await screen.findByRole("region", { name: "기능" })).toBeDefined();
     expect(screen.queryByText("허용한 봇") === null).toBe(true);
     expect(screen.queryByRole("button", { name: "채널 추가" })).toBeNull();
     expect(screen.queryByText("연결된 채널이 없습니다")).toBeNull();
@@ -398,13 +407,9 @@ describe("Slack management", () => {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [] }),
     });
-    const heading = await screen.findByRole("heading", {
-      name: "홈 채널 지정",
-    });
-    const section = heading.closest("section") as HTMLElement;
-    expect(
-      within(section).getByText("담당 팀 밖 사람도 이 채널의 답을 읽습니다."),
-    ).toBeDefined();
+    expect((await step(HOME_STEP)).textContent).toContain(
+      "담당 팀 밖 사람도 이 채널의 답을 읽습니다.",
+    );
   });
 
   test.each([
@@ -2452,9 +2457,11 @@ describe("Slack management", () => {
     expect(document.body.textContent).toContain(
       "지금 설정(sha256:rel-1)으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나",
     );
+    // This agent is off, so the way on starts with turning it on.
+    expect(screen.getByText("Slack 앱 설치하기")).toBeDefined();
     expect(
-      screen.getByRole("button", { name: "Slack 앱 만들고 설치" }),
-    ).toBeDefined();
+      screen.getByRole("link", { name: "개요 열기" }).getAttribute("href"),
+    ).toBe(`/agents/${AGENT_ID}`);
   });
 
   test("blocks creating the app without a config token and links an owner to the workspace Slack settings", async () => {
@@ -2463,19 +2470,13 @@ describe("Slack management", () => {
       [`GET ${PATH}/slack/app`]: () =>
         json(200, appResponse(null, [], "unset")),
     });
-    const create = await screen.findByRole("button", {
-      name: "Slack 앱 만들고 설치",
+    const link = await screen.findByRole("link", {
+      name: "워크스페이스의 Slack 설정 열기",
     });
-    expect((create as HTMLButtonElement).disabled).toBe(true);
-    const reason = screen.getByText(
-      "워크스페이스에 App Configuration Token이 등록되지 않아 앱을 만들 수 없습니다.",
-    );
-    expect(create.getAttribute("aria-describedby")).toContain(
-      reason.closest("[id]")?.id ?? "missing",
-    );
-    const link = screen.getByRole("link", {
-      name: "워크스페이스의 Slack 설정에서 토큰 등록",
-    });
+    expect(link.closest("li")?.getAttribute("aria-current")).toBe("step");
+    expect(
+      screen.queryByRole("button", { name: "Slack 앱 만들고 설치" }),
+    ).toBeNull();
     expect(link.getAttribute("href")).toBe(
       "/settings/workspace/integrations/slack",
     );
@@ -2503,20 +2504,16 @@ describe("Slack management", () => {
       [`GET ${PATH}/slack/app`]: () =>
         json(200, appResponse(null, [], "needs_reentry")),
     });
-    const create = await screen.findByRole("button", {
-      name: "Slack 앱 만들고 설치",
-    });
-    expect((create as HTMLButtonElement).disabled).toBe(true);
-    const reason = screen.getByText(
-      "워크스페이스에 저장된 토큰을 사용할 수 없어 앱을 만들 수 없습니다.",
-    ).parentElement;
-    expect(reason?.textContent).toContain("오너에게 토큰 등록을 요청하세요.");
-    expect(create.getAttribute("aria-describedby")).toBe(reason?.id ?? "");
+    const reason = (
+      await screen.findByText(
+        "워크스페이스에 저장된 토큰을 사용할 수 없어 앱을 만들 수 없습니다.",
+      )
+    ).closest("li") as HTMLElement;
+    expect(reason.textContent).toContain("오너에게 토큰 등록을 요청하세요.");
     expect(
-      screen.queryByRole("link", {
-        name: "워크스페이스의 Slack 설정에서 토큰 등록",
-      }),
+      screen.queryByRole("button", { name: "Slack 앱 만들고 설치" }),
     ).toBeNull();
+    expect(within(reason).queryByRole("link")).toBeNull();
   });
 
   test("a failed app read claims neither no app nor a missing token", async () => {
@@ -2556,7 +2553,7 @@ describe("Slack management", () => {
     expect(screen.queryByRole("region", { name: "앱 생성 토큰" })).toBeNull();
     down = false;
     await user.click(within(app).getByRole("button", { name: "새로고침" }));
-    await within(app).findByText("이 에이전트의 Slack 앱이 아직 없습니다.");
+    await step("Slack 앱 설치하기");
   });
 
   test("does not block installing an app that already exists when the token is unset", async () => {
@@ -3087,17 +3084,11 @@ describe("Slack management", () => {
       },
     });
     const user = await setupUser();
-    const channels = await screen.findByRole("region", {
-      name: "홈 채널 지정",
-    });
-    const lock = await within(channels).findByRole("group", {
-      name: LOCK,
-    });
+    const lock = await step("수신 주소 확인하기");
+    expect(lock.getAttribute("aria-current")).toBe("step");
     // Nothing to pick with until Slack checks.
-    expect(within(channels).queryByText("홈 채널 고르기")).toBeNull();
-    expect(lock.closest("[inert]")).toBeNull();
-    expect(within(channels).queryByRole("alert")).toBeNull();
-    expect(screen.getAllByText(LOCK)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "홈 채널 고르기" })).toBeNull();
+    expect(screen.queryByText(LOCK)).toBeNull();
     // Slack's own page is the second way, beside the card's Recheck.
     const open = within(lock).getByRole("link", {
       name: /Event Subscriptions 열기/,
@@ -3110,23 +3101,20 @@ describe("Slack management", () => {
       "noopener",
       "noreferrer",
     ]);
-    const recheck = within(lock).getByRole("button", { name: "다시 확인" });
-    expect(recheck.closest("[inert]")).toBeNull();
-    await user.click(recheck);
+    await user.click(within(lock).getByRole("button", { name: "다시 확인" }));
     expect(posts).toEqual(["recheck"]);
-    await waitFor(() =>
-      expect(within(channels).queryByRole("group")).toBeNull(),
-    );
-    // Said where it was asked, after the lock has gone.
-    const done = await within(channels).findByText(
+    // Said by the step it opened.
+    const home = await step(HOME_STEP);
+    const done = await within(home).findByText(
       "Slack이 Request URL을 확인했습니다.",
     );
     await waitFor(() => expect(document.activeElement === done).toBe(true));
     expect(
       screen.getByRole("region", { name: "앱" }).textContent,
     ).not.toContain("확인했습니다");
-    const pick = await within(channels).findByText("홈 채널 고르기");
-    expect(pick.closest("[inert]")).toBeNull();
+    expect(
+      within(home).getByRole("button", { name: "홈 채널 고르기" }),
+    ).toBeDefined();
   });
 
   test("the notice's Recheck is the app section's: one request, both wait, its failure stays in the notice", async () => {
@@ -3189,11 +3177,7 @@ describe("Slack management", () => {
         }),
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [] }),
     });
-    const lock = await within(
-      await screen.findByRole("region", { name: "홈 채널 지정" }),
-    ).findByRole("group", {
-      name: LOCK,
-    });
+    const lock = await step("수신 주소 확인하기");
     // Without an address there is nothing to send again, here or in the app.
     expect(screen.queryAllByRole("button", { name: "다시 확인" })).toHaveLength(
       0,
@@ -4059,11 +4043,11 @@ describe("Slack management", () => {
       }),
     );
     expect(await screen.findByText("Slack 앱을 삭제했습니다.")).toBeDefined();
-    expect(
-      await within(screen.getByRole("region", { name: "앱" })).findByText(
-        "이 에이전트의 Slack 앱이 아직 없습니다.",
-      ),
-    ).toBeDefined();
+    // With no app left the way to one is all there is.
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "앱" })).toBeNull(),
+    );
+    expect(await step("Slack 앱 설치하기")).toBeDefined();
   });
 
   test.each([
@@ -5889,14 +5873,13 @@ describe("Slack emergency stop", () => {
     });
     const table = await screen.findByRole("list", { name: "승인 대기" });
     expect(await within(table).findByText("#general")).toBeDefined();
-    // The home step still leads: its hint and button, and nothing past it.
-    const section = table.closest("section") as HTMLElement;
+    // In the step that picks the home, with what can be decided about it.
+    const home = await step(HOME_STEP);
+    expect(home.contains(table)).toBe(true);
+    for (const name of ["채널 승인: #general", "채널 거절: #general"])
+      expect(within(table).getByRole("button", { name })).toBeDefined();
     expect(
-      within(section).getByRole("heading", { name: "채널" }),
-    ).toBeDefined();
-    expect(within(section).getByText(/홈 채널을 먼저 고르세요/)).toBeDefined();
-    expect(
-      within(section).getByRole("button", { name: "홈 채널 고르기" }),
+      within(home).getByRole("button", { name: "홈 채널 고르기" }),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "채널 추가" })).toBeNull();
     expect(screen.queryByText("허용한 봇") === null).toBe(true);

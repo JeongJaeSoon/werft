@@ -339,7 +339,7 @@ export function SessionRecord({
       data-slot="session-record"
       className="mt-6 flex min-w-0 flex-col"
     >
-      <h2 id={titleId} className="m-0 mt-1 mb-1 font-medium text-control">
+      <h2 id={titleId} className="m-0 mb-1 font-medium text-control leading-5">
         {t("session.record.title")}
       </h2>
       {rows.length === 0 ? (
