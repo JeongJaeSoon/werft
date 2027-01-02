@@ -32,12 +32,11 @@ import {
 } from "../schema.ts";
 import {
   insertPrincipalReceipt,
-  keepNumbersByName,
   lockSettingsGeneration,
   repositoryNetworkOf,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { removeRepositoryRow } from "./setting-section.ts";
+import { keepNumbersByName, removeRepositoryRow } from "./setting-section.ts";
 
 type Row = typeof catalogRepositories.$inferSelect;
 

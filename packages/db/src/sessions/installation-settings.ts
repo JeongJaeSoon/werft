@@ -159,7 +159,9 @@ const nameKey = ({ owner, name }: { owner: string; name: string }) =>
  * name is numbered, the others ask GitHub: one was registered again, for what
  * has the name now.
  */
-async function numbersByName(tx: Database): Promise<Map<string, number>> {
+export async function numbersByName(
+  tx: Database,
+): Promise<Map<string, number>> {
   const rows = await tx
     .select({
       id: catalogRepositories.id,
@@ -198,20 +200,6 @@ async function numbersByName(tx: Database): Promise<Map<string, number>> {
         : [[row.id, githubId] as const];
     }),
   );
-}
-
-/**
- * Writes those numbers on the repositories' own rows. Before every write that
- * changes which repository the console App's row of a name is, or adds or
- * removes a row, so that none changes a number once known.
- */
-export async function keepNumbersByName(tx: Database): Promise<void> {
-  for (const [id, githubId] of await numbersByName(tx)) {
-    await tx
-      .update(catalogRepositories)
-      .set({ githubRepositoryId: githubId })
-      .where(eq(catalogRepositories.id, id));
-  }
 }
 
 export function createPostgresInstallationSettingsStore(

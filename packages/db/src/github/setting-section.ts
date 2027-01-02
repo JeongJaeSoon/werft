@@ -18,7 +18,7 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { requestAuditOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { catalogRepositories, githubWorkspaceSettings } from "../schema.ts";
-import { keepNumbersByName, sealedLast4 } from "../sessions/index.ts";
+import { numbersByName, sealedLast4 } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { createPostgresGitHubSettingsStore } from "./github-settings.ts";
 
@@ -41,6 +41,20 @@ export function repositoryEntryOf(row: RepositoryRow): unknown {
 /** Every row, removed ones too: an id is never used again. */
 export async function repositoryRowsIn(tx: Database): Promise<RepositoryRow[]> {
   return tx.select().from(catalogRepositories);
+}
+
+/**
+ * Writes the numbers of `numbersByName` on the repositories' own rows. Before
+ * every write that changes which repository the console App's row of a name is,
+ * or adds or removes a row, so that none changes a number once known.
+ */
+export async function keepNumbersByName(tx: Database): Promise<void> {
+  for (const [id, githubId] of await numbersByName(tx)) {
+    await tx
+      .update(catalogRepositories)
+      .set({ githubRepositoryId: githubId })
+      .where(eq(catalogRepositories.id, id));
+  }
 }
 
 export async function insertRepositoryRow(

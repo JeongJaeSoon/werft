@@ -1,7 +1,7 @@
 export { lockInstallationConfig } from "../installation-config-lock.ts";
 export {
-  keepNumbersByName,
   lockSettingsGeneration,
+  numbersByName,
   repositoryNetworkOf,
   secretOwnerWorkspace,
 } from "../installation-settings.ts";
