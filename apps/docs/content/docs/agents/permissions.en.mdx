@@ -41,6 +41,14 @@ Do not leave what must be stopped to the classifier.
 - **Branches**: [protect the default branch and any other branch that matters](/integrations/github#default-branch-protection) with a GitHub ruleset.
 - **MCP tools that write where other people read**: leave tools that write to a wiki, an issue or a message off, or [block](/agents/mcp-servers#per-tool-permissions) them for that agent only.
 
+### Public and private repositories [#repository-visibility]
+
+The classifier takes a repository for private only when GitHub says so, and one it could not check for public.
+
+- When you make a repository public while an agent works, Werft knows within 2 minutes. From then on, shell commands and GitHub tools are judged as for a public repository. A call judged before that does not run: it goes back to be judged again.
+- When you add a repository to the agent, or to those the workspace allows, the next call counts it too. You do not have to stop the work or start a new session.
+- GitHub tools skip the classifier only while every repository the agent can use is private. With one public repository, they are judged like any other tool.
+
 ### Auto mode allow rules [#allow-rules]
 
 When the classifier keeps blocking routine work, a workspace owner writes **Auto mode allow rules**. The classifier treats the work a rule describes as allowed when it decides. It gets each rule as written: Werft adds nothing and changes nothing.

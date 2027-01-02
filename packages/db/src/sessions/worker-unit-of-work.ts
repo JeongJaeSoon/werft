@@ -44,6 +44,7 @@ import {
   type FailResumeResult,
   type FinalizeInput,
   type FinalizeResult,
+  leftUnclaimed,
   type NextInputInput,
   type NextInputPendingInput,
   type NextInputResult,
@@ -945,11 +946,9 @@ function versionUnknownHere(
  * else — the session bound, paused, spent, awaiting its restore backoff, or the
  * launch already asked to go — is left to the ordinary "nothing to claim".
  *
- * With several API replicas, the one that answers could fail a session
- * another would run. So only a host that has read the database's settings
- * generation gives up; any other answers "nothing to claim" and writes
- * nothing, leaving the existing failure count as the net. A blocked ceiling
- * is the exception: its row says the same to every replica.
+ * With several API replicas, the one that answers could fail a session another
+ * would run. So only a host that has read the database's settings generation
+ * gives up, and one that cannot read the credential only if `leftUnclaimed`.
  *
  * A model that left its connection's list is the one cause that keeps what
  * was queued: listing it again is all the session needs, and its next input
@@ -990,7 +989,8 @@ async function giveUpOnCatalogMismatch(
     // session during a rolling upgrade, not a catalog mismatch: it is left
     // for a replica that runs it.
     versionUnknownHere(session, runnable) ||
-    input.unsettledConnectionIds.has(specConnectionId(session) ?? "") ||
+    (!leftUnclaimed(launch.lastLaunchError) &&
+      input.unsettledConnectionIds.has(specConnectionId(session) ?? "")) ||
     (session.repositoryId !== null &&
       input.unsettledRepositoryIds.has(session.repositoryId))
   ) {
@@ -1933,7 +1933,7 @@ export function createPostgresWorkerUnitOfWork(
         if (handoff === "other_memory") {
           return { ...none, draining: true as const };
         }
-        const { delivered, memory, preface } = handoff;
+        const { delivered, memory, told } = handoff;
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
           await recordCutOff(tx, turn.id, delivered);
@@ -2008,7 +2008,7 @@ export function createPostgresWorkerUnitOfWork(
             traceContext: turn.traceContext,
             ...(redelivery ? {} : { queuedAt: turn.createdAt }),
             ...(await memoryHandedTo(tx, turn, memory)),
-            ...(preface === undefined ? {} : { preface }),
+            ...told,
             refusedCalls: await standingRefusals(tx, turn),
           },
         };

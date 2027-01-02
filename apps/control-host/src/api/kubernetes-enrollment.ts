@@ -75,24 +75,42 @@ function signed(
   }
 }
 
-/** The runtime's service account, by the API's own: `<release>-api` names `<release>-conversation-runtime`. */
-export function runtimeAccountOf(apiAccount: string): string | null {
+/** Whose Pods may ask, and with a token made out to whom. */
+export type PodSeat = {
+  audience: string;
+  /** The installation's component, which names the Pods' service account. */
+  component: string;
+  /** Where those Pods run; the API's own namespace when absent. */
+  namespaces?: readonly string[];
+};
+
+export const RUNTIME_SEAT: PodSeat = {
+  audience: CONVERSATION_RUNTIME_ENROLL_AUDIENCE,
+  component: "conversation-runtime",
+};
+
+/** A component's service account, by the API's own: `<release>-api` names `<release>-<component>`. */
+export function accountOf(
+  apiAccount: string,
+  component: string,
+): string | null {
   return apiAccount.endsWith("-api")
-    ? `${apiAccount.slice(0, -"-api".length)}-conversation-runtime`
+    ? `${apiAccount.slice(0, -"-api".length)}-${component}`
     : null;
 }
 
 /**
- * Whether `token` is the cluster's word that a conversation runtime's Pod
- * of this installation is asking: signed by one of `keys`, issued by the
- * issuer of the API's own token, made out to enrolment alone, not run out,
- * for the runtime's service account in the API's namespace, and bound to a
- * Pod. The Pod's name is the seat. `unknown_key`: no key has its id.
+ * Whether `token` is the cluster's word that a Pod of `seat` in this
+ * installation is asking: signed by one of `keys`, issued by the issuer of
+ * the API's own token, made out to that seat's enrolment alone, not run out,
+ * for the seat's service account in a namespace of its own, and bound to a
+ * Pod, whose name is the answer's. `unknown_key`: no key has its id.
  */
-export function verifyRuntimeServiceAccountToken(input: {
+export function verifyServiceAccountToken(input: {
   token: string;
   keys: readonly SigningKey[];
   own: KubernetesIdentity;
+  seat: PodSeat;
   now: Date;
 }): RuntimeTokenVerdict | "unknown_key" {
   const [head, body, signature, ...rest] = input.token.split(".");
@@ -123,10 +141,7 @@ export function verifyRuntimeServiceAccountToken(input: {
   }
   if (claims.iss !== input.own.issuer) return { ok: false, reason: "issuer" };
   const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (
-    audiences.length !== 1 ||
-    audiences[0] !== CONVERSATION_RUNTIME_ENROLL_AUDIENCE
-  ) {
+  if (audiences.length !== 1 || audiences[0] !== input.seat.audience) {
     return { ok: false, reason: "audience" };
   }
   if (
@@ -136,10 +151,12 @@ export function verifyRuntimeServiceAccountToken(input: {
     return { ok: false, reason: "expired" };
   }
   const kubernetes = record(claims["kubernetes.io"]);
-  const account = runtimeAccountOf(input.own.account);
+  const account = accountOf(input.own.account, input.seat.component);
+  const namespaces = input.seat.namespaces ?? [input.own.namespace];
   if (
     account === null ||
-    kubernetes.namespace !== input.own.namespace ||
+    typeof kubernetes.namespace !== "string" ||
+    !namespaces.includes(kubernetes.namespace) ||
     record(kubernetes.serviceaccount).name !== account
   ) {
     return { ok: false, reason: "account" };
@@ -166,12 +183,14 @@ export type RuntimeTokenCheck = (
 ) => Promise<RuntimeTokenVerdict | SigningKeysUnavailable>;
 
 /**
- * Checks a runtime's service account token against the cluster's signing
- * keys, read with the API's own token and kept in memory; a key id not
- * among them has them read again.
+ * Checks a Pod's service account token against the cluster's signing keys,
+ * read with the API's own token and kept in memory; a key id not among them
+ * has them read again.
  */
 export function createKubernetesEnrollment(deps: {
   own: KubernetesIdentity;
+  /** The conversation runtime's unless given. */
+  seat?: PodSeat;
   /** The cluster's signing keys now. */
   readKeys: () => Promise<readonly SigningKey[] | SigningKeysUnavailable>;
   now?: () => Date;
@@ -199,10 +218,11 @@ export function createKubernetesEnrollment(deps: {
   };
   return async (token) => {
     const check = (known: readonly SigningKey[]) =>
-      verifyRuntimeServiceAccountToken({
+      verifyServiceAccountToken({
         token,
         keys: known,
         own: deps.own,
+        seat: deps.seat ?? RUNTIME_SEAT,
         now: now(),
       });
     const known = keys ?? (await read());
@@ -227,6 +247,7 @@ export function createKubernetesEnrollment(deps: {
  */
 export function kubernetesEnrollmentFromServiceAccount(
   dir = SERVICE_ACCOUNT_DIR,
+  seat = RUNTIME_SEAT,
 ): RuntimeTokenCheck | null {
   const ownToken = () => readFile(`${dir}/token`, "utf8");
   let claims: Record<string, unknown> | null;
@@ -250,6 +271,7 @@ export function kubernetesEnrollmentFromServiceAccount(
   }
   return createKubernetesEnrollment({
     own: { issuer, namespace, account },
+    seat,
     async readKeys() {
       let response: Response;
       try {

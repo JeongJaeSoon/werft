@@ -48,8 +48,8 @@ export class WorkspaceLimitReached extends PublishFailure {
 }
 
 /**
- * The transcript is past `TRANSCRIPT_LIMITS`. It only grows, so this too
- * outlives the publish: it is reported under its own reason, which keeps the
+ * The transcript is past `TRANSCRIPT_LIMITS`. Nothing but another turn could
+ * shorten it, so this too outlives the publish: it is reported under its own reason, which keeps the
  * session from taking new turns, rather than as `publish_failed`.
  */
 export class TranscriptLimitReached extends PublishFailure {

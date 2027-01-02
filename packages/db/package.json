@@ -57,6 +57,7 @@
     "./testing/slack-acceptance": "./src/testing/slack-acceptance.ts",
     "./testing/spec-pins": "./src/testing/spec-pins.ts",
     "./testing/topic-turn-rows": "./src/testing/topic-turn-rows.ts",
+    "./testing/turn-events": "./src/testing/turn-events.ts",
     "./testing/turn-permit": "./src/testing/turn-permit.ts",
     "./testing/waits": "./src/testing/waits.ts",
     "./testing/web-address-key": "./src/testing/web-address-key.ts"

@@ -929,6 +929,15 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     actor: "werft",
   }),
 
+  // A turn that gave its answer before the work behind it was saved.
+  TURN_ANSWER_NOT_SAVED: told("internal", {
+    type: "werft_unavailable",
+    message:
+      "The turn gave its answer, but the work behind it could not be saved. Files it changed or named may be gone. What it did outside the workspace stands.",
+    next: ["check_first"],
+    actor: "werft",
+  }),
+
   // A turn that ended before its answer.
   TURN_CUT_OFF: told("internal", {
     type: "werft_unavailable",

@@ -26,7 +26,7 @@ describe("EngineProcesses", () => {
       await mkdir(join(procRoot, "106"), { recursive: true });
       await symlink(workspace, join(procRoot, "106", "cwd"));
       const engines = new EngineProcesses(procRoot, workspace);
-      engines.onSpawn(101);
+      engines.onSpawn(101, () => {});
 
       expect(await engines.descendants()).toEqual([102, 103, 104, 105, 106]);
     } finally {
@@ -163,8 +163,8 @@ describe("EngineProcesses", () => {
 
   test("reports exit only once every spawned engine is gone", async () => {
     const engines = new EngineProcesses();
-    engines.onSpawn(101);
-    engines.onSpawn(102);
+    engines.onSpawn(101, () => {});
+    engines.onSpawn(102, () => {});
     const waiting = engines.exited(1_000);
 
     engines.onExit(101);
@@ -177,7 +177,7 @@ describe("EngineProcesses", () => {
 
   test("gives up after the grace period while one is still running", async () => {
     const engines = new EngineProcesses();
-    engines.onSpawn(101);
+    engines.onSpawn(101, () => {});
 
     expect(await engines.exited(10)).toBe(false);
     expect(engines.running).toEqual([101]);
@@ -186,13 +186,59 @@ describe("EngineProcesses", () => {
   test("kills a straggler for real", async () => {
     const engines = new EngineProcesses();
     const child = Bun.spawn(["sleep", "30"]);
-    engines.onSpawn(child.pid);
+    engines.onSpawn(child.pid, () => child.kill("SIGKILL"));
     void child.exited.then(() => engines.onExit(child.pid));
 
     expect(await engines.exited(20)).toBe(false);
-    engines.kill();
+    await engines.kill();
 
     expect(await engines.exited(2_000)).toBe(true);
     expect(child.signalCode).toBe("SIGKILL");
+  });
+
+  test("kills what the engine started along with it", async () => {
+    const procRoot = await mkdtemp(join(tmpdir(), "engine-kill-proc-"));
+    const engine = Bun.spawn(["sleep", "30"]);
+    const tool = Bun.spawn(["sleep", "30"]);
+    try {
+      const task = join(
+        procRoot,
+        String(engine.pid),
+        "task",
+        String(engine.pid),
+      );
+      await mkdir(task, { recursive: true });
+      await writeFile(join(task, "children"), `${tool.pid}\n`);
+      const engines = new EngineProcesses(procRoot);
+      engines.onSpawn(engine.pid, () => engine.kill("SIGKILL"));
+
+      await engines.kill();
+
+      await Promise.all([engine.exited, tool.exited]);
+      expect(tool.signalCode).toBe("SIGKILL");
+    } finally {
+      engine.kill("SIGKILL");
+      tool.kill("SIGKILL");
+      await rm(procRoot, { force: true, recursive: true });
+    }
+  });
+
+  test("sends no signal to the number of an engine that has exited", async () => {
+    const engines = new EngineProcesses();
+    const child = Bun.spawn(["true"]);
+    await child.exited;
+    // Its number went to someone else before its exit was told here.
+    const other = Bun.spawn(["sleep", "30"]);
+    try {
+      engines.onSpawn(other.pid, () => child.kill("SIGKILL"));
+
+      await engines.kill();
+
+      await Bun.sleep(50);
+      expect(other.exitCode).toBeNull();
+      expect(other.signalCode).toBeNull();
+    } finally {
+      other.kill("SIGKILL");
+    }
   });
 });

@@ -5,7 +5,6 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   type ConversationTurnPriorityClass,
-  conversationRuntimeTurnSchema,
   conversationTurnLeaseIdSchema,
   conversationTurnResultSchema,
 } from "@werft-ai/contracts";
@@ -26,6 +25,7 @@ import {
   openWithKey,
   PERSON_TURN_TAKE_MS,
   PERSON_TURN_WAIT_RENEW_MS,
+  type QueuedConversationTurn,
   type SecretBox,
   sameResult,
   sealWithKey,
@@ -56,15 +56,16 @@ import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { repliesJudgedOnTopic } from "../surface/index.ts";
 import { keepAskedAddresses } from "./assistant-words.ts";
+import {
+  queuedTurnSchema,
+  readTurn,
+  UNREAD_TURN_WAIT_MS,
+  writtenTurn,
+} from "./queued-turn-fields.ts";
 import { leaseHeldUnder, runtimeTokenStands } from "./runtime-tokens.ts";
 import { tellTalkOfTurn } from "./talk-notices.ts";
 import { headStartEnds, topicHolder } from "./topic-holder.ts";
 import { turnClosedToAsker } from "./turn-asker.ts";
-
-const queuedTurnSchema = conversationRuntimeTurnSchema.omit({
-  lease_id: true,
-  lease_expires_at: true,
-});
 
 // `usable_until` holds a turn's `leaseBy` and a lease's length after it, the
 // way an older image wrote its permit's end there: a lease taken now would
@@ -159,6 +160,11 @@ export async function tellReplyWaiting(tx: Database): Promise<void> {
 const notTaken = { outcome: "failed", reason: "not_taken" } as const;
 const stale = { outcome: "failed", reason: "stale" } as const;
 const closed = { outcome: "failed", reason: "rollout_lowered" } as const;
+const unread = {
+  outcome: "failed",
+  reason: "engine_failed",
+  detail: "turn_unread",
+} as const;
 
 const topicLockOf = (topicId: string) =>
   sql`hashtext('conversation_turn_queue'), hashtext(${topicId}::text)`;
@@ -595,6 +601,8 @@ export async function conversationRuntimeReport(
 export function createPostgresConversationTurnQueue(
   db: Database,
   box: SecretBox,
+  /** The turns it reads; an older server's, where a test stands in for one. */
+  reads = queuedTurnSchema,
 ): PostgresConversationTurnQueue {
   const inQueue = <T>(work: (tx: Database) => Promise<T>) =>
     db.transaction(async (tx) => {
@@ -769,6 +777,25 @@ export function createPostgresConversationTurnQueue(
     return ended;
   }
 
+  /** When the front turn of its topic's line came there, in epoch milliseconds. */
+  async function atFrontSince(
+    tx: Database,
+    topicId: ConversationTopicId,
+    row: { seq: number; createdAt: Date },
+  ): Promise<number> {
+    const [ahead] = await tx
+      .select({ at: max(queue.endedAt) })
+      .from(queue)
+      .where(
+        and(
+          eq(queue.topicId, topicId),
+          lt(queue.seq, row.seq),
+          inArray(queue.state, ["ended", "forgotten"]),
+        ),
+      );
+    return Math.max(row.createdAt.getTime(), ahead?.at?.getTime() ?? 0);
+  }
+
   // A turn no runtime was there to take, one too late to hand out, or one
   // whose holder went quiet, ends here: never requeued, since its permit may
   // already be spent. Answers the topic's turns still open, oldest first.
@@ -823,20 +850,7 @@ export function createPostgresConversationTurnQueue(
       if (open.some((o) => o.seq < row.seq && !ended.has(o.turnId))) {
         return false;
       }
-      const [ahead] = await tx
-        .select({ at: max(queue.endedAt) })
-        .from(queue)
-        .where(
-          and(
-            eq(queue.topicId, topicId),
-            lt(queue.seq, row.seq),
-            inArray(queue.state, ["ended", "forgotten"]),
-          ),
-        );
-      const front = Math.max(
-        row.createdAt.getTime(),
-        ahead?.at?.getTime() ?? 0,
-      );
+      const front = await atFrontSince(tx, topicId, row);
       return (
         now.getTime() >= Math.max(row.takeBy.getTime(), front + row.takeMs)
       );
@@ -1019,7 +1033,7 @@ export function createPostgresConversationTurnQueue(
       const sealed = sealWithKey(
         await conversationTurnQueueKey(box),
         aadOf(turn.turn_id),
-        JSON.stringify(turn),
+        writtenTurn(turn),
       );
       // Under the queue's lock an emergency stop takes alone before it ends a
       // channel's turns: one it ended before this row existed is never queued.
@@ -1274,19 +1288,32 @@ export function createPostgresConversationTurnQueue(
             .where(and(eq(queue.turnId, row.turnId), eq(queue.state, "queued")))
             .for("update");
           if (sealed === undefined) return null;
-          let turn: ReturnType<typeof queuedTurnSchema.parse>;
+          let turn: QueuedConversationTurn | null;
+          let ends: typeof notTaken | typeof unread = unread;
           try {
-            turn = queuedTurnSchema.parse(
-              JSON.parse(
-                openWithKey(key, aadOf(row.turnId), {
-                  nonce: Buffer.from(sealed?.nonce ?? []),
-                  ciphertext: Buffer.from(sealed?.ciphertext ?? []),
-                }),
-              ),
+            turn = readTurn(
+              openWithKey(key, aadOf(row.turnId), {
+                nonce: Buffer.from(sealed?.nonce ?? []),
+                ciphertext: Buffer.from(sealed?.ciphertext ?? []),
+              }),
+              reads,
             );
           } catch {
             // Sealed under another key, or not a turn: no runtime can take it.
-            await end(tx, row.turnId, notTaken, now);
+            turn = null;
+            ends = notTaken;
+          }
+          if (turn === null) {
+            // A newer server's: left for one that reads it, while there may
+            // be one.
+            if (
+              ends === unread &&
+              now.getTime() <
+                (await atFrontSince(tx, topicId, row)) + UNREAD_TURN_WAIT_MS
+            ) {
+              return null;
+            }
+            await end(tx, row.turnId, ends, now);
             await keepInputAlone(tx, row.turnId, key);
             continue;
           }

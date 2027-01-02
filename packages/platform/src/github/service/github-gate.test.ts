@@ -2586,7 +2586,28 @@ describe("another repository than the session's", () => {
             github_app_repositories: "listed",
           },
         }),
-      ).toMatchObject({ every: false, read: [] });
+      ).toMatchObject({ names: [APP], every: false, read: ["app"] });
+    });
+
+    test("one allowed for it while it runs is known the next time it is asked", async () => {
+      const author = fakeConnection("author");
+      const options = { catalog: MULTI, author, attached: [] };
+      const { gate, state } = harness({
+        ...options,
+        github: settings({ repositories: ["app"] }),
+      });
+      const ask = () => gate.privateRepositories?.(SESSION, { toAttach: true });
+      expect(await ask()).toEqual({ names: [APP], every: true });
+      state.github = settings({ repositories: ["app", "docs"] });
+      expect(await ask()).toEqual({ names: [APP, DOCS], every: true });
+      const allows = (...ids: string[]) => ({
+        repository_ids: ids,
+        github_app_repositories: "listed" as const,
+      });
+      state.repositoryCeiling = allows("app");
+      expect(await ask()).toEqual({ names: [APP], every: true });
+      state.repositoryCeiling = allows("app", "docs");
+      expect(await ask()).toEqual({ names: [APP, DOCS], every: true });
     });
 
     test("a turn asks about the ones it has alone", async () => {

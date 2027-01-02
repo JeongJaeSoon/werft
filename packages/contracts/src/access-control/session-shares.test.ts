@@ -1,8 +1,30 @@
 import { describe, expect, test } from "bun:test";
 
-import { auditReadRequestSchema } from "./session-share-requests.ts";
+import {
+  auditReadRequestSchema,
+  setSessionShareRequestSchema,
+} from "./session-share-requests.ts";
 
 const parse = (body: object) => auditReadRequestSchema.safeParse(body);
+
+test("a share names whoever only views it among those it names", () => {
+  const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
+  const shares = (body: object) =>
+    setSessionShareRequestSchema.safeParse(body).success;
+  for (const [scope, ids] of [
+    ["people", "user_ids"],
+    ["team", "team_ids"],
+  ] as const) {
+    const named = { scope, [ids]: [a] };
+    expect(shares(named)).toBe(true);
+    expect(shares({ ...named, [`view_only_${ids}`]: [a] })).toBe(true);
+    expect(shares({ ...named, [`view_only_${ids}`]: [] })).toBe(true);
+    expect(shares({ ...named, [`view_only_${ids}`]: [b] })).toBe(false);
+    expect(shares({ scope: "workspace", [`view_only_${ids}`]: [a] })).toBe(
+      false,
+    );
+  }
+});
 
 describe("an audit read request", () => {
   test("takes one of the five categories and no other", () => {

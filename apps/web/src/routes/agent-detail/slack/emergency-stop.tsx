@@ -143,6 +143,10 @@ function ReasonForm({
           channel_id: row.external_surface_id,
           mode: "on",
           reason: text,
+          // The stop shown above the reason: not one that came since.
+          ...(row.emergency_stop
+            ? { emergency_stopped_at: row.emergency_stop.stopped_at }
+            : {}),
         });
       return t("slack.emergencyStop.resumed", { channel: name });
     },

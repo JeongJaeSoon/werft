@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type AdmissionHold,
+  type AgentInput,
   type AgentRun,
   type AnswerResult,
   type ApprovalDecisionPayload,
@@ -661,17 +662,19 @@ export class TurnApprovals {
    * under another policy is among the first: no grant answers its ask, so
    * the refusal stands instead of auto mode judging the call afresh.
    */
-  carriedAnswers(turn: Turn): CarriedAnswers {
-    const allows = this.grants
-      .filter(
-        (grant) => grant.turn_id === turn.turnId && grant.refused_call === true,
-      )
+  carriedAnswers(
+    turn: Turn,
+  ): CarriedAnswers & Pick<AgentInput, "bringsAllows"> {
+    const grants = this.grants.filter((grant) => grant.turn_id === turn.turnId);
+    const allows = grants
+      .filter((grant) => grant.refused_call === true)
       .map((grant) => ({ inputHash: grant.input_hash, folder: grant.folder }));
     const refused = turn.refusedCalls?.map((call) => ({
       inputHash: call.input_hash,
       outcome: call.outcome,
     }));
     return {
+      ...(grants.length === 0 ? {} : { bringsAllows: true }),
       ...(allows.length === 0 ? {} : { refusedCallAllows: allows }),
       ...(refused === undefined ? {} : { refusedCalls: refused }),
     };

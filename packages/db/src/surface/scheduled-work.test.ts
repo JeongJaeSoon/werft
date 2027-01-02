@@ -13,6 +13,7 @@ import {
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { answering, saidInTurn } from "../testing/turn-events.ts";
 import { createPostgresScheduledWork } from "./scheduled-work.ts";
 
 let client: PGlite;
@@ -148,6 +149,33 @@ test("a failed run tells why its own last turn ended, not a person's after it", 
   expect((await told(id)).last).toMatchObject({
     outcome: "stopped",
     error: null,
+  });
+});
+
+test("an ended run whose work was not saved after its answer says so, and no other ended run tells an error", async () => {
+  const id = await made();
+  await ran(id, {
+    at: "2026-12-25T00:00:00Z",
+    state: "ended",
+    turnSequence: 151,
+  });
+  await turn({ kind: "routine", id }, 151, "failed", "worker_gone");
+  await client.query(
+    "UPDATE turns SET attempt_id = 'attempt-1' WHERE session_id = $1 AND sequence = 151",
+    [world.sessionId],
+  );
+  expect((await told(id)).last).toMatchObject({
+    outcome: "ended",
+    error: null,
+  });
+  await saidInTurn(
+    db,
+    { sessionId: world.sessionId, sequence: 151 },
+    answering("Four builds failed."),
+  );
+  expect((await told(id)).last).toMatchObject({
+    outcome: "ended",
+    error: agentError("TURN_ANSWER_NOT_SAVED"),
   });
 });
 

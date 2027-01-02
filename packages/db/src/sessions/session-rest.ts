@@ -23,7 +23,7 @@ import { CARRIED_BY_BOUNDARY_STOP } from "./boundary-stop.ts";
 // reads what will run.
 
 /** The platform lost the turn's worker or its save; nobody stopped the work. */
-const LOST_TURN_REASONS = [
+export const LOST_TURN_REASONS = [
   ...LOST_WORKER_TURN_REASONS,
   TURN_STORAGE_UNAVAILABLE_REASON,
 ] as const;
@@ -438,19 +438,6 @@ export const stopNames = (session: SQL, sequence: SQL) => sql<boolean>`EXISTS (
   SELECT 1 FROM session_stops st WHERE st.session_id = ${session}
     AND st.kind <> 'restart' AND st.running_turn_id = ${sequence}::text)`;
 
-/** The same of one turn. */
-export async function namedByStop(
-  tx: Database,
-  turnRowId: number,
-): Promise<boolean> {
-  const [row] = rowsOf<{ named: boolean }>(
-    await tx.execute(sql`
-      SELECT ${stopNames(sql`t.session_id`, sql`t.sequence`)} AS named
-      FROM turns t WHERE t.id = ${turnRowId}`),
-  );
-  return row?.named === true;
-}
-
 /** Whether a person or a key denied a call of the turn. */
 export async function callDenied(
   tx: Database,
@@ -485,6 +472,12 @@ const interruptOf = (t: SQL, byPerson: boolean) => sql`EXISTS (
   SELECT 1 FROM control_intents ci JOIN receipts ir ON ir.id = ci.receipt_id
   WHERE ci.target_turn_id = ${t}.id AND ci.kind = 'interrupt'
     ${byPerson ? sql`AND ir.actor IS NOT NULL` : sql``})`;
+
+/** Whether a stop of turn `t` was asked for, or a call of it denied. */
+export const stopAskedOf = (t: SQL) => sql<boolean>`(${interruptOf(t, false)}
+  OR ${stopNames(sql`${t}.session_id`, sql`${t}.sequence`)}
+  OR EXISTS (SELECT 1 FROM pending_requests dr
+    WHERE dr.turn_id = ${t}.id AND dr.settled_reason = ${REQUEST_DENIED}))`;
 
 /**
  * Whether a call of the turn was denied, or a stop of it was asked for:

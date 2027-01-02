@@ -13,6 +13,7 @@ export const sessionListKo = {
   "sessions.none": "—",
   "sessions.isolationWait":
     "이 설치가 필요한 격리 수준을 갖추지 못해 기다리는 중",
+  "sessions.historyFetch": "저장소에서 이력을 다시 받는 중",
   "sessions.waitPlace": "줄 {place}번째",
   "sessions.waitPlacePast": "줄 {counted}번째 뒤",
 } as const;
@@ -32,6 +33,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessions.none": "—",
   "sessions.isolationWait":
     "Waiting: this installation cannot run the required isolation level",
+  "sessions.historyFetch": "Fetching the repository's history again",
   "sessions.waitPlace": "{place} in line",
   "sessions.waitPlacePast": "past {counted} in line",
 };
@@ -51,6 +53,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessions.none": "—",
   "sessions.isolationWait":
     "このインストールで必要な分離レベルを実行できないため待っています",
+  "sessions.historyFetch": "リポジトリから履歴を取得し直しています",
   "sessions.waitPlace": "{place}番目",
   "sessions.waitPlacePast": "{counted}番目より後",
 };

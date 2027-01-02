@@ -7,7 +7,12 @@
 import { BackendApiError, BackendTimeoutError } from "@werft-ai/platform";
 
 export const DEFAULT_DOCKER_HOST = "unix:///var/run/docker.sock";
-export const DEFAULT_DOCKER_API_VERSION = "v1.44";
+/**
+ * Docker 28, the first to know the gateway mode every worker network is given
+ * (`GATEWAY_MODE`). A daemon older than this is refused, and requests speak it.
+ */
+export const MIN_DOCKER_API = [1, 48] as const;
+export const DEFAULT_DOCKER_API_VERSION = `v${MIN_DOCKER_API.join(".")}`;
 
 export type DockerEndpoint =
   | { kind: "unix"; socketPath: string }
@@ -88,6 +93,8 @@ export type ContainerCreateBody = {
     CapAdd?: string[];
     CapDrop: string[];
     Memory: number;
+    /** Memory and swap together: the same as `Memory` leaves no swap. */
+    MemorySwap?: number;
     Mounts: Array<{
       ReadOnly?: boolean;
       Source: string;
@@ -106,6 +113,7 @@ export type ContainerCreateBody = {
     RestartPolicy: { Name: "no" };
     SecurityOpt: string[];
     Tmpfs: Record<string, string>;
+    Ulimits?: Array<{ Hard: number; Name: string; Soft: number }>;
   };
   Image: string;
   Labels: Record<string, string>;

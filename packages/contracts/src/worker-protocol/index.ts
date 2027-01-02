@@ -170,7 +170,7 @@ export const bootstrapClaimRequestSchema = z
       z.object({ kind: z.literal("launch_nonce"), nonce: z.string().min(1) }),
       z.object({
         kind: z.literal("workload_identity"),
-        job_uid: z.string().min(1),
+        launch: sha256HexSchema,
       }),
     ]),
     // The worker image's own combination (`imageFingerprint()`). The claim is

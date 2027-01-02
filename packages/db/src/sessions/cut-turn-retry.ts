@@ -15,6 +15,7 @@ import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
+import { turnAnsweredUnsaved } from "./answered-cut-turn.ts";
 import {
   routineTurnClosed,
   turnRequesterKindOf,
@@ -47,14 +48,16 @@ export const CUT_TURN_RUNS = 3;
 
 /**
  * What became of a cut-off turn's input: run again by itself, or not, after
- * the turn that was itself such a run (`gave_up`).
+ * the turn that was itself such a run (`gave_up`), or as that turn had given
+ * its last answer already (`answered`).
  */
-export type CutTurnRetry = "again" | "gave_up";
+export type CutTurnRetry = "again" | "gave_up" | "answered";
 
 /** Why a cut-off turn's input was not run again: the first check it failed. */
 export type CutTurnPassedOver =
   | "request_denied"
   | "stop_asked"
+  | "answered"
   | "runs_used"
   | "not_active"
   | "turn_behind"
@@ -95,7 +98,8 @@ export type CutTurnSession = Pick<
  * request reached outside (cutRequestTrace: no mark of a call let out on the
  * turn or its attempt, no accepted call_mcp receipt) and the input has run fewer than CUT_TURN_RUNS times.
  * Not when a person denied a call of it or a stop of it was asked for, which
- * stopped it however its worker went; not when a turn already waits behind it, which goes on from it
+ * stopped it however its worker went; not when it had given its last answer,
+ * and only its save was lost (answered-cut-turn.ts); not when a turn already waits behind it, which goes on from it
  * (cut-off-input.ts); not under an admission other than active; not for a
  * requester, agent or routine that could not ask for it now; not for a turn
  * or attempt that began before every control-host marked what a turn let
@@ -144,6 +148,7 @@ export async function retryCutTurn(
     continuation,
     requesters: input.requesters,
   });
+  if (passedOver === "answered") return { retry: "answered", passedOver };
   if (passedOver !== null) {
     const stopped =
       passedOver === "request_denied" || passedOver === "stop_asked";
@@ -243,6 +248,7 @@ async function passOver(
   if (stopped !== null) {
     return stopped === "denied" ? "request_denied" : "stop_asked";
   }
+  if (await turnAnsweredUnsaved(tx, cut)) return "answered";
   if (input.runs >= CUT_TURN_RUNS) return "runs_used";
   if (session.admissionState !== "active") return "not_active";
   if (await turnBehind(tx, cut)) return "turn_behind";

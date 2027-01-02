@@ -262,8 +262,10 @@ export class WorkerStartup {
       ...(known === undefined
         ? {}
         : {
-            privateRepositories: async () =>
-              (await known({ ...this.deps.scope })).repositories,
+            privateRepositories: async () => {
+              const told = await known({ ...this.deps.scope, every: true });
+              return { names: told.repositories, every: told.every === true };
+            },
             privateRepositoriesLeftOut: leftOut("private_repositories"),
           }),
       ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
@@ -779,7 +781,7 @@ export class WorkerStartup {
     this.unrestoredLine = firstInputLine(
       this.unrestoredLine,
       stash,
-      claim.workspace.repository?.contents_on_demand,
+      plan.contentsOnDemand ?? claim.workspace.repository?.contents_on_demand,
     );
     this.restoreNotices = restoreNotices({
       replaced,

@@ -544,6 +544,8 @@ describe("what a caller writes to GitHub", () => {
       "packages/platform/src/sessions/outcome-refresher.ts",
       // Reads what a wait on a pull request waits for.
       "packages/platform/src/waits/wait-github-read.ts",
+      // Reads how large a session's repository is.
+      "packages/platform/src/workers/claim-repositories.ts",
       "packages/platform/src/workers/worker-gateway.ts",
     ]);
   }, 30_000);

@@ -41,7 +41,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
-import { planLaunchFor } from "../testing/launches.ts";
+import { planLaunchFor, TEST_QUEUE } from "../testing/launches.ts";
 import { CATALOG } from "../testing/litellm-catalog.ts";
 import { routineInput, routineWorld } from "../testing/routines.ts";
 import {
@@ -1539,6 +1539,47 @@ integration("a seat handover on PostgreSQL", () => {
     );
     return rows[0]?.count ?? 0;
   }
+
+  test("a slot handed over with more running than the slot limit, raced for by two people: one has it and as many run as before", async () => {
+    const opened = await openPg();
+    try {
+      const s = stage(opened);
+      for (let round = 0; round < 8; round += 1) {
+        const worker = await s.background();
+        const people = [
+          await s.inLine(WEB, `user:a-${round}`),
+          await s.inLine(WEB, `user:b-${round}`),
+        ];
+        expect(await s.ask(worker)).toBe("requested");
+        expect((await s.poll(worker)).stop_background).toBe(true);
+        await s.gone(worker);
+
+        const reserved = await Promise.all(
+          people.map((sessionId) =>
+            s.store.reserveLaunch({
+              backend: DOCKER,
+              image: "sha256:worker",
+              now: new Date(),
+              queue: TEST_QUEUE,
+              resources: RESOURCES,
+              sessionId,
+              // Each round's winner stays: from the second on, more run.
+              slotLimit: 1,
+              takesHandedOver: true,
+            }),
+          ),
+        );
+
+        expect(reserved.filter((launch) => launch !== null)).toHaveLength(1);
+        const { activeExecutionCount, handedOverLeft } =
+          await s.store.inspectDemand({ limit: 1 });
+        expect(activeExecutionCount).toBe(round + 1);
+        expect(handedOverLeft).toBe(0);
+      }
+    } finally {
+      await opened.close();
+    }
+  }, 120_000);
 
   test("an ask and a poll that hands a turn out, raced: the turn is never handed to a worker with the ask left standing", async () => {
     const opened = await openPg();

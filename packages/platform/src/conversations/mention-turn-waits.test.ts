@@ -400,6 +400,28 @@ describe("endMentionTurns and a turn that waits for its place", () => {
   });
 
   test.each([
+    ["output_blocked", ["output_blocked"], 0],
+    ["api_error", ["retrying"], 1],
+  ] as const)(
+    "a first try its engine ended on %s: only one the content filter stopped is told at once and not tried again",
+    async (detail, lines, retried) => {
+      const turn = dueOf();
+      const { run, calls } = pass([turn], {
+        queued: { outcome: "failed", reason: "engine_failed", detail },
+        attempt: { attempt: 1, counted: 1, firstTriedAt: new Date() },
+      });
+
+      const result = await run();
+
+      expect(calls.filter((call) => call.startsWith("tell"))).toEqual(
+        lines.map((line) => `tell ${line} ${turn.turnId}`),
+      );
+      expect(calls.includes(`retry ${turn.turnId}`)).toBe(retried === 1);
+      expect(result).toMatchObject({ retried, gaveUp: 1 - retried });
+    },
+  );
+
+  test.each([
     ["too large", { callTooLarge: true }, null],
     ["waiting on its provider", { waitedOnProvider: true }, null],
     ["out of tries", { counted: 99 }, null],

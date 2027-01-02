@@ -959,6 +959,7 @@ describe("SessionCheckpoints", () => {
       "manifest",
       "recheck",
       "request",
+      "shorten",
       "transcript",
       "untracked_upload",
     ]);
@@ -1050,6 +1051,7 @@ describe("SessionCheckpoints", () => {
       "git",
       "limit",
       "request",
+      "shorten",
       "transcript",
       "untracked_upload",
     ]);
@@ -4709,6 +4711,125 @@ describe("transcript limits, judged against limits a test sets", () => {
 
     expect(await h.port.capture(ready, context(claim))).toBeNull();
     expect(reasons(h)).toEqual(["ready", "transcript_too_large"]);
+  });
+
+  /** One the engine has summarized, and left the beginning out of its own file. */
+  async function summarized(limitOf: (total: number) => number) {
+    const limits = { partBytes: 1 << 20, totalBytes: 1 << 20 };
+    const engineStateDir = join(scratch, "home", ".claude");
+    const h = harness({ engineStateDir, transcriptLimits: limits });
+    const { claim, mirror } = await opened(h);
+    const early = Array.from({ length: 20 }, (_, index) => ({
+      type: "user",
+      uuid: `u${index}`,
+      message: "y".repeat(100),
+    }));
+    const kept = [
+      { type: "system", subtype: "compact_boundary", uuid: "summary" },
+      { type: "user", uuid: "after", message: "go on" },
+    ];
+    await mirror.append(root, [...early, ...kept]);
+    const directory = join(engineStateDir, "projects", root.projectKey);
+    await mkdir(directory, { recursive: true });
+    await writeFile(
+      join(directory, `${resume}.jsonl`),
+      kept.map((entry) => `${JSON.stringify(entry)}\n`).join(""),
+    );
+    const sizes = await (mirror as CapturingMirror).transcriptSizes(resume);
+    const total = (sizes ?? []).reduce((sum, part) => sum + part.bytes, 0);
+    limits.totalBytes = limitOf(total);
+    const archived = () =>
+      h.objects.keys().filter((key) => key.includes("/transcript-archive/"));
+    return { archived, claim, h };
+  }
+
+  test("a transcript past the limit is judged by what is left once its summarized beginning is archived", async () => {
+    const { archived, claim, h } = await summarized((total) => total - 1);
+
+    expect(await h.port.capture(ready, context(claim))).not.toBeNull();
+    expect(reasons(h)).toEqual(["ready"]);
+    expect(archived()).toHaveLength(2);
+    expect(h.infos.map(({ event }) => event)).toContain(
+      "worker.checkpoint.transcript_shortened",
+    );
+  });
+
+  test("the checkpoint a finished turn went without leaves the summarized beginning out too", async () => {
+    const { archived, claim, h } = await summarized((total) => total - 1);
+
+    expect(
+      await h.port.capture(ready, {
+        ...context(claim),
+        captureKind: "between_turns",
+      }),
+    ).not.toBeNull();
+    expect(archived()).toHaveLength(2);
+  });
+
+  test.each([
+    { point: "approval_wait" as const },
+    {
+      workerState: {
+        pendingApprovals: [
+          {
+            input: { command: "ls" },
+            inputHash: "f".repeat(64),
+            kind: "permission" as const,
+            requestId: "req_1",
+            tool: "Bash",
+            toolCallId: "toolu_1",
+          },
+        ],
+      },
+    },
+  ])("a turn that is to go on keeps every line: %j", async (waiting) => {
+    const { archived, claim, h } = await summarized((total) => total + 1);
+
+    expect(
+      await h.port.capture(ready, { ...context(claim), ...waiting }),
+    ).not.toBeNull();
+    expect(archived()).toEqual([]);
+  });
+
+  /** Refuses every write to the archive until the answer is called. */
+  function archiveClosed({ objects }: ReturnType<typeof harness>) {
+    const put = objects.putImmutable;
+    objects.putImmutable = async (key, ...rest) => {
+      if (key.includes("/transcript-archive/")) throw answered(403);
+      return put.call(objects, key, ...rest);
+    };
+    return () => {
+      objects.putImmutable = put;
+    };
+  }
+
+  test("an archive that cannot be written costs a transcript within the limit nothing", async () => {
+    const { archived, claim, h } = await summarized((total) => total + 1);
+    archiveClosed(h);
+
+    expect(await h.port.capture(ready, context(claim))).not.toBeNull();
+    expect(reasons(h)).toEqual(["ready"]);
+    expect(archived()).toEqual([]);
+    expect(h.warnings.map(({ event }) => event)).toContain(
+      "worker.checkpoint.transcript_not_shortened",
+    );
+  });
+
+  test("one past the limit whose archive cannot be written is not called too large, and the next capture shortens it", async () => {
+    const { archived, claim, h } = await summarized((total) => total - 1);
+    const reopen = archiveClosed(h);
+
+    await expect(h.port.capture(ready, context(claim))).rejects.toThrow();
+    expect(reasons(h)).toEqual([]);
+
+    reopen();
+    expect(
+      await h.port.capture(ready, {
+        ...context(claim),
+        captureKind: "between_turns",
+      }),
+    ).not.toBeNull();
+    expect(archived()).toHaveLength(2);
   });
 
   test("a limit the gateway did not record keeps the capture from answering", async () => {

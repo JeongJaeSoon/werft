@@ -1,7 +1,4 @@
-import {
-  type SessionDetail as SessionDetailData,
-  TURN_WORKER_GONE_REASON,
-} from "@werft-ai/contracts";
+import type { SessionDetail as SessionDetailData } from "@werft-ai/contracts";
 import type { SessionState } from "@werft-ai/contracts/session-state";
 import {
   cn,
@@ -377,17 +374,10 @@ function StepRow({
   // Going on asks for these words again: all of them, and whose they were,
   // stand above the button.
   const goOn = state === "cut_off" ? cutOffAction?.(step) : null;
-  const notes = leftBehind
-    ? ""
-    : cutTurnNotes(
-        {
-          workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
-          outside: turn.may_have_reached_outside,
-          goesOn: Boolean(goOn),
-        },
-        t,
-        locale,
-      );
+  const notes =
+    leftBehind && turn.answer_not_saved !== true
+      ? ""
+      : cutTurnNotes(turn, Boolean(goOn), t, locale);
   // The platform's own words are for the agent: the chat's line for it stands
   // here, except where going on sends those words again.
   const message =
@@ -439,10 +429,9 @@ function StepRow({
               ) : null}
               <Text variant="meta" className="m-0 text-destructive">
                 {t(
-                  leftBehind
+                  leftBehind && turn.answer_not_saved !== true
                     ? "session.event.workerGone"
-                    : (cutOffReasonWords(turn.terminal_reason) ??
-                        "session.steps.cutOff"),
+                    : (cutOffReasonWords(turn) ?? "session.steps.cutOff"),
                 )}
               </Text>
               {goOn}

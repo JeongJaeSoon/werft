@@ -23,6 +23,7 @@ import {
   turnAfterSaveDedupeKey,
   turnWaitsForSaveDedupeKey,
 } from "./unsaved-work-notice.ts";
+import { unusedAllowDedupeKey } from "./unused-allow-notice.ts";
 import { workerOutdatedDedupeKey } from "./worker-outdated-notice.ts";
 
 const STRETCH = { pointerRevision: 3, unsavedTurn: null };
@@ -54,6 +55,7 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     ),
     turnWaitsForSaveDedupeKey("w-1", "s-1", 4, "l-1"),
     turnAfterSaveDedupeKey("w-1", "s-1", 4, "l-1"),
+    unusedAllowDedupeKey("w-1", "s-1", 4, "l-1"),
     workerOutdatedDedupeKey("w-1", "s-1", new Date(1_000), "l-1"),
   ]).toEqual([
     "model-not-allowed:w-1:s-1:l-1",
@@ -73,6 +75,7 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     "checkpoint-cause:w-1:s-1:3:none:file_type:a:l-1",
     "checkpoint-turn-waits:w-1:s-1:4:l-1",
     "checkpoint-turn-after:w-1:s-1:4:l-1",
+    "allow-unused:w-1:s-1:4:l-1",
     "worker-outdated:w-1:s-1:1000:l-1",
   ]);
 });

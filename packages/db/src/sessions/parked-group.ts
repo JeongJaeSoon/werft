@@ -46,13 +46,14 @@ import { cancelParkedRequests } from "./pending-requests.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { moveToResuming } from "./resume-control.ts";
 import { recordInputWaitStage } from "./session-events.ts";
-import { goesOnFromHold, namedByStop } from "./session-rest.ts";
+import { goesOnFromHold } from "./session-rest.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 import {
   callerLimitedReceiptError,
   carriedTurnRefusal,
 } from "./turn-caller-limit.ts";
+import { turnStopAccepted } from "./turn-interrupts.ts";
 import { allowFolder } from "./unspent-grants.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
@@ -617,7 +618,7 @@ async function continueParkedTurn(
   sources: ContinuationSources,
 ): Promise<"continued" | { refused?: CallerLimitDimension }> {
   // Stopped before it was parked: no answer takes it on.
-  if (await namedByStop(tx, group.turnRowId)) {
+  if (await turnStopAccepted(tx, group.turnRowId)) {
     await cancelParkedRequests(
       tx,
       { sessionId: session.id, turnRowId: group.turnRowId },
@@ -741,7 +742,12 @@ function isAllow(answer: unknown): boolean {
 }
 
 type StoredPayload =
-  | { kind: "permission"; tool: string; classifier?: unknown }
+  | {
+      kind: "permission";
+      tool: string;
+      classifier?: unknown;
+      subagent?: string;
+    }
   | { kind: "question"; questions: PendingQuestion[] };
 
 /**
@@ -761,31 +767,76 @@ export function carriedAuth(stored: unknown, from: CarriedFrom): object {
  * What the turn that carries on is told. The engine's own wait was cut, so
  * the model learns the outcome from this and calls again; an allow is then
  * met by its grant. Built from the stored display copy: the arguments are
- * already in the engine's transcript and need no repeating.
+ * already in the engine's transcript and need no repeating. A subagent's call
+ * is in that subagent's transcript alone, so the model is told to wake it.
  */
-export function continuationMessage(rows: GroupRow[], cut = true): string {
-  const lines = rows.flatMap((row): AnswerLine | AnswerLine[] => {
+export function continuationMessage(rows: GroupRow[]): string {
+  return [HEAD, ...carriedLines(rows), ...tailOf(rows)].join("\n");
+}
+
+/**
+ * Whether the message tells every answer of the group whole: what it has no
+ * room for of the requests nobody answered is only counted.
+ */
+export function answersFit(rows: GroupRow[]): boolean {
+  const answers = linesOf(rows.filter(isAnswered)).map(told);
+  const rest = rows.length - rows.filter(isAnswered).length;
+  return (
+    bytes([...answers, ...(rest === 0 ? [] : [expiredCut(rest)])].join("\n")) <=
+    lineBudget(rows)
+  );
+}
+
+const isAnswered = (row: GroupRow): boolean => row.answer !== null;
+
+const expiredCut = (count: number) => `… ${count} more that nobody answered`;
+
+function carriedLines(rows: GroupRow[]): string[] {
+  const budget = lineBudget(rows);
+  const lines = linesOf(rows);
+  const whole = lines.map(told);
+  if (bytes(whole.join("\n")) <= budget) return whole;
+  if (!answersFit(rows)) return fitted(lines, budget);
+  const answers = linesOf(rows.filter(isAnswered)).map(told);
+  const expired = linesOf(rows.filter((row) => !isAnswered(row))).map(told);
+  const left = budget - bytes(answers.join("\n")) - 1;
+  return [...answers, ...dropped(expired, left, expiredCut)];
+}
+
+const HEAD =
+  "Your previous turn was stopped while it waited for a person. Their answers to what it asked:";
+
+const tailOf = (rows: GroupRow[]): string[] =>
+  rows.some((row) => subagentOf(row) !== undefined) ? [WAKE_SUBAGENTS] : [];
+
+const lineBudget = (rows: GroupRow[]): number =>
+  MESSAGE_MAX_BYTES - bytes(["", HEAD, ...tailOf(rows)].join("\n"));
+
+function linesOf(rows: GroupRow[]): AnswerLine[] {
+  return rows.flatMap((row): AnswerLine | AnswerLine[] => {
     const payload = row.payload as StoredPayload;
     const answer = row.answer as PostSessionAnswerRequest | null;
     const tool = payload.kind === "permission" ? payload.tool : row.tool;
+    const subagent = subagentOf(row);
+    const call =
+      subagent === undefined
+        ? `- Your ${tool} call`
+        : `- The ${tool} call of your subagent ${subagent}`;
     if (row.settledReason === REQUEST_CANCELLED_BY_TEAM_CHANGE) {
       return payload.kind === "permission"
-        ? `- Your ${tool} call: the agent's managing team changed before anyone answered, so it is denied.`
+        ? `${call}: the agent's managing team changed before anyone answered, so it is denied.`
         : "- Your question: the agent's managing team changed before anyone answered.";
     }
     if (answer === null) {
       return payload.kind === "permission"
-        ? `- Your ${tool} call: nobody answered before it expired, so it is denied.`
+        ? `${call}: nobody answered before it expired, so it is denied.`
         : "- Your question: nobody answered before it expired.";
     }
     if (answer.kind === "permission") {
       if (answer.decision !== "allow") {
         return answer.reason === undefined
-          ? `- Your ${tool} call: denied.`
-          : {
-              lead: `- Your ${tool} call: denied. Reason: `,
-              words: answer.reason,
-            };
+          ? `${call}: denied.`
+          : { lead: `${call}: denied. Reason: `, words: answer.reason };
       }
       // The shell that carries on starts at the top of the workspace.
       const folder = allowFolder(payload, answer);
@@ -796,8 +847,8 @@ export function continuationMessage(rows: GroupRow[], cut = true): string {
       // Auto mode's check reads this message too, and the answer may no
       // longer count by the time the call is made: it never says allowed.
       return payload.kind === "permission" && payload.classifier !== undefined
-        ? `- Your ${tool} call, which auto mode refused: a person has answered. To go on, make the same call again with exactly the same input; the server checks the answer right before the call would run.${there}`
-        : `- Your ${tool} call: allowed. The allow is used by the next identical call.${there}`;
+        ? `${call}, which auto mode refused: a person has answered. To go on, make the same call again with exactly the same input; the server checks the answer right before the call would run.${there}`
+        : `${call}: allowed. The allow is used by the next identical call.${there}`;
     }
     const questions = payload.kind === "question" ? payload.questions : [];
     return answer.answers.map((item) => {
@@ -818,15 +869,16 @@ export function continuationMessage(rows: GroupRow[], cut = true): string {
           };
     });
   });
-  const head =
-    "Your previous turn was stopped while it waited for a person. Their answers to what it asked:";
-  return [
-    head,
-    ...(cut
-      ? fitted(lines, MESSAGE_MAX_BYTES - bytes(`${head}\n`))
-      : lines.map(told)),
-  ].join("\n");
 }
+
+function subagentOf(row: GroupRow): string | undefined {
+  const payload = row.payload as StoredPayload;
+  return payload.kind === "permission" ? payload.subagent : undefined;
+}
+
+// Read by auto mode's check too: it says nothing of what was allowed.
+const WAKE_SUBAGENTS =
+  "Each subagent named above stopped where it waited and still has its whole conversation. Do not make its call yourself and do not start another subagent for its task. Call SendMessage once for each, with its id as `to`, and tell it everything the lines about it above say: after a call that may go on, it makes the same call again with exactly the same input; after a denied one, it goes on without that call. It reports to you when it is done. Only if SendMessage cannot reach it, finish its task yourself.";
 
 /** One answer's line; `words` are the person's own, always quoted after it. */
 type AnswerLine = string | { lead: string; words: string };
@@ -845,10 +897,10 @@ function bytes(text: string): number {
 // equal share, so the group still carries on, the long answers cut.
 function fitted(lines: AnswerLine[], budget: number): string[] {
   const whole = lines.map(told);
-  if (bytes(whole.join("\n")) <= budget) return whole;
   const mark = " [cut to fit]";
   const share = Math.floor((budget - (lines.length - 1)) / lines.length);
-  if (share <= bytes(mark)) return dropped(whole, budget);
+  if (share <= bytes(mark))
+    return dropped(whole, budget, (count) => `… ${count} more answers cut`);
   return lines.map((line, index) => {
     const text = whole[index] ?? "";
     if (bytes(text) <= share) return text;
@@ -876,8 +928,11 @@ function cutTo(text: string, room: number, size = bytes): string {
 // So many lines that an equal share leaves no room even for the mark: whole
 // lines are kept in order while they fit and the rest are counted on one
 // closing line. The closing line is sized for the most it could count.
-function dropped(lines: string[], budget: number): string[] {
-  const closing = (count: number) => `… ${count} more answers cut`;
+function dropped(
+  lines: string[],
+  budget: number,
+  closing: (count: number) => string,
+): string[] {
   let left = budget - bytes(closing(lines.length));
   const kept: string[] = [];
   for (const line of lines) {
@@ -971,12 +1026,14 @@ export async function lockDeliveredParked(
  * What the turn carrying a park on reported of its answers. A spent grant
  * delivered the allow; one the turn ended without spending did nothing,
  * since the model never made that call again. The first word on a request
- * stands, so a resent report changes nothing.
+ * stands, so a resent report changes nothing. Returns the allows that did
+ * nothing, as this report settled them.
  */
 export async function settleParkedDeliveries(
   tx: Database,
   input: { rows: GroupRow[]; delivered: ParkedDelivery[]; at: Date },
-) {
+): Promise<GroupRow[]> {
+  const unused: GroupRow[] = [];
   const byId = new Map(input.rows.map((row) => [row.requestId, row]));
   for (const item of input.delivered) {
     const row = byId.get(item.request_id);
@@ -993,6 +1050,7 @@ export async function settleParkedDeliveries(
       })
       .where(eq(pendingRequests.requestId, row.requestId));
     row.settledAt = input.at;
+    if (item.outcome === "grant_unused") unused.push(row);
     if (item.outcome === "grant_consumed") {
       await tx
         .update(permissionGrants)
@@ -1026,6 +1084,7 @@ export async function settleParkedDeliveries(
         ),
       );
   }
+  return unused;
 }
 
 /**

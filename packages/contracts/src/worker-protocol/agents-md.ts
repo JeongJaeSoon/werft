@@ -27,4 +27,11 @@ export const turnToldFields = {
    * machine's clock, is all the model has.
    */
   clock_note: z.string().min(1).max(1_024).optional(),
+  /**
+   * The memory files an earlier turn wrote that were not saved, by name, and
+   * why. A session's commands can have given the names, so they go as the
+   * engine's context and never in `message`. A worker older than the field
+   * drops it.
+   */
+  memory_unsaved: z.string().min(1).optional(),
 };

@@ -1,7 +1,11 @@
+import { GITHUB_MCP_SERVER } from "@werft-ai/contracts";
 import { z } from "zod";
 import { platformAutoMode } from "./auto-mode.ts";
 import planSettings from "./settings/plan.json" with { type: "json" };
-import { workspaceRules } from "./workspace-permissions.ts";
+import {
+  type WorkspaceRules,
+  workspaceRules,
+} from "./workspace-permissions.ts";
 
 /** Plan mode promises no side effects, so nothing is pre-approved there. */
 const plan = z.object({}).strict().parse(planSettings);
@@ -21,6 +25,46 @@ const EXACT_MCP_NAME =
  */
 export function engineAllowedTools(names: Iterable<string>): string[] {
   return [...new Set(names)].filter((name) => EXACT_MCP_NAME.test(name));
+}
+
+export const isGitHubTool = (tool: string) =>
+  tool.startsWith(`mcp__${GITHUB_MCP_SERVER}__`);
+
+/**
+ * The auto settings of a run whose GitHub tools pass by rule, apart by when
+ * they are told; undefined for a run where none does. The engine adds what it
+ * is told while it runs to what it was launched with and takes nothing of that
+ * back, so it is launched with what holds either way.
+ */
+export function withdrawableGitHubTrust(
+  trustedTools: readonly string[],
+  settings: {
+    permissions: WorkspaceRules;
+    autoMode: ReturnType<typeof platformAutoMode>;
+  },
+) {
+  const others = trustedTools.filter((tool) => !isGitHubTool(tool));
+  if (others.length === trustedTools.length) return undefined;
+  const { permissions, autoMode } = settings;
+  const allow = permissions.allow.filter((rule) => !isGitHubTool(rule));
+  const judged = platformAutoMode(others.length > 0, allow);
+  return {
+    launched: {
+      permissions: { ...permissions, allow },
+      autoMode: {
+        ...judged,
+        environment: judged.environment.filter((entry) =>
+          autoMode.environment.includes(entry),
+        ),
+      },
+    },
+    trusted: {
+      permissions: { allow: permissions.allow.filter(isGitHubTool) },
+      autoMode,
+    },
+    /** Once its GitHub tools are judged as any other. */
+    judged: { permissions: { allow: [] }, autoMode: judged },
+  };
 }
 
 /** The engine's tools that list and read an MCP server's resources. */

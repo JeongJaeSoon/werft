@@ -16,7 +16,7 @@ const base = {
 describe("localDockerConfigFromEnv", () => {
   test("applies the documented defaults", () => {
     expect(localDockerConfigFromEnv(base)).toEqual({
-      apiVersion: "v1.44",
+      apiVersion: "v1.48",
       dockerHost: "unix:///var/run/docker.sock",
       egressCredentialPort: 3129,
       egressProxyUrl: "http://egress-proxy:3128",

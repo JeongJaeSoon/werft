@@ -45,6 +45,7 @@ import {
   conversationTurns,
   executions,
   memberships,
+  pendingRequests,
   receipts,
   sessions,
   slackApps,
@@ -632,6 +633,38 @@ describe("an emergency stop of a channel", () => {
       },
     });
   });
+
+  test("a turn-on that names the stop it saw does not end one that came since", async () => {
+    const s = await stage();
+    const turnOnSeeing = (seen: Date | undefined) =>
+      store().change({
+        principal: s.owner,
+        workspaceId: s.workspaceId,
+        agentId: s.agentId,
+        channelId: CHANNEL,
+        channelKind: "public_channel",
+        mode: "on",
+        reason: "checked",
+        ...(seen === undefined ? {} : { emergencyStoppedAt: seen }),
+      });
+    const first = await stop(s, s.admin);
+    if (first.outcome !== "stopped") throw new Error(first.outcome);
+    expect((await turnOn(s, s.admin, "checked")).outcome).toBe("set");
+    await Bun.sleep(5);
+    const second = await stop(s, s.admin, "it leaks again");
+    if (second.outcome !== "stopped") throw new Error(second.outcome);
+
+    expect(await turnOnSeeing(first.binding.emergencyStop?.stoppedAt)).toEqual({
+      outcome: "conflict",
+    });
+    expect(
+      (await store().findBinding(s.workspaceId, s.bindingId))?.emergencyStop
+        ?.reason,
+    ).toBe("it leaks again");
+    expect(
+      (await turnOnSeeing(second.binding.emergencyStop?.stoppedAt)).outcome,
+    ).toBe("set");
+  });
 });
 
 describe("going on after an emergency stop", () => {
@@ -655,6 +688,92 @@ describe("going on after an emergency stop", () => {
     });
     // Nothing queued: the cut turn waits for a person's [Continue].
     expect(await turnsOf(s.worker.sessionId)).toHaveLength(1);
+  });
+
+  test("an approval and a question its parked turn waits on are cancelled, the answered one too, and a resume after the stop carries neither on", async () => {
+    const s = await stage();
+    const { sessionId } = s.worker;
+    const [turn] = await db
+      .select({ id: turns.id, attemptId: turns.attemptId })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
+    if (!turn?.attemptId) throw new Error("no turn");
+    await db
+      .update(turns)
+      .set({ status: "completed", endedAt: new Date() })
+      .where(eq(turns.id, turn.id));
+    await db
+      .update(sessions)
+      .set({
+        admissionState: "paused",
+        pauseReason: "awaiting_input",
+        status: "idle",
+      })
+      .where(eq(sessions.id, sessionId));
+    const asked = {
+      sessionId,
+      turnId: turn.id,
+      attemptId: turn.attemptId,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      parkedAt: new Date(),
+    };
+    const answered = randomUUID();
+    await db.insert(pendingRequests).values([
+      {
+        ...asked,
+        requestId: answered,
+        kind: "permission",
+        payload: {
+          kind: "permission",
+          tool: "Bash",
+          input: { command: "ls" },
+        },
+        inputHash: randomUUID(),
+        answer: {
+          request_id: answered,
+          kind: "permission",
+          decision: "allow",
+        },
+        answeredAt: new Date(),
+      },
+      {
+        ...asked,
+        requestId: randomUUID(),
+        kind: "question",
+        payload: {
+          kind: "question",
+          questions: [
+            {
+              question_id: "q1",
+              prompt: "Which branch?",
+              options: [{ option_id: "o1", label: "main" }],
+              multi_select: false,
+              allow_free_text: false,
+            },
+          ],
+        },
+        inputHash: randomUUID(),
+      },
+    ]);
+
+    expect((await stop(s, s.admin)).outcome).toBe("stopped");
+    await executionGone(s.worker);
+    expect(
+      await db
+        .select({
+          outcome: pendingRequests.settledOutcome,
+          reason: pendingRequests.settledReason,
+        })
+        .from(pendingRequests)
+        .where(eq(pendingRequests.sessionId, sessionId)),
+    ).toEqual([
+      { outcome: "cancelled", reason: "agent_emergency_stopped" },
+      { outcome: "cancelled", reason: "agent_emergency_stopped" },
+    ]);
+
+    expect((await turnOn(s, s.admin, "checked")).outcome).toBe("set");
+    expect((await resume(sessionId)).outcome).toBe("accepted");
+    expect(await turnsOf(sessionId)).toHaveLength(1);
   });
 
   test("a continuation a second stop cancelled before it ran leaves [Continue] to take again", async () => {
@@ -850,7 +969,7 @@ describe("what an emergency stop leaves the channel", () => {
           channelId: "C0QUEUE",
           installationIds: [installationId],
         },
-        { now, attempt: 0 },
+        { now, attempt: 0, principal: OWNER },
       ),
     );
     expect(counts).toEqual({ sessions: 0, turns: 1, posts: 0 });
@@ -904,7 +1023,7 @@ describe("what an emergency stop leaves the channel", () => {
           channelId: "C0QUEUE",
           installationIds: [installationId],
         },
-        { now: new Date(), attempt: 0 },
+        { now: new Date(), attempt: 0, principal: OWNER },
       ),
     );
     const [row] = await db

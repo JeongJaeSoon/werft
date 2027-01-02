@@ -1,7 +1,9 @@
-import type {
-  ConversationInputId,
-  ConversationTurnId,
+import {
+  CONVERSATION_TURN_OUTPUT_BLOCKED,
+  type ConversationInputId,
+  type ConversationTurnId,
 } from "@werft-ai/contracts";
+import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
 import type { RequesterRefusal } from "./web-inputs.ts";
 
 /**
@@ -155,8 +157,8 @@ export type MentionTurnAttempt = {
  * lines, each its own post: `failed` once its last try ended with no decision; `budget`, the account's
  * refusal, `too_large`, a call larger than all its provider gives,
  * `provider_refused`, a call its provider refused for the connection's key or
- * its model, and `expired`, no runtime there for its whole wait, each with no
- * try again;
+ * its model, `output_blocked`, an answer its provider's content filter stopped,
+ * and `expired`, no runtime there for its whole wait, each with no try again;
  * `unfinished` once a try its writer never queued ended, or a turn no longer
  * tried again for another of those who asked in it, the person asked to send
  * it again; `author_unconfirmed`, who wrote it not told in time, to them
@@ -166,14 +168,22 @@ export type MentionTurnLine =
   | "waiting"
   | "late"
   | "retrying"
+  | MentionTurnLastLine
+  | "unfinished"
+  | "author_unconfirmed"
+  | "agent_inactive";
+
+/** Those its tries end on. */
+export type MentionTurnLastLine =
   | "failed"
   | "budget"
   | "too_large"
   | "provider_refused"
-  | "expired"
-  | "unfinished"
-  | "author_unconfirmed"
-  | "agent_inactive";
+  | "output_blocked"
+  | "expired";
+
+export const outputBlocked = (outcome: ConversationTurnOutcome): boolean =>
+  "detail" in outcome && outcome.detail === CONVERSATION_TURN_OUTPUT_BLOCKED;
 
 export interface MentionTurnRetryStore {
   /** Null for a turn its queue never held. */
