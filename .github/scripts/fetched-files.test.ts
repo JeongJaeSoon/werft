@@ -1002,6 +1002,10 @@ describe("the installs of a runner", () => {
       `#!/bin/sh
 printf '%s\\n' "$(echo "$*" | tr '\\n' ' ')" >>${folder}/calls
 case "$*" in
+  *" --name fetched-files-10 "*" --judge") exec sleep 60 ;;
+  *" --judge") exec ${process.execPath} ${import.meta.dir}/fetched-files-install.ts --judge ;;
+  "logs fetched-files-10-proxy") echo '${note(`${URL_}?slow`)}' ;;
+  *" --name fetched-files-6 --network none "*) echo '"engine.zip": "${hashOf("another")}"' ;;
   "network create --internal fetched-files-1") echo "no more networks" >&2; exit 1 ;;
   *" lock broken@"*) echo "no lock" ;;
   *" lock "*) echo '{"packages":{"node_modules/zip":{"version":"2.0.0"}}}' ;;
@@ -1017,7 +1021,18 @@ case "$*" in
 esac
 `,
     );
-    await Bun.write(join(folder, "timeout"), '#!/bin/sh\nshift 3\nexec "$@"\n');
+    // Keeps to a shorter time than it is told, and writes down what that was.
+    await Bun.write(
+      join(folder, "timeout"),
+      `#!/bin/sh
+within=$3
+shift 3
+case "$*" in
+  *" --judge") echo "$within" >>${folder}/judged; exec perl -e 'alarm 5; exec @ARGV' "$@" ;;
+esac
+exec "$@"
+`,
+    );
     for (const name of ["docker", "timeout"]) {
       await chmod(join(folder, name), 0o755);
     }
@@ -1031,6 +1046,7 @@ esac
       "cut",
       "unread",
       "wordy",
+      "slow",
     ];
     const asks = names.map((name) => ({
       name,
@@ -1065,6 +1081,7 @@ esac
       "cut@1.0.0": false,
       "unread@1.0.0": false,
       "wordy@1.0.0": false,
+      "slow@1.0.0": false,
     });
     expect(read?.files.map(({ url }) => url).sort()).toEqual([
       "https://cdn.example.com/%zz",
@@ -1074,6 +1091,11 @@ esac
     expect(
       read?.installs.find(({ from }) => from === "good@1.0.0")?.with,
     ).toEqual(["zip@2.0.0"]);
+    expect(read?.files.find(({ url }) => url === URL_)?.maker).toBe("other");
+    // Four were judged, each in a time of its own.
+    expect(await Bun.file(join(folder, "judged")).text()).toBe(
+      "60\n".repeat(4),
+    );
 
     const calls = (await Bun.file(join(folder, "calls")).text()).split("\n");
     const networks = calls.filter((call) => call.startsWith("network create"));
@@ -1094,7 +1116,7 @@ esac
     const own = runs.filter((call) =>
       call.includes(" --name fetched-files-6 "),
     );
-    expect(own).toHaveLength(3);
+    expect(own).toHaveLength(4);
     const [came, ran, words] = own;
     expect(came).toMatch(
       / --volume fetched-files-6-packages:\/workspace .* --ignore-scripts --allow-git=none .* lock good@1\.0\.0/,
@@ -1189,6 +1211,26 @@ describe("the maker's words on a file", () => {
     expect(
       said(words, { [`${URL_}?platform=linux.sha256`]: `${sha256}\n` }),
     ).toBe("same");
+  });
+
+  test("are judged in time, whatever they look like", () => {
+    const deep = 50_000;
+    const hashes = Array.from({ length: 5_000 }, (_, n) => hashOf(`${n}`));
+    const begun = performance.now();
+    expect(said(`engine.zip -\n${other}${"\n".repeat(1_000_000)}-`)).toBe(
+      undefined,
+    );
+    expect(
+      said(
+        `engine.zip\n${'{"sha":'.repeat(deep)}{${hashes}}${"}".repeat(deep)}`,
+      ),
+    ).toBe(undefined);
+    expect(performance.now() - begun).toBeLessThan(3_000);
+    // And as they would be when they are short.
+    expect(said(`- sha256: ${other}\n\n\n  url: engine.zip`)).toBe("other");
+    expect(
+      said(`{"name":"engine.zip","at":1,"hash":{"sha":{"sha256":"${other}"}}}`),
+    ).toBe("other");
   });
 
   test("are its hash in capital letters too", () => {

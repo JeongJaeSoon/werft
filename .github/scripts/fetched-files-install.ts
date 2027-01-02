@@ -5,6 +5,8 @@
  *
  *   bun .github/scripts/fetched-files-install.ts --plan <file> --image <worker image> --out <file>
  *
+ * With --judge it says what the words on stdin say of the files there.
+ *
  * It runs strangers' install scripts, so only on a runner that holds nothing
  * and is thrown away: each in a container of the worker image on a network of
  * its own, whose one way out is fetched-files-proxy.ts.
@@ -20,6 +22,7 @@ import { atMost, sleep } from "./tool-versions.ts";
 
 const AT_ONCE = 4;
 const INSTALL_WITHIN = "600";
+const JUDGE_WITHIN = "60";
 /** No install starts after this; the rest is the next run's. */
 const WITHIN_MS = 70 * 60_000;
 
@@ -36,8 +39,15 @@ type Group = {
   /** What the group is the value of: `"key": {`. */
   key: string | undefined;
   names: string[];
-  hashes: string[];
+  /** No more than two of a kind: that there are more says nothing more. */
+  hashes: Set<string>;
 };
+const IS_HASH_KEY = new RegExp(`^${HASH_KEY}$`, "i");
+
+function addHash({ hashes }: Group, hash: string) {
+  const ofItsKind = [...hashes].filter(({ length }) => length === hash.length);
+  if (ofItsKind.length < 2) hashes.add(hash);
+}
 
 /**
  * Whether a group in brackets gives a hash for a name: the name is the only
@@ -64,13 +74,13 @@ function isGrouped(name: string, text: string): boolean {
       groups.push({
         key: isKey ? last.word : undefined,
         names: isKey && last.isName ? [last.word] : [],
-        hashes: [],
+        hashes: new Set(),
       });
     } else if (token === "}" || token === "]") {
       const closed = groups.pop();
       if (closed === undefined) continue;
       const names = new Set(closed.names);
-      const hashes = [...new Set(closed.hashes)];
+      const hashes = [...closed.hashes];
       if (
         names.size === 1 &&
         names.has(own) &&
@@ -79,19 +89,20 @@ function isGrouped(name: string, text: string): boolean {
       ) {
         return true;
       }
-      if (
-        names.size === 0 &&
-        new RegExp(`^${HASH_KEY}$`, "i").test(closed.key ?? "")
-      ) {
-        groups.at(-1)?.hashes.push(...hashes);
+      const outer = groups.at(-1);
+      if (outer && names.size === 0 && IS_HASH_KEY.test(closed.key ?? "")) {
+        for (const hash of hashes) addHash(outer, hash);
       }
     } else if (found.groups?.hash !== undefined) {
       const { hash } = found.groups;
-      group?.hashes.push(
-        /[^0-9a-f]/i.test(hash)
-          ? Buffer.from(hash, "base64").toString("hex")
-          : hash.toLowerCase(),
-      );
+      if (group) {
+        addHash(
+          group,
+          /[^0-9a-f]/i.test(hash)
+            ? Buffer.from(hash, "base64").toString("hex")
+            : hash.toLowerCase(),
+        );
+      }
     } else {
       // A host alone is no file, and nor is code: `process.platform`.
       const isText =
@@ -137,7 +148,7 @@ export function saidOf(
       // The hash first: on a line, in a pair, and in a list of keys.
       `(?<![\\w+/])${HASH}["'\\x60()*:= \\t]{1,80}${path}${named}`,
       `(?:^|\\[)[ \\t]*["']?${HASH}["']?[ \\t]*,[ \\t]*["']?${path}${named}`,
-      `(?<![\\w+/])${HASH}["']?\\s*\\n\\s*${NAME_KEY}["']?:[ \\t]*["']?${path}${named}`,
+      `(?<![\\w+/])${HASH}["']?[^\\S\\n]*\\n\\s*${NAME_KEY}["']?:[ \\t]*["']?${path}${named}`,
     ].join("|"),
     "im",
   );
@@ -250,6 +261,13 @@ npm install "$1" --ignore-scripts=false --foreground-scripts ${OPTIONS} || exit 
 [ -z "$2" ] || sh -c "$2"
 `;
 
+/** What --judge is given, for `saidOf`. */
+type Given = {
+  files: { url: string; sha256: string; sha512: string }[];
+  words: string;
+  beside: (readonly [string, string])[];
+};
+
 async function install(
   id: string,
   from: string,
@@ -260,11 +278,12 @@ async function install(
     `--user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --memory 3g --pids-limit 1024`.split(
       " ",
     );
+  const repo = resolve(import.meta.dir, "../..");
   // The packages as they came, where no install script gets to.
   const asTheyCame = `${id}-packages:/workspace`;
   try {
     await $`docker network create --internal ${id}`.quiet();
-    await $`docker create --name ${id}-proxy --memory 1g --pids-limit 1024 --volume ${resolve(import.meta.dir, "../..")}:/repo:ro --volume ${ca}:/ca:ro --workdir /repo --entrypoint bun ${image} .github/scripts/fetched-files-proxy.ts /ca 8080`.quiet();
+    await $`docker create --name ${id}-proxy --memory 1g --pids-limit 1024 --volume ${repo}:/repo:ro --volume ${ca}:/ca:ro --workdir /repo --entrypoint bun ${image} .github/scripts/fetched-files-proxy.ts /ca 8080`.quiet();
     await $`docker network connect --alias proxy ${id} ${id}-proxy`.quiet();
     await $`docker start ${id}-proxy`.quiet();
     for (let tried = 0; tried < 50; tried += 1) {
@@ -321,20 +340,27 @@ async function install(
     const files = notes.filter((note) => "sha256" in note);
     const unanswered = notes.filter((note) => "unanswered" in note);
 
-    let words = "";
+    let makers: ReturnType<typeof saidOf>[] = [];
     if (files.length > 0) {
       const found =
         await $`timeout --kill-after 10 120 docker run --rm --name ${id} --network none ${inside} --volume ${asTheyCame}:ro --entrypoint bash ${image} -c ${WORDS} words ${lookedFor(files)} /workspace/node_modules`.quiet();
       if (found.stdout.byteLength > MOST_WORDS) {
         throw new Error("the packages say too much of the files to be read");
       }
-      words = found.text();
+      const given: Given = {
+        files,
+        words: found.text(),
+        beside: files.flatMap(({ url, text }) =>
+          text === undefined ? [] : [[url, text] as const],
+        ),
+      };
+      // In a process of its own, which ends in the time it is given.
+      const judged =
+        await $`timeout --kill-after 10 ${JUDGE_WITHIN} docker run --rm --interactive --name ${id} --network none ${inside} --volume ${repo}:/repo:ro --workdir /repo --entrypoint bun ${image} .github/scripts/fetched-files-install.ts --judge < ${new Response(JSON.stringify(given))}`.quiet();
+      makers = (judged.json() as ("same" | "other" | null)[]).map(
+        (maker) => maker ?? undefined,
+      );
     }
-    const beside = new Map(
-      files.flatMap(({ url, text }) =>
-        text === undefined ? [] : [[url, text] as const],
-      ),
-    );
     return {
       ok: ran.exitCode === 0 && unanswered.length === 0,
       with: packages,
@@ -343,12 +369,12 @@ async function install(
         said.stderr.toString().slice(-2_000),
         ...unanswered.map(({ url, unanswered }) => `${url}: ${unanswered}`),
       ].join("\n"),
-      files: files.map((file) => ({
+      files: files.map((file, at) => ({
         url: file.url,
         sha256: file.sha256,
         bytes: file.bytes,
         from,
-        maker: saidOf(file, words, beside),
+        maker: makers[at],
       })),
     };
   } finally {
@@ -375,8 +401,17 @@ if (import.meta.main) {
       plan: { type: "string" },
       image: { type: "string" },
       out: { type: "string" },
+      judge: { type: "boolean", default: false },
     },
   });
+  if (values.judge) {
+    const { files, words, beside } = (await Bun.stdin.json()) as Given;
+    const makers = files.map(
+      (file) => saidOf(file, words, new Map(beside)) ?? null,
+    );
+    await Bun.write(Bun.stdout, JSON.stringify(makers));
+    process.exit();
+  }
   const { plan, image, out } = values;
   if (!plan || !image || !out) throw new Error("--plan, --image and --out");
   const platform = process.arch === "arm64" ? "linux-arm64" : "linux-x64";
