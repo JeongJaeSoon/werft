@@ -1,4 +1,4 @@
-import { say } from "../definition.ts";
+import { type NoticeText, say } from "../definition.ts";
 import { answer, ask, result, withheld } from "../line.ts";
 
 const WAITS_FOR_APPROVAL = say(
@@ -37,6 +37,64 @@ const SEE_RESULT = say(
   "[View the result on the web]",
   "[Webで結果を見る]",
 );
+const SEE_WHY = say(
+  "[웹에서 이유 보기]",
+  "[See why on the web]",
+  "[Webで理由を見る]",
+);
+const DONE = say("작업을 완료했습니다.", "Done.", "作業が完了しました。");
+const REST_DONE = say(
+  "나머지 작업을 완료했습니다.",
+  "Done with the rest.",
+  "残りの作業が完了しました。",
+);
+const NO_REPLY = say(
+  "따로 남긴 답변은 없습니다.",
+  "The agent didn't leave a reply.",
+  "エージェントからの回答はありません。",
+);
+const ONLY_TO_THEM = say(
+  "결과는 {name} 님에게만 전달했습니다.",
+  "The result was shared with {name} only.",
+  "結果は{name}さんだけに共有しました。",
+);
+const SLACK_ERROR = say(
+  "Slack 오류로 결과를 올리지 못했습니다.",
+  "Couldn't post the result due to a Slack error.",
+  "Slackのエラーにより、結果を投稿できませんでした。",
+);
+const NOT_POSTED = say(
+  "결과는 올리지 못했습니다.",
+  "The result couldn't be posted.",
+  "結果は投稿できませんでした。",
+);
+const STARTS_NOT = say(
+  "작업을 시작하지 못했습니다.",
+  "Couldn't start the task.",
+  "作業を開始できませんでした。",
+);
+/** One reason stands for every case, and for none. */
+const THEIRS = "What its person chose, and what went wrong, is theirs to tell.";
+
+/** `whole`: all the turn was asked. `rest`: what its answer left undone. */
+const wholeAndRest = (whole: NoticeText, rest: NoticeText, next: NoticeText) =>
+  ({
+    of: {
+      whole: { done: whole, next, apart: true },
+      rest: { done: rest, next, apart: true },
+    },
+  }) as const;
+const untold = (
+  sign: "not_started" | "failed" | "stopped",
+  whole: NoticeText,
+  rest: NoticeText,
+) =>
+  ({
+    of: {
+      whole: { sign, reason: withheld(whole, THEIRS), next: "none" },
+      rest: { sign, reason: withheld(rest, THEIRS), next: "none" },
+    },
+  }) as const;
 
 /** What a person is asked to allow, answer, connect or sign in to. */
 export const REQUEST_LINES = {
@@ -287,47 +345,17 @@ export const REQUEST_LINES = {
     },
     becomes: {
       "account.chosen": {
-        of: {
-          taken: {
-            sign: "done",
-            done: say(
-              "이 {place}에서 내 {server} 계정을 씁니다.",
-              "Your {server} account is used in this {place}.",
-              "この{place}で自分の{server}アカウントを使います。",
-            ),
-            next: say(
-              "답은 올리기 전에 먼저 보여 드립니다.",
-              "You see each answer before it is posted.",
-              "回答は投稿する前にお見せします。",
-            ),
-          },
-          declined: {
-            sign: "done",
-            done: say(
-              "이 스레드에서는 내 {server} 계정을 쓰지 않습니다.",
-              "Your {server} account is not used in this thread.",
-              "このスレッドでは自分の{server}アカウントを使いません。",
-            ),
-            next: say(
-              "쓰려면 채널에 새 글로 부탁해 주세요.",
-              "To use it, ask in a new message in the channel.",
-              "使う場合は、チャンネルに新しいメッセージで依頼してください。",
-            ),
-          },
-          declined_in_channel: {
-            sign: "done",
-            done: say(
-              "이 채널에서는 내 {server} 계정을 쓰지 않습니다.",
-              "Your {server} account is not used in this channel.",
-              "このチャンネルでは自分の{server}アカウントを使いません。",
-            ),
-            next: say(
-              "쓰려면 다른 채널에 새 글로 부탁해 주세요.",
-              "To use it, ask in a new message in another channel.",
-              "使う場合は、別のチャンネルに新しいメッセージで依頼してください。",
-            ),
-          },
-        },
+        sign: "done",
+        done: say(
+          "이 {place}에서 내 {server} 계정을 씁니다.",
+          "Your {server} account is used in this {place}.",
+          "この{place}で自分の{server}アカウントを使います。",
+        ),
+        next: say(
+          "답은 올리기 전에 먼저 보여 드립니다.",
+          "You see each answer before it is posted.",
+          "回答は投稿する前にお見せします。",
+        ),
       },
     },
   }),
@@ -342,11 +370,31 @@ export const REQUEST_LINES = {
     says: {
       "account.asked": {
         reason: say(
-          "{name} 님의 확인을 기다립니다.",
-          "Waiting for {name} to decide.",
+          "{name} 님의 확인을 기다리고 있습니다.",
+          "Waiting for {name} to confirm.",
           "{name}さんの確認を待っています。",
         ),
         next: "waits",
+      },
+      "account.working": {
+        of: {
+          whole: {
+            reason: say(
+              "작업하고 있습니다.",
+              "Working on it.",
+              "作業しています。",
+            ),
+            next: "waits",
+          },
+          rest: {
+            reason: say(
+              "나머지 작업을 하고 있습니다.",
+              "Working on the rest.",
+              "残りの作業をしています。",
+            ),
+            next: "waits",
+          },
+        },
       },
     },
   }),
@@ -448,124 +496,281 @@ export const REQUEST_LINES = {
     },
   }),
 
-  "account.stopped": result({
+  // Under the answer, or in its place: how the work its person was asked about
+  // came out. The reason is its person's alone to be told.
+  "account.ended": result({
     on: "account.stopped",
-    sign: "stopped",
-    to: "thread",
-    emptied: "stopped",
+    sign: "done",
+    to: "answer",
+    emptied: "own",
     says: {
-      "account.stopped": {
-        reason: withheld(
-          say(
-            "이 일은 여기서 멈췄습니다.",
-            "This task stopped here.",
-            "この作業はここで止まりました。",
-          ),
-          "What its person chose is theirs to tell.",
-        ),
-        next: "none",
+      "account.keptPrivate": {
+        emptied: "gone",
+        ...wholeAndRest(DONE, REST_DONE, ONLY_TO_THEM),
       },
+      "account.noReply": wholeAndRest(DONE, REST_DONE, NO_REPLY),
+      "account.postFailed": {
+        of: {
+          whole: {
+            sign: "not_passed_on",
+            done: DONE,
+            next: SLACK_ERROR,
+            apart: true,
+          },
+          rest: {
+            sign: "not_passed_on",
+            done: REST_DONE,
+            next: SLACK_ERROR,
+            apart: true,
+          },
+        },
+      },
+      "account.unposted": {
+        of: {
+          whole: {
+            sign: "not_passed_on",
+            done: DONE,
+            next: NOT_POSTED,
+            apart: true,
+          },
+          rest: {
+            sign: "not_passed_on",
+            done: REST_DONE,
+            next: NOT_POSTED,
+            apart: true,
+          },
+        },
+      },
+      "account.notStarted": untold(
+        "not_started",
+        say(
+          "작업을 시작하지 않았습니다.",
+          "Task not started.",
+          "作業は開始していません。",
+        ),
+        say(
+          "나머지 작업을 시작하지 않았습니다.",
+          "The rest wasn't started.",
+          "残りの作業は開始していません。",
+        ),
+      ),
+      "account.failed": untold(
+        "failed",
+        say(
+          "작업을 완료하지 못했습니다.",
+          "Couldn't finish the task.",
+          "作業を完了できませんでした。",
+        ),
+        say(
+          "나머지 작업을 완료하지 못했습니다.",
+          "Couldn't finish the rest.",
+          "残りの作業を完了できませんでした。",
+        ),
+      ),
+      "account.stopped": untold(
+        "stopped",
+        say(
+          "작업이 중단되었습니다.",
+          "Task stopped.",
+          "作業が中断されました。",
+        ),
+        say(
+          "나머지 작업이 중단되었습니다.",
+          "The rest was stopped.",
+          "残りの作業が中断されました。",
+        ),
+      ),
     },
   }),
 
-  "account.declined": answer({
+  "account.notBegun": answer({
     on: "account.refused",
-    sign: "not_done",
+    sign: "not_started",
     to: "one",
     says: {
       "account.declined": {
         of: {
           thread: {
-            everyone: "account.stopped",
+            everyone: "account.notStarted",
+            apart: true,
             reason: say(
-              "이 스레드에서는 {server} 계정을 쓰지 않기로 했습니다.",
-              "You chose not to use your {server} account in this thread.",
-              "このスレッドでは{server}アカウントを使わないことになっています。",
+              "이 스레드에서는 내 {server} 계정을 사용하지 않습니다.",
+              "Your {server} account won't be used in this thread.",
+              "このスレッドでは自分の{server}アカウントを使用しません。",
             ),
             next: say(
-              "채널에 새 글로 부탁하면 다시 묻겠습니다.",
-              "Ask in a new message in the channel and I'll ask you again.",
-              "チャンネルに新しいメッセージで依頼すると、もう一度お聞きします。",
+              "사용하려면 스레드 밖에 새 글로 요청해 주세요.",
+              "To use it, ask in a new message outside this thread.",
+              "使用する場合は、スレッドの外に新しく投稿してご依頼ください。",
             ),
           },
           channel: {
-            everyone: "account.stopped",
+            everyone: "account.notStarted",
+            apart: true,
             reason: say(
-              "이 채널에서는 {server} 계정을 쓰지 않기로 했습니다.",
-              "You chose not to use your {server} account in this channel.",
-              "このチャンネルでは{server}アカウントを使わないことになっています。",
+              "이 채널에서는 내 {server} 계정을 사용하지 않습니다.",
+              "Your {server} account won't be used in this channel.",
+              "このチャンネルでは自分の{server}アカウントを使用しません。",
             ),
             next: say(
-              "다른 채널에 새 글로 부탁하면 다시 묻겠습니다.",
-              "Ask in a new message in another channel and I'll ask you again.",
-              "別のチャンネルに新しいメッセージで依頼すると、もう一度お聞きします。",
+              "사용하려면 다른 채널에 새 글로 요청해 주세요.",
+              "To use it, ask in a new message in another channel.",
+              "使用する場合は、別のチャンネルに新しく投稿してご依頼ください。",
             ),
           },
         },
+      },
+      "account.connectLapsed": {
+        everyone: "account.notStarted",
+        apart: true,
+        reason: say(
+          "24시간 안에 계정을 연결하지 않아 작업을 시작하지 않았습니다.",
+          "Your account wasn't connected within 24 hours, so the task didn't start.",
+          "24時間以内にアカウントが連携されなかったため、作業を開始しませんでした。",
+        ),
+        next: say(
+          "필요하시면 다시 요청해 주세요.",
+          "Ask again if you still need it.",
+          "必要な場合は、もう一度ご依頼ください。",
+        ),
+      },
+      "account.notHere": {
+        everyone: "account.notStarted",
+        apart: true,
+        reason: say(
+          "여기서는 개인 계정을 사용할 수 없습니다.",
+          "Personal accounts can't be used here.",
+          "ここでは個人アカウントを使用できません。",
+        ),
+        next: say(
+          "다른 채널에서 요청해 주세요.",
+          "Ask in another channel.",
+          "別のチャンネルでご依頼ください。",
+        ),
+      },
+      "account.startRefused": {
+        everyone: "account.notStarted",
+        apart: true,
+        reason: STARTS_NOT,
+        next: say(
+          "에이전트 관리자에게 문의해 주세요.",
+          "Contact an agent manager.",
+          "エージェント管理者にお問い合わせください。",
+        ),
+      },
+      "account.startFailed": {
+        everyone: "account.notStarted",
+        apart: true,
+        reason: STARTS_NOT,
+        next: say(
+          "잠시 뒤 다시 요청해 주세요.",
+          "Ask again in a little while.",
+          "しばらくしてから、もう一度ご依頼ください。",
+        ),
       },
     },
   }),
 
-  "account.notPosted": answer({
+  "account.toMe": answer({
     on: "account.settled",
-    sign: "not_done",
+    sign: "not_passed_on",
     to: "one",
     says: {
       "account.dropped": {
-        of: {
-          chosen: {
-            everyone: "account.stopped",
-            done: say(
-              "답을 {place}에 올리지 않았습니다.",
-              "The answer was not posted to the {place}.",
-              "回答を{place}に投稿しませんでした。",
-            ),
-            next: say(
-              "웹에서 볼 수 있습니다.",
-              "You can see it on the web.",
-              "Webで見られます。",
-            ),
-          },
-          failed: {
-            everyone: "account.stopped",
-            reason: say(
-              "Slack이 받지 않아 답을 {place}에 올리지 못했습니다.",
-              "Slack didn't take the answer, so it was not posted to the {place}.",
-              "Slackが受け付けず、回答を{place}に投稿できませんでした。",
-            ),
-            next: say(
-              "웹에서 볼 수 있습니다.",
-              "You can see it on the web.",
-              "Webで見られます。",
-            ),
-          },
-        },
-      },
-      "account.changed": {
-        everyone: "account.stopped",
-        reason: say(
-          "올리는 방식이 바뀌어 이번 답은 올리지 않았습니다.",
-          "How answers are posted has changed, so this one was not posted.",
-          "投稿の方法が変わったため、今回の回答は投稿しませんでした。",
-        ),
-        next: say(
-          "다시 부탁하면 먼저 보여 드립니다.",
-          "Ask again and I'll show it to you first.",
-          "もう一度依頼すると、先にお見せします。",
-        ),
-      },
-      "account.silent": {
+        everyone: "account.keptPrivate",
         sign: "done",
         done: say(
-          "일은 끝났지만 {place}에 올린 글은 없습니다.",
-          "The work has ended, but nothing was posted to the {place}.",
-          "作業は終わりましたが、{place}には何も投稿していません。",
+          "결과를 {place}에 올리지 않았습니다.",
+          "The result wasn't posted to the {place}.",
+          "結果は{place}に投稿していません。",
+        ),
+        link: SEE_RESULT,
+      },
+      "account.silent": {
+        everyone: "account.noReply",
+        sign: "done",
+        apart: true,
+        done: DONE,
+        next: NO_REPLY,
+        link: say(
+          "[웹에서 작업 내용 보기]",
+          "[See what was done on the web]",
+          "[Webで作業内容を見る]",
+        ),
+      },
+      "account.postFailedToMe": {
+        everyone: "account.postFailed",
+        reason: say(
+          "Slack 오류로 결과를 {place}에 올리지 못했습니다.",
+          "Couldn't post the result to the {place} due to a Slack error.",
+          "Slackのエラーにより、結果を{place}に投稿できませんでした。",
+        ),
+        link: SEE_RESULT,
+      },
+      "account.unshown": {
+        everyone: "account.unposted",
+        reason: say(
+          "먼저 보여 드리지 못해 결과를 {place}에 올리지 않았습니다.",
+          "The result wasn't posted to the {place} because it couldn't be shown to you first.",
+          "結果を先にお見せできなかったため、{place}には投稿していません。",
+        ),
+        link: SEE_RESULT,
+      },
+      "account.outsiders": {
+        everyone: "account.unposted",
+        reason: say(
+          "외부 사람이 볼 수 있어 결과를 {place}에 올리지 않았습니다.",
+          "The result wasn't posted to the {place} because people outside your organization can see it.",
+          "社外の人が見られるため、結果は{place}に投稿していません。",
+        ),
+        link: SEE_RESULT,
+      },
+      "account.postUnconfirmed": {
+        reason: say(
+          "결과가 올라갔는지 확인하지 못했습니다.",
+          "Couldn't confirm whether the result was posted.",
+          "結果が投稿されたか確認できませんでした。",
+        ),
+        link: say(
+          "{place}에 없으면 [웹에서 확인해 주세요].",
+          "If it isn't in the {place}, [view it on the web].",
+          "{place}にない場合は、[Webでご確認ください]。",
+        ),
+      },
+      "account.failedToMe": {
+        everyone: "account.failed",
+        sign: "failed",
+        reason: say(
+          "작업을 완료하지 못했습니다.",
+          "Couldn't finish the task.",
+          "作業を完了できませんでした。",
+        ),
+        link: SEE_WHY,
+      },
+      "account.disconnected": {
+        everyone: "account.failed",
+        sign: "failed",
+        apart: true,
+        reason: say(
+          "{server} 연결이 끊겨 작업을 완료하지 못했습니다.",
+          "Couldn't finish the task because {server} was disconnected.",
+          "{server}との連携が切れたため、作業を完了できませんでした。",
         ),
         next: say(
-          "한 일은 웹에서 볼 수 있습니다.",
-          "You can see what was done on the web.",
-          "何をしたかはWebで見られます。",
+          "[계정을 다시 연결]한 뒤 다시 요청해 주세요.",
+          "[Reconnect your account], then ask again.",
+          "[アカウントを再連携]してから、もう一度ご依頼ください。",
         ),
+      },
+      "account.halted": {
+        everyone: "account.stopped",
+        sign: "stopped",
+        reason: say(
+          "작업이 중단되었습니다.",
+          "Task stopped.",
+          "作業が中断されました。",
+        ),
+        link: SEE_WHY,
       },
     },
   }),

@@ -184,7 +184,15 @@ export async function slackNoticeNow(
   if (standing === "lapsed" && !claim.detached) {
     const { blocks: ___, over = body.text, ...said } = body;
     const { text, blocks } = await slackPostAgain(
-      { ...claim, body: { ...said, text: over } },
+      {
+        ...claim,
+        body: {
+          ...said,
+          // Over its words, it says how their question ended.
+          ...(body.over !== undefined && { tells: "account.connectLapsed" }),
+          text: over,
+        },
+      },
       foot,
       claim.aiLabel,
     );

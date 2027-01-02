@@ -2,8 +2,8 @@ import {
   DEFAULT_USER_LOCALE,
   type SlackSaid,
   type SlackWerftWord,
+  slackAccountSaid,
   slackMessageUrl,
-  slackOwnAccountText,
   slackWerftWord,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -18,6 +18,7 @@ import { sessionUrl } from "./slack-outbox-render.ts";
 import { slackPermalinkOf } from "./slack-permalink.ts";
 import { slackUnreadFilesNote } from "./slack-progress-message.ts";
 import { escapeMrkdwn, mention } from "./slack-prompts.ts";
+import { slackSigned } from "./slack-werft-said.ts";
 
 // Werft's line under an agent's reply or question: whom the work waits for,
 // one way back to the post that tells the rest, and under a thread's first
@@ -30,16 +31,36 @@ const WAIT_WORDS: Readonly<
   review: ["reviewWait", "reviewWaitOf"],
 };
 
-// Everyone in the thread reads it: whom the work waits for, never what for or
-// what they chose.
-const askedLine = (asked: SurfacePostFoot["asked"], locale: UserLocale) =>
-  asked === null
-    ? ""
-    : slackOwnAccountText(
+// Everyone in the thread reads it: whom the work waits for and how it came out,
+// never what for nor why. Under words that answered a part, it tells of the
+// rest.
+const ENDED = {
+  working: "account.working",
+  kept_private: "account.keptPrivate",
+  no_reply: "account.noReply",
+  post_failed: "account.postFailed",
+  unposted: "account.unposted",
+  not_started: "account.notStarted",
+  failed: "account.failed",
+  stopped: "account.stopped",
+  // Goes away with the line it is.
+  posted: "account.working",
+} as const;
+
+const askedSaid = (
+  asked: NonNullable<SurfacePostFoot["asked"]>,
+  locale: UserLocale,
+): SlackSaid => {
+  const name = mention(asked.slackUserId);
+  return asked.state === "asked"
+    ? slackAccountSaid(locale, "account.asked", { name })
+    : slackAccountSaid(
         locale,
-        asked.state === "stopped" ? "stopped" : "waiting",
-        { name: mention(asked.slackUserId) },
+        ENDED[asked.state],
+        { name },
+        asked.alone ? "whole" : "rest",
       );
+};
 
 const QUOTE_LENGTH = 200;
 
@@ -80,16 +101,11 @@ export function createSlackPostFoot(deps: {
       return {
         rendered: said.rendered,
         foot: null,
-        instead: {
-          tells:
-            said.asked.state === "stopped"
-              ? "account.stopped"
-              : "account.asked",
-          text: askedLine(said.asked, locale),
-        },
-        ...(said.asked.state === "done" ? { gone: true } : {}),
+        instead: askedSaid(said.asked, locale),
+        ...(said.asked.state === "posted" ? { gone: true } : {}),
       };
     }
+    const asked = said.asked && askedSaid(said.asked, locale);
     const { waits, questionTs, progressTs } = said;
     const [word, ts] =
       waits?.for === "question" && questionTs !== null
@@ -98,7 +114,9 @@ export function createSlackPostFoot(deps: {
     const [unnamed, named] = WAIT_WORDS[waits?.for ?? "question"];
     const wait =
       waits === null
-        ? askedLine(said.asked, locale)
+        ? asked === null
+          ? ""
+          : slackSigned(asked.tells, asked.text)
         : waits.personName === null
           ? slackWerftWord(locale, unnamed)
           : slackWerftWord(locale, named, {

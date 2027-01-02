@@ -103,6 +103,7 @@ export const RETIRED_LINES = {
     until: "routine_on",
     emptied: "gone",
   },
+  "account.changed": { kind: "own", sign: "not_done", emptied: "gone" },
   followUpStopped: { kind: "own", sign: "done", emptied: "gone" },
   "wait.resumed": { kind: "log", sign: "note", emptied: "gone" },
   "wait.turned_off": { kind: "own", sign: "done", emptied: "gone" },

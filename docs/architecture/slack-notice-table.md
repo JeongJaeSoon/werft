@@ -196,18 +196,35 @@
 | `noApproverChannel` | `request.no_one` | 결과 | 모두 | 남음 | 이 채널에 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자가 채널에 참여하고 Slack 계정을 연결하게 해 주세요. |
 | `account.ask` | `account.asked` | 할 일 | 한 사람 (모두에게는 `account.asked`) | 결과로 바뀜 | 이 {place}에서 내 {server} 계정을 쓸까요? 답은 올리기 전에 먼저 보여 드립니다. |
 | `account.connect` | `account.asked` | 할 일 | 한 사람 (모두에게는 `account.asked`) | 결과로 바뀜 | 이 일에는 {server} 계정이 필요합니다. 웹에서 연결하면 이 {place}에서 쓸지 묻겠습니다. |
-| `account.chosen` | `account.asked` | 할 일 | 한 사람 | 내려감 | `taken`: 이 {place}에서 내 {server} 계정을 씁니다. 답은 올리기 전에 먼저 보여 드립니다.<br>`declined`: 이 스레드에서는 내 {server} 계정을 쓰지 않습니다. 쓰려면 채널에 새 글로 부탁해 주세요.<br>`declined_in_channel`: 이 채널에서는 내 {server} 계정을 쓰지 않습니다. 쓰려면 다른 채널에 새 글로 부탁해 주세요. |
-| `account.asked` | `account.waits` | 결과 | 모두 | 내려감 | {name} 님의 확인을 기다립니다. |
+| `account.chosen` | `account.asked` | 할 일 | 한 사람 | 내려감 | 이 {place}에서 내 {server} 계정을 씁니다. 답은 올리기 전에 먼저 보여 드립니다. |
+| `account.asked` | `account.waits` | 결과 | 모두 | 내려감 | {name} 님의 확인을 기다리고 있습니다. |
+| `account.working` | `account.waits` | 결과 | 모두 | 내려감 | `whole`: 작업하고 있습니다.<br>`rest`: 나머지 작업을 하고 있습니다. |
 | `account.hold` | `account.answer_held` | 할 일 | 한 사람 (모두에게는 `account.asked`) | 결과로 바뀜 | 이 답을 {place}에 올릴까요? 올리면 채널 사람과, 웹에서 이 에이전트를 쓸 수 있는 사람이 모두 봅니다. |
 | `account.used` | `turn.answered` | 결과 | 모두 | 남음 | `named`: {name} 님의 {server} 계정을 썼습니다.<br>`unnamed`: {name} 님의 계정을 썼습니다. |
 | `account.checking` | `account.post_held` | 결과 | DM | 남음 | 결과를 올리기 전에 그 비공개 채널에 있는지 Slack에서 확인하고 있습니다. 확인되면 올리겠습니다. |
 | `account.notInChannel` | `account.post_held` | 결과 | DM | 남음 | 그 비공개 채널에 없어 결과를 올리지 않았습니다.<br>[웹에서 결과 보기] |
 | `account.notChecked` | `account.post_held` | 결과 | DM | 남음 | 그 비공개 채널에 있는지 확인하지 못해 결과를 올리지 않았습니다.<br>[웹에서 결과 보기] |
-| `account.stopped` | `account.stopped` | 결과 | 모두 | 남음 | 이 일은 여기서 멈췄습니다. |
-| `account.declined` | `account.refused` | 한 사람의 답 | 한 사람 (모두에게는 `account.stopped`) | 내려감 | `thread`: 이 스레드에서는 {server} 계정을 쓰지 않기로 했습니다. 채널에 새 글로 부탁하면 다시 묻겠습니다.<br>`channel`: 이 채널에서는 {server} 계정을 쓰지 않기로 했습니다. 다른 채널에 새 글로 부탁하면 다시 묻겠습니다. |
-| `account.dropped` | `account.settled` | 한 사람의 답 | 한 사람 (모두에게는 `account.stopped`) | 내려감 | `chosen`: 답을 {place}에 올리지 않았습니다. 웹에서 볼 수 있습니다.<br>`failed`: Slack이 받지 않아 답을 {place}에 올리지 못했습니다. 웹에서 볼 수 있습니다. |
-| `account.changed` | `account.settled` | 한 사람의 답 | 한 사람 (모두에게는 `account.stopped`) | 내려감 | 올리는 방식이 바뀌어 이번 답은 올리지 않았습니다. 다시 부탁하면 먼저 보여 드립니다. |
-| `account.silent` | `account.settled` | 한 사람의 답 | 한 사람 | 내려감 | 일은 끝났지만 {place}에 올린 글은 없습니다. 한 일은 웹에서 볼 수 있습니다. |
+| `account.keptPrivate` | `account.stopped` | 결과 | 모두 | 남음 | `whole`: 작업을 완료했습니다.<br>결과는 {name} 님에게만 전달했습니다.<br>`rest`: 나머지 작업을 완료했습니다.<br>결과는 {name} 님에게만 전달했습니다. |
+| `account.noReply` | `account.stopped` | 결과 | 모두 | 남음 | `whole`: 작업을 완료했습니다.<br>따로 남긴 답변은 없습니다.<br>`rest`: 나머지 작업을 완료했습니다.<br>따로 남긴 답변은 없습니다. |
+| `account.postFailed` | `account.stopped` | 결과 | 모두 | 남음 | `whole`: 작업을 완료했습니다.<br>Slack 오류로 결과를 올리지 못했습니다.<br>`rest`: 나머지 작업을 완료했습니다.<br>Slack 오류로 결과를 올리지 못했습니다. |
+| `account.unposted` | `account.stopped` | 결과 | 모두 | 남음 | `whole`: 작업을 완료했습니다.<br>결과는 올리지 못했습니다.<br>`rest`: 나머지 작업을 완료했습니다.<br>결과는 올리지 못했습니다. |
+| `account.notStarted` | `account.stopped` | 결과 | 모두 | 남음 | `whole`: 작업을 시작하지 않았습니다.<br>`rest`: 나머지 작업을 시작하지 않았습니다. |
+| `account.failed` | `account.stopped` | 결과 | 모두 | 남음 | `whole`: 작업을 완료하지 못했습니다.<br>`rest`: 나머지 작업을 완료하지 못했습니다. |
+| `account.stopped` | `account.stopped` | 결과 | 모두 | 남음 | `whole`: 작업이 중단되었습니다.<br>`rest`: 나머지 작업이 중단되었습니다. |
+| `account.declined` | `account.refused` | 한 사람의 답 | 한 사람 (모두에게는 `account.notStarted`) | 내려감 | `thread`: 이 스레드에서는 내 {server} 계정을 사용하지 않습니다.<br>사용하려면 스레드 밖에 새 글로 요청해 주세요.<br>`channel`: 이 채널에서는 내 {server} 계정을 사용하지 않습니다.<br>사용하려면 다른 채널에 새 글로 요청해 주세요. |
+| `account.connectLapsed` | `account.refused` | 한 사람의 답 | 한 사람 (모두에게는 `account.notStarted`) | 내려감 | 24시간 안에 계정을 연결하지 않아 작업을 시작하지 않았습니다.<br>필요하시면 다시 요청해 주세요. |
+| `account.notHere` | `account.refused` | 한 사람의 답 | 한 사람 (모두에게는 `account.notStarted`) | 내려감 | 여기서는 개인 계정을 사용할 수 없습니다.<br>다른 채널에서 요청해 주세요. |
+| `account.startRefused` | `account.refused` | 한 사람의 답 | 한 사람 (모두에게는 `account.notStarted`) | 내려감 | 작업을 시작하지 못했습니다.<br>에이전트 관리자에게 문의해 주세요. |
+| `account.startFailed` | `account.refused` | 한 사람의 답 | 한 사람 (모두에게는 `account.notStarted`) | 내려감 | 작업을 시작하지 못했습니다.<br>잠시 뒤 다시 요청해 주세요. |
+| `account.dropped` | `account.settled` | 한 사람의 답 | 한 사람 (모두에게는 `account.keptPrivate`) | 내려감 | 결과를 {place}에 올리지 않았습니다.<br>[웹에서 결과 보기] |
+| `account.silent` | `account.settled` | 한 사람의 답 | 한 사람 (모두에게는 `account.noReply`) | 내려감 | 작업을 완료했습니다.<br>따로 남긴 답변은 없습니다.<br>[웹에서 작업 내용 보기] |
+| `account.postFailedToMe` | `account.settled` | 한 사람의 답 | 한 사람 (모두에게는 `account.postFailed`) | 내려감 | Slack 오류로 결과를 {place}에 올리지 못했습니다.<br>[웹에서 결과 보기] |
+| `account.unshown` | `account.settled` | 한 사람의 답 | 한 사람 (모두에게는 `account.unposted`) | 내려감 | 먼저 보여 드리지 못해 결과를 {place}에 올리지 않았습니다.<br>[웹에서 결과 보기] |
+| `account.outsiders` | `account.settled` | 한 사람의 답 | 한 사람 (모두에게는 `account.unposted`) | 내려감 | 외부 사람이 볼 수 있어 결과를 {place}에 올리지 않았습니다.<br>[웹에서 결과 보기] |
+| `account.postUnconfirmed` | `account.settled` | 한 사람의 답 | 한 사람 | 내려감 | 결과가 올라갔는지 확인하지 못했습니다.<br>{place}에 없으면 [웹에서 확인해 주세요]. |
+| `account.failedToMe` | `account.settled` | 한 사람의 답 | 한 사람 (모두에게는 `account.failed`) | 내려감 | 작업을 완료하지 못했습니다.<br>[웹에서 이유 보기] |
+| `account.disconnected` | `account.settled` | 한 사람의 답 | 한 사람 (모두에게는 `account.failed`) | 내려감 | {server} 연결이 끊겨 작업을 완료하지 못했습니다.<br>[계정을 다시 연결]한 뒤 다시 요청해 주세요. |
+| `account.halted` | `account.settled` | 한 사람의 답 | 한 사람 (모두에게는 `account.stopped`) | 내려감 | 작업이 중단되었습니다.<br>[웹에서 이유 보기] |
 | `ownAccountSignIn` | `account.sign_in` | 한 사람의 답 | 한 사람 (모두에게는 `everyone.confirmationSkipped`) | 내려감 | {servers}에 다시 로그인해야 합니다. 웹 콘솔의 {account}에서 로그인하면 다음 메시지부터 쓸 수 있습니다. |
 | `ownAccountSignInAgent` | `account.other` | 한 사람의 답 | 한 사람 (모두에게는 `everyone.agentAccountUsed`) | 내려감 | {servers}: 내 계정에 다시 로그인해야 해서 에이전트 계정으로 했습니다. 웹 콘솔의 {account}에서 다시 로그인할 수 있습니다. |
 | `ownAccountSignInWorkspace` | `account.other` | 한 사람의 답 | 한 사람 (모두에게는 `everyone.workspaceAccountUsed`) | 내려감 | {servers}: 내 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했습니다. 웹 콘솔의 {account}에서 다시 로그인할 수 있습니다. |

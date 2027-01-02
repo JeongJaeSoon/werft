@@ -9,8 +9,8 @@ import {
   type SlackInteractionValue,
   type SlackNoticeMessage,
   type SlackSaid,
+  slackAccountSaid,
   slackNoticeSaid,
-  slackOwnAccountText,
 } from "@werft-ai/contracts";
 import type {
   Caller,
@@ -197,16 +197,11 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
     const said: SlackSaid | null =
       postTo !== null && state === "allowed"
         ? null
-        : postTo !== null && state === "denied" && web !== undefined
-          ? {
-              tells: "account.dropped",
-              text: slackOwnAccountText(
-                locale,
-                "dropped",
-                { web },
-                isChannelThread(postTo),
-              ),
-            }
+        : postTo !== null && state === "denied"
+          ? slackAccountSaid(locale, "account.dropped", {
+              inChannel: isChannelThread(postTo),
+              ...(web !== undefined && { url: web }),
+            })
           : result === "answered"
             ? slackSettledSaid(locale, done)
             : slackAlreadySaid(locale, state);

@@ -33,7 +33,7 @@ const WAITS: SurfacePostFoot = {
 };
 const asked = {
   slackUserId: "U0MINJI",
-  state: "waiting",
+  state: "asked",
   alone: false,
 } as const;
 const logger = { info: () => {}, warn: () => {} };
@@ -94,15 +94,15 @@ describe("the line under a post", () => {
     expect((await read({ ...NONE, unreadFiles: 2 }))?.foot).toBeNull();
   });
 
-  test("says whose decision the work waits for, and that it stopped, with nothing of what for or why", async () => {
+  test("says whose decision the work waits for, and how the rest of it came out, with nothing of what for or why", async () => {
     const progress = { url: link(PROGRESS), label: "진행 글 보기" };
     expect((await read({ ...NONE, asked }))?.foot).toEqual({
-      text: "<@U0MINJI> 님의 확인을 기다립니다.",
+      text: "⏳ <@U0MINJI> 님의 확인을 기다리고 있습니다.",
     });
     const stopped = { ...asked, state: "stopped" } as const;
     const said = await read({ ...NONE, asked: stopped, progressTs: PROGRESS });
     expect(said?.foot).toEqual({
-      text: "이 일은 여기서 멈췄습니다.",
+      text: "🛑 나머지 작업이 중단되었습니다.",
       link: progress,
     });
     // A question the work waits for is said first.
@@ -274,10 +274,10 @@ async function redrawn(input: {
 }
 
 describe("a reply that only said the work waits for its person", () => {
-  const WAITING = "<@U0MINJI> 님의 확인을 기다립니다.";
-  const alone = (state: "waiting" | "stopped" | "done") => ({
+  const WAITING = "<@U0MINJI> 님의 확인을 기다리고 있습니다.";
+  const alone = (state: NonNullable<SurfacePostFoot["asked"]>["state"]) => ({
     ...NONE,
-    rendered: `foot:${state}` as SurfacePostFoot["rendered"],
+    rendered: `foot:ask:${state}` as SurfacePostFoot["rendered"],
     asked: { ...asked, state, alone: true },
     progressTs: PROGRESS,
   });
@@ -297,7 +297,7 @@ describe("a reply that only said the work waits for its person", () => {
       } as never,
       botToken: async () => crypto.randomUUID(),
       consoleOrigin: null,
-      foot: footOf(alone("waiting")),
+      foot: footOf(alone("asked")),
     });
     await delivery.direct({
       row: ROW,
@@ -310,14 +310,31 @@ describe("a reply that only said the work waits for its person", () => {
     expect(JSON.stringify(posts[0])).not.toContain("Added it");
   });
 
-  test("is drawn again as stopped, and taken away once the answer is in the thread", async () => {
-    const stopped = await redrawn({ said: alone("stopped") });
-    expect(stopped.removed).toEqual([]);
-    expect(stopped.edits).toHaveLength(1);
-    expect(stopped.edits[0]?.text).toBe("이 일은 여기서 멈췄습니다.");
-    expect(await redrawn({ said: alone("done") })).toEqual({
+  test.each([
+    ["working", "작업하고 있습니다."],
+    [
+      "kept_private",
+      "작업을 완료했습니다.\n결과는 <@U0MINJI> 님에게만 전달했습니다.",
+    ],
+    ["no_reply", "작업을 완료했습니다.\n따로 남긴 답변은 없습니다."],
+    [
+      "post_failed",
+      "작업을 완료했습니다.\nSlack 오류로 결과를 올리지 못했습니다.",
+    ],
+    ["unposted", "작업을 완료했습니다.\n결과는 올리지 못했습니다."],
+    ["not_started", "작업을 시작하지 않았습니다."],
+    ["failed", "작업을 완료하지 못했습니다."],
+    ["stopped", "작업이 중단되었습니다."],
+  ] as const)("is drawn again as %s", async (state, text) => {
+    const drawn = await redrawn({ said: alone(state) });
+    expect(drawn.removed).toEqual([]);
+    expect(drawn.edits.map((edit) => edit.text)).toEqual([text]);
+  });
+
+  test("is taken away once the answer is in the thread", async () => {
+    expect(await redrawn({ said: alone("posted") })).toEqual({
       edits: [],
-      ends: ["foot:done"],
+      ends: ["foot:ask:posted"],
       removed: ["100.000900"],
     });
   });

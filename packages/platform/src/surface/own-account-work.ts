@@ -76,22 +76,21 @@ export function withEarlier<Post extends { text: string }>(
  * What passes is thrown, for the next pass; what does not is told to them.
  */
 export function createOwnAccountWork(deps: OwnAccountWorkDeps) {
-  async function start(ask: AccountAskChosen): Promise<"ended" | "opened"> {
+  async function start(ask: AccountAskChosen): Promise<void> {
+    const refuse = async (message: SlackNoticeMessage) => {
+      await deps.tell(ask, message);
+      await deps.store.done(ask.id, "refused");
+    };
     const post = await deps.readPost(ask);
-    if (post === null) {
-      await deps.tell(ask, "mcpAskPostNotFound");
-      return "ended";
-    }
+    if (post === null) return refuse("mcpAskPostNotFound");
     const judged = await deps.judge(ask);
-    if (judged.status === "dropped") return "ended";
+    if (judged.status === "dropped") {
+      return deps.store.done(ask.id, "refused");
+    }
     if (judged.status !== "allowed" || ask.releaseId === null) {
-      await deps.tell(ask, "proposalNotStarted");
-      return "ended";
+      return refuse("account.startRefused");
     }
-    if (ask.hidden) {
-      await deps.tell(ask, "writeInNewThread");
-      return "ended";
-    }
+    if (ask.hidden) return refuse("writeInNewThread");
     const caller = callerOf(
       judged.subject,
       {
@@ -148,14 +147,14 @@ export function createOwnAccountWork(deps: OwnAccountWorkDeps) {
         accountAskId: ask.id,
         origin,
       });
-      return "opened";
+      return;
     }
     await deps.sessions.appendMessage(caller, ask.attached.sessionId, {
       idempotencyKey,
       body: { message, mode: "enqueue" },
       origin,
     });
-    return "ended";
+    await deps.store.done(ask.id);
   }
 
   return async function carryOut(askId: string): Promise<void> {
@@ -163,7 +162,7 @@ export function createOwnAccountWork(deps: OwnAccountWorkDeps) {
     if (ask === null) return;
     if (ask.choice === "decline") return deps.store.done(askId);
     try {
-      if ((await start(ask)) === "ended") await deps.store.done(askId);
+      await start(ask);
     } catch (error) {
       const final =
         error instanceof SessionServiceError &&
@@ -180,9 +179,11 @@ export function createOwnAccountWork(deps: OwnAccountWorkDeps) {
       });
       await deps.tell(
         ask,
-        final ? (standingRefusalLine(error) ?? "proposalNotStarted") : "failed",
+        final
+          ? (standingRefusalLine(error) ?? "account.startRefused")
+          : "account.startFailed",
       );
-      await deps.store.done(askId);
+      await deps.store.done(askId, final ? "refused" : "failed");
     }
   };
 }

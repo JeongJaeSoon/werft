@@ -8,8 +8,13 @@ import {
   test,
 } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { type SessionId, scopesForRole } from "@werft-ai/contracts";
 import {
+  type SessionId,
+  scopesForRole,
+  TURN_INPUT_WAIT_PARKED_REASON,
+} from "@werft-ai/contracts";
+import {
+  type AsksMembership,
   type AuthorizationPolicy,
   type Caller,
   callerFor,
@@ -267,7 +272,10 @@ beforeEach(() => {
 });
 let askedOfSlack: string[] = [];
 
-const pass = (role: "member" | null = "member") =>
+const pass = (
+  role: "member" | null = "member",
+  membership: AsksMembership = async () => "member",
+) =>
   createWebOwnAccountPass({
     store: createPostgresWebOwnAccountStore(db),
     sessions: {
@@ -302,6 +310,7 @@ const pass = (role: "member" | null = "member") =>
     askSharing: async (_workspace, _agent, channelId) => {
       askedOfSlack.push(channelId);
     },
+    membership,
     logger: { warn: () => {} },
   })({ limit: 10, deadline: Date.now() + 60_000 });
 
@@ -410,6 +419,21 @@ const approve = (of: Of, text: string, by = MINJI, open = false) =>
       open,
     ],
   );
+/** Nobody answered in its first minutes: the turn rests on the question. */
+const rests = async (of: Of) => {
+  await run(
+    "UPDATE turns SET status = 'interrupted', terminal_reason = $2, ended_at = now() WHERE session_id = $1 AND status = 'running'",
+    [of.sessionId, TURN_INPUT_WAIT_PARKED_REASON],
+  );
+  await run(
+    "UPDATE pending_requests SET parked_at = now() WHERE session_id = $1",
+    [of.sessionId],
+  );
+  await run(
+    "UPDATE sessions SET admission_state = 'paused', pause_reason = 'awaiting_input' WHERE id = $1",
+    [of.sessionId],
+  );
+};
 const usedLinear = (of: Of) =>
   run(
     `INSERT INTO receipts (id, owner_id, operation, target_ref, status, result)
@@ -424,7 +448,7 @@ describe("who is asked", () => {
     expect(await needs().inChannelThread(of.sessionId)).toBe(true);
     expect(await needs().servers(of)).toEqual(["calendar", "linear"]);
     expect(await note(of)).toEqual({ insideOnly: true });
-    expect(await stepOf(of)).toEqual(["working"]);
+    expect(await stepOf(of)).toEqual(["asking"]);
     // Not while the turn runs, which may say more.
     expect(await pass()).toEqual({ asked: 0, carriedOut: 0 });
     await ended(of);
@@ -479,7 +503,7 @@ describe("who is asked", () => {
     await ended(of);
     await shared(of.sessionId, "private");
     await pass();
-    expect(await stepOf(of)).toEqual(["stopped"]);
+    expect(await stepOf(of)).toEqual(["not_started"]);
   });
 
   test("not where the session answers in a thread whose channel others share", async () => {
@@ -493,7 +517,7 @@ describe("who is asked", () => {
     askedOfSlack = [];
     await pass();
     expect(askedOfSlack).toEqual(["C0ROOM"]);
-    expect(await stepOf(of)).toEqual(["stopped"]);
+    expect(await stepOf(of)).toEqual(["not_started"]);
   });
 
   test("where it answers in Slack and their account there is not known, they are told to link it and nothing is kept", async () => {
@@ -506,7 +530,7 @@ describe("who is asked", () => {
     await linkSlackAccount();
     expect(await needs().servers(of)).toEqual(["calendar", "linear"]);
     expect(await note(of)).toMatchObject({ insideOnly: expect.any(Boolean) });
-    expect(await stepOf(of)).toEqual(["working"]);
+    expect(await stepOf(of)).toEqual(["asking"]);
   });
 
   test("a key's turn is told nothing of a Slack account there", async () => {
@@ -553,7 +577,7 @@ describe("who is asked", () => {
     );
     await pass();
     await run("DELETE FROM agent_mcp_server_settings");
-    expect(await stepOf(of)).toEqual(["stopped"]);
+    expect(await stepOf(of)).toEqual(["not_started"]);
   });
 });
 
@@ -570,6 +594,52 @@ describe("what is asked", () => {
     expect(opened).toHaveLength(0);
   });
 
+  const open = async () => {
+    const of = await asked();
+    await linked(of);
+    await linkSlackAccount();
+    await connect();
+    await note(of);
+    await ended(of);
+    await pass();
+    expect(await stepOf(of)).toEqual(["ask"]);
+    return of;
+  };
+
+  test("is closed once the channel it answers in came to be shared outside", async () => {
+    const of = await open();
+    await run("UPDATE surface_bindings SET external_shared = true");
+    await pass();
+    expect(await stepOf(of)).toEqual(["not_started"]);
+    expect(await statusFor(of)).toEqual(["not_started"]);
+  });
+
+  test("is closed once they may only view the session", async () => {
+    const of = await asked();
+    await connect();
+    await note(of);
+    await ended(of);
+    await pass();
+    expect(await stepOf(of)).toEqual(["ask"]);
+    await viewsOnly(of);
+    await pass();
+    expect(await stepOf(of)).toEqual(["not_started"]);
+  });
+
+  test("is closed once they left the private channel whose people read it, and not while Slack does not say", async () => {
+    const of = await open();
+    await run("UPDATE surface_bindings SET surface_kind = 'private_channel'");
+    try {
+      await pass("member", async () => "unconfirmed");
+      await pass("member", async () => "unknowable");
+      expect(await stepOf(of)).toEqual(["ask"]);
+      await pass("member", async () => "not_member");
+      expect(await stepOf(of)).toEqual(["not_started"]);
+    } finally {
+      await run("UPDATE surface_bindings SET surface_kind = 'public_channel'");
+    }
+  });
+
   test("[보안] of the person alone: the rest learn whom it waits for, and no service", async () => {
     const of = await asked();
     await connect();
@@ -583,7 +653,8 @@ describe("what is asked", () => {
       items: [
         {
           turn_id: "1",
-          status: "waiting",
+          status: "asked",
+          rest: false,
           requester: { user_id: MINJI, name: "Minji" },
           yours: null,
         },
@@ -656,7 +727,7 @@ describe("what they chose", () => {
     await pass();
     expect(opened).toHaveLength(2);
     expect(opened[1]?.of.sessionId).toBe(own.sessionId);
-    expect(await stepOf(of)).toEqual(["unposted", "working"]);
+    expect(await stepOf(of)).toEqual(["silent", "working"]);
   });
 
   test("declined, opens nothing and is not asked again", async () => {
@@ -668,7 +739,7 @@ describe("what they chose", () => {
     await answer(of, "decline");
     await pass();
     expect(await stepOf(of)).toEqual(["declined"]);
-    expect(await statusFor(of)).toEqual(["stopped"]);
+    expect(await statusFor(of)).toEqual(["not_started"]);
     await turn(of, 2, "again");
     await note(of);
     await ended(of);
@@ -687,7 +758,8 @@ describe("what they chose", () => {
     await run("DELETE FROM session_share_targets");
     await pass();
     expect(opened).toHaveLength(0);
-    expect(await stepOf(of)).toEqual(["stopped"]);
+    expect(await stepOf(of)).toEqual(["start_refused"]);
+    expect(await statusFor(of)).toEqual(["not_started"]);
   });
 
   test("[보안] is asked of nobody who only views the session", async () => {
@@ -697,7 +769,7 @@ describe("what they chose", () => {
     await ended(of);
     await viewsOnly(of);
     await pass();
-    expect(await stepOf(of)).toEqual(["stopped"]);
+    expect(await stepOf(of)).toEqual(["not_started"]);
   });
 
   test("[보안] opens nothing for one who only views the session now", async () => {
@@ -710,7 +782,7 @@ describe("what they chose", () => {
     await viewsOnly(of);
     await pass();
     expect(opened).toHaveLength(0);
-    expect(await stepOf(of)).toEqual(["stopped"]);
+    expect(await stepOf(of)).toEqual(["start_refused"]);
   });
 
   test("[보안] opens nothing for a session put away since", async () => {
@@ -885,9 +957,56 @@ describe("what they post", () => {
     const { of, own } = await working();
     await approve(own, TEXT, MINJI, true);
     expect(await stepOf(of)).toEqual(["review"]);
-    expect(await statusFor(of)).toEqual(["waiting"]);
+    expect(await statusFor(of)).toEqual(["asked"]);
     expect(JSON.stringify(await seenBy(JUN, of))).not.toContain("launch");
   });
+
+  test("waits still once its turn rests, and is over when nobody may answer any more", async () => {
+    const { of, own } = await working();
+    await approve(own, TEXT, MINJI, true);
+    await rests(own);
+    expect(await stepOf(of)).toEqual(["review"]);
+    expect(await statusFor(of)).toEqual(["asked"]);
+    await run(
+      "UPDATE pending_requests SET resolved_at = now(), settled_at = now(), settled_outcome = 'cancelled', settled_reason = 'place_gone'",
+    );
+    expect(await stepOf(of)).toEqual(["place_gone"]);
+    expect(await statusFor(of)).toEqual(["unposted"]);
+  });
+
+  test("kept to themselves, is theirs alone to read there, and the rest learn that it is", async () => {
+    const { of, own } = await working();
+    await approve(own, TEXT, MINJI, true);
+    await run(
+      `UPDATE pending_requests SET resolved_at = now(), answered_at = now(), answer = '{"decision":"deny"}'`,
+    );
+    await ended(own);
+    const [mine] = (await seenBy(MINJI, of)).items;
+    expect(mine?.yours).toMatchObject({
+      step: "kept_private",
+      answer: TEXT,
+      work_turn_id: "1",
+    });
+    expect(await statusFor(of)).toEqual(["kept_private"]);
+    expect(JSON.stringify(await seenBy(JUN, of))).not.toContain("launch");
+  });
+
+  test.each([
+    ["failed", "turn_failed", "failed", "failed"],
+    ["failed", "budget_exceeded", "halted", "stopped"],
+    ["interrupted", "interrupted", "stopped", "stopped"],
+  ] as const)(
+    "of work that ended %s for %s says so",
+    async (status, reason, step, shown) => {
+      const { of, own } = await working();
+      await run(
+        "UPDATE turns SET status = $2, terminal_reason = $3, ended_at = now() - interval '2 minutes' WHERE session_id = $1",
+        [own.sessionId, status, reason],
+      );
+      expect(await stepOf(of)).toEqual([step]);
+      expect(await statusFor(of)).toEqual([shown]);
+    },
+  );
 
   test("[보안] goes nowhere on another's word", async () => {
     const { of, own } = await working();
@@ -920,11 +1039,11 @@ describe("what they post", () => {
     expect((await seenBy(JUN, of)).posts).toEqual([]);
   });
 
-  test("ended with none, tells them alone, and the rest that it stopped", async () => {
+  test("ended with none, says there is no reply", async () => {
     const { of, own } = await working();
     await ended(own);
-    expect(await stepOf(of)).toEqual(["unposted"]);
-    expect(await statusFor(of)).toEqual(["stopped"]);
+    expect(await stepOf(of)).toEqual(["silent"]);
+    expect(await statusFor(of)).toEqual(["no_reply"]);
   });
 
   test("is told of to the session's next turn", async () => {
@@ -973,7 +1092,7 @@ describe("in a session that answers in Slack too", () => {
     await pass();
     expect((await seenBy(JUN, of)).posts).toEqual([]);
     await ended(own);
-    expect(await statusFor(of)).toEqual(["stopped"]);
+    expect(await statusFor(of)).toEqual(["post_failed"]);
   });
 
   test("[보안] goes nowhere once another organization shares the channel", async () => {
@@ -997,7 +1116,7 @@ describe("in a session that answers in Slack too", () => {
       await pass();
       return [(await seenBy(JUN, of)).posts.length, await stepOf(of)];
     };
-    expect(await settled("uncertain")).toEqual([0, ["unposted"]]);
+    expect(await settled("uncertain")).toEqual([0, ["unconfirmed"]]);
     expect(await settled("sent")).toEqual([1, ["posted"]]);
   });
 });
@@ -1102,13 +1221,13 @@ describe("[보안] in another's session that answers in Slack too", () => {
   const nowhere = async (of: Of, own: Of) => {
     await pass();
     await ended(own);
-    expect(new Set(await statusFor(of))).toEqual(new Set(["stopped"]));
+    expect(new Set(await statusFor(of))).toEqual(new Set(["unposted"]));
     expect((await seenBy(JUN, of)).posts).toEqual([]);
     const { work, posts: kept } = await createPostgresWebOwnAccountStore(
       db,
     ).list(WORKSPACE, of.sessionId);
     expect(new Set(work.map(({ step }) => step))).toEqual(
-      new Set(["unposted"]),
+      new Set(["place_gone"]),
     );
     expect(kept).toEqual([]);
   };
@@ -1160,7 +1279,7 @@ describe("[보안] in another's session that answers in Slack too", () => {
       const told = await toReview(of, own);
       expect(await told()).toEqual(["review", true]);
       await later(of);
-      expect(await told()).toEqual(["unposted", undefined]);
+      expect(await told()).toEqual(["place_gone", undefined]);
     },
   );
 
@@ -1271,7 +1390,7 @@ describe("[보안] in a session where two people were asked", () => {
     ).toEqual(
       new Map([
         [MINJI, "posted"],
-        [JUN, "stopped"],
+        [JUN, "not_started"],
       ]),
     );
   });
@@ -1826,7 +1945,7 @@ describe("[보안] a post a private channel's people read takes its person being
     const yours = async (viewer: string) =>
       (await seenBy(viewer, of)).items.map((item) => item.yours);
     expect(await yours(MINJI)).toMatchObject([
-      { step: "unposted", held_back_for: "not_in_channel" },
+      { step: "not_in_channel", answer: TEXT },
     ]);
     expect(await yours(JUN)).toEqual([null]);
     expect(JSON.stringify(await seenBy(JUN, of))).not.toContain("channel");

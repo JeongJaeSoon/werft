@@ -2,9 +2,14 @@ import type { UserLocale } from "../access-control/auth.ts";
 import { type NoticeText, say } from "../notices/definition.ts";
 import {
   filledIn,
+  linkedWords,
+  type SlackSaidOf,
+  type SlackWordedName,
+  slackLineLink,
   slackLineSentences,
   slackLineWords,
 } from "../notices/slack-lines.ts";
+import type { SlackSaid } from "./slack-notice-kinds.ts";
 
 /** A code channel has no thread, so what names the place calls it a channel. */
 const PLACE = {
@@ -22,12 +27,6 @@ const each = (of: (locale: UserLocale) => string): NoticeText => ({
 });
 const at = (place: Place, text: NoticeText) =>
   each((locale) => filledIn(text[locale], { place: PLACE[place][locale] }));
-/** What was done, and the sentence that says where to see it as its link. */
-const linked = (place: Place, [done, seen]: readonly NoticeText[]) =>
-  each(
-    (locale) =>
-      `${filledIn(done?.[locale] ?? "", { place: PLACE[place][locale] })}${locale === "ja" ? "" : " "}<{web}|${seen?.[locale]}>`,
-  );
 
 const placed = (place: Place) => {
   const ask = slackLineSentences("account.ask");
@@ -44,20 +43,9 @@ const placed = (place: Place) => {
     // The same place, for a person who has not connected the server.
     needs: connect[0] as NoticeText,
     needsHow: at(place, connect[1] as NoticeText),
-    // What takes the question's place once it is answered.
-    taken: at(place, slackLineWords("account.chosen", "taken")),
-    declined: slackLineWords(
-      "account.chosen",
-      place === "channel" ? "declined_in_channel" : "declined",
-    ),
-    still: slackLineWords("account.declined", place),
     // An answer shown to its person before the thread sees it.
     holdQ: at(place, hold[0] as NoticeText),
     seen: hold[1] as NoticeText,
-    dropped: linked(place, slackLineSentences("account.dropped", "chosen")),
-    notSent: linked(place, slackLineSentences("account.dropped", "failed")),
-    changed: slackLineWords("account.changed"),
-    silent: linked(place, slackLineSentences("account.silent")),
     post: at(
       place,
       say("{place}에 올리기", "Post to {place}", "{place}に投稿"),
@@ -66,9 +54,6 @@ const placed = (place: Place) => {
 };
 
 const WORDS = {
-  // Under the answer everyone in the thread reads.
-  waiting: slackLineWords("account.asked"),
-  stopped: slackLineWords("account.stopped"),
   used: slackLineWords("account.used", "named"),
   usedUnnamed: slackLineWords("account.used", "unnamed"),
   // What [Use it] starts: work from before, where the talk went on since.
@@ -100,26 +85,48 @@ export const slackAccountDocsUrl = (locale: UserLocale): string =>
   `https://jeongjaesoon.github.io/werft/${locale}/agents/mcp-servers/#slack-account-card`;
 
 /**
- * What Slack says where a person asks in a channel's thread and the work needs
- * an account of their own. `name` is their mention and `server` the MCP
- * server's name, and `asked` what was asked, all as Slack text already;
- * `web` and `docs` are links. The values are read once, as they are. With no
- * `web` address its link is left as its words.
+ * What the cards say where a person asks in a channel's thread and the work
+ * needs an account of their own. `name` is their mention, `server` the MCP
+ * server's name and `asked` what was asked, all as Slack text already; `docs`
+ * is a link. The values are read once, as they are.
  */
-export function slackOwnAccountText(
+export const slackOwnAccountText = (
   locale: UserLocale,
   word: SlackOwnAccountWord,
-  values: Partial<
-    Record<"name" | "server" | "web" | "docs" | "asked", string>
-  > = {},
+  values: Partial<Record<"name" | "server" | "docs" | "asked", string>> = {},
   /** The thread is a code channel's. */
   inChannel = false,
-): string {
-  const said = ((inChannel && IN_CHANNEL[word]) || WORDS[word])[locale];
-  return filledIn(
-    values.web === undefined ? said.replace(/<\{web\}\|([^>]*)>/g, "$1") : said,
-    values,
-  );
+): string =>
+  filledIn(((inChannel && IN_CHANNEL[word]) || WORDS[word])[locale], values);
+
+/**
+ * One of the lines on how that work goes or came out, its `[bracketed]` words
+ * open at `url`; with none, the line that is its link is left out. `name` and
+ * `server` are Slack text already.
+ */
+export function slackAccountSaid<N extends SlackWordedName>(
+  locale: UserLocale,
+  tells: N,
+  given: {
+    /** The thread is a code channel's. */
+    inChannel?: boolean;
+    name?: string;
+    server?: string;
+    url?: string | null;
+  },
+  ...of: SlackSaidOf<N>
+): SlackSaid {
+  const { inChannel = false, url = null, ...values } = given;
+  const place = PLACE[inChannel ? "channel" : "thread"][locale];
+  const link = url === null ? null : slackLineLink(tells, of[0]);
+  return {
+    tells,
+    text: [slackLineWords(tells, ...of), ...(link ? [link] : [])]
+      .map((line) =>
+        filledIn(linkedWords(line[locale], url), { ...values, place }),
+      )
+      .join("\n"),
+  };
 }
 
 const escaped = (text: string) =>

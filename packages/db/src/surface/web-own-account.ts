@@ -1,6 +1,7 @@
 import { requesterAuthSchema } from "@werft-ai/contracts";
 import {
   type AccountAskStanding,
+  type OwnWorkStand,
   type SessionOwnWork,
   type SessionPost,
   soleReaderOf,
@@ -23,8 +24,10 @@ import {
 import {
   accountAskCarriedOut,
   askLapsed,
+  askToUse,
   askWaitsForAccount,
   chooseAsBefore,
+  closeAccountAsk,
   dropAccountNeed,
   openAccountAsk,
   takesOwnAccount,
@@ -43,6 +46,7 @@ import {
   workspaceMcpServers,
 } from "../schema.ts";
 import {
+  answerableRequest,
   expression,
   sessionAudiences,
   userSubjectOf,
@@ -50,10 +54,17 @@ import {
   workStopped,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { closedAs } from "./attached-outbox-rows.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
+import {
+  askStand,
+  begunOnWeb,
+  lastTurnOfWork,
+  ownWorkStand,
+} from "./own-work-stand.ts";
 import {
   type SessionSlackPlace,
   sessionSlackChannels,
@@ -248,62 +259,75 @@ const ownSession = () => sql`coalesce(
       AND p.requester_user_id = a.requester_user_id
     WHERE l.session_id = a.session_id AND ${inChannel()} LIMIT 1))`;
 
-const stepOf = () => sql`CASE
-  WHEN a.state = 'needed' THEN 'working'
-  WHEN a.state = 'dropped' THEN 'stopped'
+const ownId = sql`own.id`;
+const ownTurn = () => lastTurnOfWork(ownId, begunOnWeb(ownId));
+
+const standOf = (db: Database) =>
+  askStand(
+    sql`(SELECT ${ownWorkStand(db, {
+      session: ownId,
+      first: begunOnWeb(ownId),
+      serverId: sql`a.server_id`,
+      posted: sql`EXISTS (SELECT 1 FROM session_posts sp
+        WHERE sp.ask_id = a.id AND sp.awaits_slack_post IS NULL)`,
+    })} WHERE own.id IS NOT NULL)`,
+    sql`false`,
+  );
+
+/** Whether the post of that work waits for its person to read. */
+const inReview = (db: Database) => sql`EXISTS (
+  SELECT 1 FROM pending_requests pr JOIN turns prt ON prt.id = pr.turn_id
+  WHERE prt.session_id = own.id AND prt.sequence = own.turn
+    AND pr.payload ->> 'tool' = ${THREAD_POST_REQUEST_TOOL}
+    AND EXISTS (${answerableRequest(
+      db,
+      sql`pr.request_id`,
+      sql`pr.session_id`,
+    )}))`;
+
+const stepOf = (db: Database) => sql`CASE
+  WHEN a.state = 'needed' THEN 'asking'
   WHEN a.state = 'open' THEN CASE
-    WHEN ${askLapsed} THEN 'stopped'
-    WHEN 'review' = ANY(a.offered) THEN 'ask' ELSE 'connect' END
+    WHEN ${askLapsed} THEN 'connect_lapsed'
+    WHEN ${askToUse} THEN 'ask' ELSE 'connect' END
   WHEN a.chosen = 'decline' THEN 'declined'
-  WHEN a.carried_out_at IS NULL THEN 'working'
-  WHEN EXISTS (SELECT 1 FROM session_posts sp WHERE sp.ask_id = a.id
-    AND sp.awaits_slack_post IS NULL) THEN 'posted'
-  WHEN own.id IS NULL THEN 'stopped'
-  -- Their session goes on with the latest they allowed.
-  WHEN EXISTS (SELECT 1 FROM mcp_account_asks b
-    WHERE b.session_id = a.session_id
-      AND b.requester_user_id = a.requester_user_id
-      AND b.carried_out_at > a.carried_out_at AND b.chosen <> 'decline')
-    THEN 'unposted'
-  WHEN EXISTS (SELECT 1 FROM pending_requests pr
-    WHERE pr.session_id = own.id AND pr.resolved_at IS NULL
-      AND pr.kind = 'permission' AND pr.payload ->> 'tool' =${THREAD_POST_REQUEST_TOOL})
-    THEN 'review'
-  WHEN EXISTS (SELECT 1 FROM session_posts sp
-      JOIN slack_outbox o ON o.id = sp.awaits_slack_post
-      WHERE sp.ask_id = a.id AND o.status <> 'uncertain')
-    OR ${workGoing(
-      expression(sql`own.id`),
-      expression(sql`(SELECT max(coalesce(lt.asked_sequence, lt.sequence))
-        FROM turns lt WHERE lt.session_id = own.id)`),
-    )} THEN 'working'
-  ELSE 'unposted' END`;
+  WHEN a.not_started = 'refused' THEN 'start_refused'
+  WHEN a.not_started = 'failed' THEN 'start_failed'
+  WHEN at.stand = 'asked' AND ${inReview(db)} THEN 'review'
+  ELSE at.stand END`;
 
-/** The receipt's word for a post held back over its person's place. */
-export const POST_HELD_BACK = {
-  not_in_channel: "post_not_in_channel",
-  channel_unconfirmed: "post_member_unconfirmed",
-} as const;
+/** The stands whose work came to an answer, which its person reads alone. */
+const UNSHARED = [
+  "unconfirmed",
+  "kept_private",
+  "post_failed",
+  "unshown",
+  "outsiders",
+  "not_in_channel",
+  "not_checked",
+  "place_gone",
+] as const satisfies readonly OwnWorkStand[];
 
-/** Why the latest post of session `own` for question `a` was held back. */
-const heldBackFor = sql`(SELECT CASE r.result ->> 'reason'
-    WHEN ${POST_HELD_BACK.not_in_channel} THEN 'not_in_channel'
-    ELSE 'channel_unconfirmed' END
-  FROM receipts r
-  WHERE r.target_ref ->> 'session_id' = own.id::text
-    AND r.operation = 'call_mcp' AND r.created_at >= a.carried_out_at
-    AND r.result ->> 'reason' IN (${POST_HELD_BACK.not_in_channel},
-      ${POST_HELD_BACK.channel_unconfirmed})
-  ORDER BY r.created_at DESC LIMIT 1)`;
+/** That answer: what was to be posted, else what the work ended saying. */
+const unsharedAnswer = (db: Database) => sql`CASE
+  WHEN at.stand IN (${sqlLiterals(UNSHARED)})
+    AND ${stillReads(db, ownId, sql`a.requester_user_id`)} THEN coalesce(
+    (SELECT pr.payload #>> '{input,text}' FROM pending_requests pr
+      JOIN turns prt ON prt.id = pr.turn_id
+      WHERE prt.session_id = own.id AND prt.sequence <= own.turn
+        AND prt.sequence >= ${begunOnWeb(ownId)}
+        AND pr.payload ->> 'tool' = ${THREAD_POST_REQUEST_TOOL}
+      ORDER BY pr.created_at DESC LIMIT 1),
+    (SELECT last.result_json ->> 'result' FROM turns last
+      WHERE last.session_id = own.id AND last.sequence = own.turn)) END`;
 
 /** The questions about people's own accounts that come up on the web. */
 export function createPostgresWebOwnAccountStore(
   db: Database,
 ): WebOwnAccountStore {
-  return {
-    async due(limit) {
-      return rowsOf<WebAccountAskDue>(
-        await db.execute(sql`
+  const asksWhere = async (which: SQL): Promise<WebAccountAskDue[]> =>
+    rowsOf<WebAccountAskDue>(
+      await db.execute(sql`
           SELECT a.id, a.workspace_id AS "workspaceId",
             a.agent_id AS "agentId", a.server_id AS "serverId",
             a.requester_user_id AS "requesterUserId",
@@ -312,28 +336,33 @@ export function createPostgresWebOwnAccountStore(
             a.state = 'open' AS "connectedSince",
             ARRAY(SELECT l.channel_id FROM session_links l
               WHERE l.session_id = a.session_id AND ${inChannel()}) AS "channelIds"
-          ${fromAsks}
-          WHERE ${ofWeb} AND ((a.state = 'needed'
+          ${fromAsks} WHERE ${ofWeb} AND ${which}`),
+    );
+  return {
+    due: (limit) =>
+      asksWhere(sql`((a.state = 'needed'
               AND NOT ${workGoing(askSession, askWork)})
             OR (${askWaitsForAccount} AND EXISTS (
               SELECT 1 FROM workspace_mcp_connections c
               WHERE c.server_id = a.server_id AND c.state = 'active'
                 AND c.subject = 'user:' || a.requester_user_id)))
           ORDER BY a.opened_at, a.id LIMIT ${limit}`),
-      );
-    },
+    open: (limit) =>
+      asksWhere(sql`a.state = 'open' AND NOT ${askLapsed}
+          ORDER BY random() LIMIT ${limit}`),
 
     async standing(due): Promise<AccountAskStanding> {
       const [turn] = rowsOf<{ asks: boolean; chosen: string | null }>(
         await db.execute(sql`
           SELECT ${askedOnWeb()} AND NOT ${workStopped(askSession, askWork)}
-            -- Of the turns one piece of work ran in, the last that needs it asks.
-            AND NOT EXISTS (SELECT 1 FROM mcp_account_asks la
+            -- Of the turns one piece of work ran in, the last that needs it
+            -- asks. What was asked to use it stays asked.
+            AND (${askToUse} OR NOT EXISTS (SELECT 1 FROM mcp_account_asks la
               JOIN turns lt ON lt.session_id = la.session_id
                 AND lt.sequence = la.turn_sequence
               WHERE la.session_id = a.session_id AND la.server_id = a.server_id
                 AND la.turn_sequence > a.turn_sequence AND la.state = 'needed'
-                AND coalesce(lt.asked_sequence, lt.sequence) = ${askWork})
+                AND coalesce(lt.asked_sequence, lt.sequence) = ${askWork}))
             AND ${stillReads(db, sql`a.session_id`, sql`a.requester_user_id`)}
             AS asks,
             (SELECT b.chosen FROM mcp_account_asks b
@@ -388,6 +417,8 @@ export function createPostgresWebOwnAccountStore(
         if (kept && choice === "decline") await accountAskCarriedOut(tx, id);
       }),
     drop: (id) => dropAccountNeed(db, id),
+    close: (id) => closeAccountAsk(db, id),
+    privateChannels: (sessionId) => privateChannelsReading(db, sessionId),
 
     async undone(limit) {
       return rowsOf<{ id: string }>(
@@ -454,7 +485,7 @@ export function createPostgresWebOwnAccountStore(
 
     attach: (id, ownSessionId) =>
       db.transaction((tx) => attachOwnWork(tx, { askId: id, ownSessionId })),
-    done: (id) => accountAskCarriedOut(db, id),
+    done: (id, notStarted) => accountAskCarriedOut(db, id, notStarted),
 
     async settlePosts() {
       await db.execute(sql`
@@ -482,11 +513,14 @@ export function createPostgresWebOwnAccountStore(
           SELECT a.id AS "askId", a.turn_sequence AS turn,
             a.requester_user_id AS "userId",
             ${named(sql`a.requester_user_id`)} AS name,
-            sv.name AS "serverName", ${stepOf()} AS step,
-            own.id AS "ownSessionId",
-            ${heldBackFor} AS "heldBackFor"
+            sv.name AS "serverName", a.answered_rest AS rest,
+            at.stand, ${stepOf(db)} AS step,
+            own.id AS "ownSessionId", own.turn AS "ownTurn",
+            ${unsharedAnswer(db)} AS answer
           ${fromAsks}
-          CROSS JOIN LATERAL (SELECT ${ownSession()} AS id) own
+          CROSS JOIN LATERAL (SELECT own.id, ${ownTurn()} AS turn
+            FROM (SELECT ${ownSession()} AS id) own) own
+          CROSS JOIN LATERAL (SELECT ${standOf(db)} AS stand) at
           WHERE ${ofWeb} AND a.session_id = ${sessionId}::uuid
             AND a.workspace_id = ${workspaceId}::uuid
             -- Carried on in a later turn, that turn's tells of it.
@@ -500,9 +534,11 @@ export function createPostgresWebOwnAccountStore(
           ORDER BY a.turn_sequence, a.opened_at, a.id`),
       );
       const work: SessionOwnWork[] = [];
-      for (const { userId, name, heldBackFor: why, ...one } of asks) {
+      for (const { userId, name, ...one } of asks) {
+        // Waiting to be read, or ended with nothing it could have posted.
+        const unposted = one.step === "review" || one.step === "silent";
         const reaches =
-          one.step === "review" && one.ownSessionId !== null
+          unposted && one.ownSessionId !== null
             ? await ownPostReaches(db, {
                 ownSessionId: one.ownSessionId,
                 ofSessionId: sessionId,
@@ -512,10 +548,11 @@ export function createPostgresWebOwnAccountStore(
             : null;
         work.push({
           ...one,
-          step:
-            one.step === "review" && reaches === null ? "unposted" : one.step,
-          heldBackFor: one.step === "unposted" ? why : null,
-          postsToSlack: reaches?.thread ?? null,
+          // Its question is closed in a pass to come (`withdrawLostPosts`).
+          ...(unposted &&
+            reaches === null && { stand: "place_gone", step: "place_gone" }),
+          postsToSlack:
+            one.step === "review" ? (reaches?.thread ?? null) : null,
           requester: { userId, name },
         });
       }

@@ -10,7 +10,7 @@ import type {
   StoredSourceSet,
   SurfaceConversationScope,
 } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import {
   lockedThreadHiding,
   threadHidden,
@@ -18,8 +18,11 @@ import {
 } from "../conversations/index.ts";
 import {
   accountAskCarriedOut,
+  askLapsed,
+  askToUse,
   askWaitsForAccount,
   chooseAsBefore,
+  closeAccountAsk,
   dropAccountNeed,
   dropOldAccountNeeds,
   openAccountAsk,
@@ -50,6 +53,7 @@ import { sessionSlackPlace } from "./session-slack-place.ts";
 import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
 import { conversationScopeOf } from "./slack-owner-prompts.ts";
 import { attachOwnWork } from "./web-own-account.ts";
+import { answersThread, codeChannelOver } from "./withdrawn-posts.ts";
 
 const place = sql`a.id, a.workspace_id AS "workspaceId",
   a.agent_id AS "agentId", s.name AS "serverName",
@@ -58,24 +62,23 @@ const place = sql`a.id, a.workspace_id AS "workspaceId",
   sa.id AS "slackAppId", i.id AS "installationId", i.team_id AS "teamId",
   a.slack_channel_id AS "channelId", a.slack_thread_ts AS "threadTs"`;
 
+const askPlace = {
+  channelId: sql`a.slack_channel_id`,
+  threadTs: sql`a.slack_thread_ts`,
+};
+
 // Question `a` with its turn, the link its session answers in the thread it is
 // asked in by, that thread's install and its server. Work that moved to a code
 // channel answers in the thread it left by the channel's link, and one brought
 // back has two links to its thread: the open one is it.
-const fromAsks = sql`
+const fromAsks = () => sql`
   FROM mcp_account_asks a
   JOIN workspace_mcp_servers s ON s.id = a.server_id
   JOIN turns t ON t.session_id = a.session_id AND t.sequence = a.turn_sequence
   JOIN LATERAL (
-    SELECT sl.* FROM session_links sl
-    WHERE sl.session_id = a.session_id AND sl.role = 'primary'
-      AND ((sl.channel_id = a.slack_channel_id
-          AND sl.thread_id = a.slack_thread_ts)
-        OR EXISTS (SELECT 1 FROM code_channels cc
-          WHERE cc.link_id = sl.id AND cc.state = 'open'
-            AND cc.origin_channel_id = a.slack_channel_id
-            AND cc.origin_thread_ts = a.slack_thread_ts))
-    ORDER BY sl.closed_at IS NULL DESC, sl.closed_at DESC LIMIT 1) l ON true
+    SELECT l.* FROM session_links l
+    WHERE l.session_id = a.session_id AND ${answersThread(askPlace)}
+    ORDER BY l.closed_at IS NULL DESC, l.closed_at DESC LIMIT 1) l ON true
   JOIN slack_installations i ON i.id = l.installation_id
     AND i.team_id = a.slack_team_id
   JOIN slack_apps sa ON sa.app_id = i.app_id`;
@@ -102,8 +105,7 @@ const movedOn = sql`(EXISTS (SELECT 1 FROM turns later
 const askHidden = threadHidden({
   workspaceId: sql`i.workspace_id`,
   teamId: sql`i.team_id`,
-  channelId: sql`a.slack_channel_id`,
-  threadTs: sql`a.slack_thread_ts`,
+  ...askPlace,
 });
 
 /** What the person chose last of the server in the need's thread. */
@@ -131,15 +133,9 @@ async function chosenBefore(
 export function createPostgresAccountAskPassStore(
   db: Database,
 ): AccountAskPassStore {
-  return {
-    unposted: (limit) => unpostedAttachedTurns(db, limit),
-
-    async due(limit) {
-      await dropOldAccountNeeds(db);
-      // After the turn's answer, which the thread reads first: a turn that
-      // leaves none has had a minute to.
-      return rowsOf<AccountAskDue>(
-        await db.execute(sql`
+  const asksWhere = async (which: SQL): Promise<AccountAskDue[]> =>
+    rowsOf<AccountAskDue>(
+      await db.execute(sql`
           SELECT ${place}, a.server_id AS "serverId",
             a.session_id AS "sessionId", l.id AS "sessionLinkId",
             a.turn_sequence AS turn, t.sources,
@@ -153,8 +149,22 @@ export function createPostgresAccountAskPassStore(
               WHERE w.session_id = a.session_id AND w.sequence = ${askWork}
                 AND ${turnSourcesStand(sql`w`, sql`a.workspace_id`)}) AS asked,
             ${movedOn} AS "movedOn"
-          ${fromAsks}
-          WHERE (a.state = 'needed'
+          ${fromAsks()} WHERE ${which}`),
+    ).map((row) => ({
+      ...row,
+      sources: row.sources as StoredSourceSet | null,
+      conversationScope:
+        row.conversationScope as SurfaceConversationScope | null,
+      locale: row.locale as UserLocale | null,
+    }));
+  return {
+    unposted: (limit) => unpostedAttachedTurns(db, limit),
+
+    async due(limit) {
+      await dropOldAccountNeeds(db);
+      // After the turn's answer, which the thread reads first: a turn that
+      // leaves none has had a minute to.
+      return asksWhere(sql`(a.state = 'needed'
             AND NOT ${workGoing(askSession, askWork)}
             AND (t.ended_at < clock_timestamp() - interval '1 minute'
               OR EXISTS (
@@ -167,34 +177,28 @@ export function createPostgresAccountAskPassStore(
               WHERE c.server_id = a.server_id AND c.state = 'active'
                 AND c.subject = 'user:' || a.requester_user_id))
           ORDER BY a.opened_at, a.id
-          LIMIT ${limit}`),
-      ).map((row) => ({
-        ...row,
-        sources: row.sources as StoredSourceSet | null,
-        conversationScope:
-          row.conversationScope as SurfaceConversationScope | null,
-        locale: row.locale as UserLocale | null,
-      }));
+          LIMIT ${limit}`);
     },
+    open: (limit) =>
+      asksWhere(sql`a.state = 'open' AND NOT ${askLapsed}
+          ORDER BY random() LIMIT ${limit}`),
 
     async standing(due) {
       const [turn] = rowsOf<{ asks: boolean }>(
         await db.execute(sql`
           SELECT NOT ${workStopped(askSession, askWork)}
-            -- Of the turns one piece of work ran in, the last that needs it asks.
-            AND NOT EXISTS (SELECT 1 FROM mcp_account_asks la
+            -- Of the turns one piece of work ran in, the last that needs it
+            -- asks. What was asked to use it stays asked.
+            AND (${askToUse} OR NOT EXISTS (SELECT 1 FROM mcp_account_asks la
               JOIN turns lt ON lt.session_id = la.session_id
                 AND lt.sequence = la.turn_sequence
               WHERE la.session_id = a.session_id AND la.server_id = a.server_id
                 AND la.turn_sequence > a.turn_sequence AND la.state = 'needed'
-                AND coalesce(lt.asked_sequence, lt.sequence) = ${askWork})
+                AND coalesce(lt.asked_sequence, lt.sequence) = ${askWork}))
             AND i.status <> 'revoked' AND NOT ${linkDetached()}
             AND NOT ${askHidden}
-            -- A code channel whose work ended or left is to be archived.
-            AND NOT EXISTS (SELECT 1 FROM code_channels cc
-              WHERE cc.installation_id = i.id AND cc.state <> 'open'
-                AND cc.channel_id = a.slack_channel_id) AS asks
-          ${fromAsks} WHERE a.id = ${due.id}::uuid`),
+            AND NOT ${codeChannelOver(sql`i.id`, askPlace.channelId)} AS asks
+          ${fromAsks()} WHERE a.id = ${due.id}::uuid`),
       );
       const [server] = await db
         .select()
@@ -238,11 +242,12 @@ export function createPostgresAccountAskPassStore(
       }),
     asBefore: (id, choice) => chooseAsBefore(db, id, choice),
     drop: (id) => dropAccountNeed(db, id),
+    close: (id) => closeAccountAsk(db, id),
 
     async undone(limit) {
       return rowsOf<{ id: string }>(
         await db.execute(sql`
-          SELECT a.id ${fromAsks}
+          SELECT a.id ${fromAsks()}
           WHERE a.state = 'chosen' AND a.carried_out_at IS NULL
           ORDER BY a.opened_at, a.id LIMIT ${limit}`),
       ).map(({ id }) => id);
@@ -261,7 +266,7 @@ export function createPostgresAccountAskPassStore(
             ${askedPost(sql`t`)} AS message, ${askHidden} AS hidden,
             (extract(epoch FROM clock_timestamp() - a.chosen_at) * 1000)::float8 AS "waitedMs",
             p.session_id AS "attachedSessionId"
-          ${fromAsks}
+          ${fromAsks()}
           LEFT JOIN thread_personal_sessions p ON p.installation_id = i.id
             AND p.channel_id = a.slack_channel_id
             AND p.thread_ts = a.slack_thread_ts
@@ -279,10 +284,10 @@ export function createPostgresAccountAskPassStore(
       };
     },
 
-    done: (id) =>
+    done: (id, notStarted) =>
       db.transaction(async (tx) => {
-        await accountAskCarriedOut(tx, id);
-        // Declined, the thread's line says the work stopped there.
+        await accountAskCarriedOut(tx, id, notStarted);
+        // Declined, the thread's line says the work did not start.
         await askedFootDue(tx, id);
         await wakeSlack(tx, "outbox");
       }),
@@ -328,7 +333,7 @@ export async function attachAskedSession(
     requesterUserId: string;
   }>(
     await tx.execute(sql`
-      SELECT ${place} ${fromAsks}
+      SELECT ${place} ${fromAsks()}
       WHERE a.id = ${input.askId}::uuid AND a.state = 'chosen'
         AND a.chosen <> 'decline' AND a.carried_out_at IS NULL
       FOR UPDATE OF a`),

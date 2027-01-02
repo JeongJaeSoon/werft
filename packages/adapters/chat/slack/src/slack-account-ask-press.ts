@@ -1,8 +1,6 @@
 import {
-  isChannelThread,
   type SlackEphemeralBlockActionsPayload,
   slackNoticeSaid,
-  slackOwnAccountText,
 } from "@werft-ai/contracts";
 import type {
   LinkedAccountStore,
@@ -12,13 +10,12 @@ import {
   judgeMcpAskPress,
   MCP_ASK_CHOICE_ACTIONS,
   MCP_ASK_PRESS_NOTICES,
-  MCP_ASK_TAKEN,
   type McpAskPress,
+  slackMcpAskTaken,
 } from "./slack-account-ask.ts";
 import type { CloseCard } from "./slack-close-card.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import type { PressApp, PressHost } from "./slack-press-host.ts";
-import { escapeMrkdwn, mention } from "./slack-prompts.ts";
 
 export type McpAsks = {
   store: Pick<McpAccountAskStore, "forPress" | "choose">;
@@ -84,18 +81,14 @@ export function createMcpAskPress(
           press.channelId === input.channelId
             ? pressed
             : { ...pressed, askedIn: press.channelId };
-        await deps.closeCard(card, payload.response_url, {
-          tells: "account.chosen",
-          text: slackOwnAccountText(
-            locale,
-            MCP_ASK_TAKEN[press.choice],
-            {
-              name: mention(input.userId),
-              server: escapeMrkdwn(press.serverName),
-            },
-            isChannelThread(input.threadTs),
-          ),
-        });
+        await deps.closeCard(
+          card,
+          payload.response_url,
+          slackMcpAskTaken(locale, press.choice, {
+            serverName: press.serverName,
+            threadTs: input.threadTs,
+          }),
+        );
         try {
           await deps.mcpAsks?.carryOut(press.askId);
         } catch (error) {

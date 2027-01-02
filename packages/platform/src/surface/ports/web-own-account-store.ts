@@ -1,5 +1,6 @@
 import type { WebSessionId } from "@werft-ai/contracts";
 import type { AccountAskStanding } from "./account-ask-pass-store.ts";
+import type { OwnWorkNotStarted, OwnWorkStand } from "./own-work-stand.ts";
 
 /**
  * A turn asked on the web, in a session others read too, that ended saying it
@@ -51,30 +52,30 @@ export type SessionOwnWork = {
   turn: number;
   requester: { userId: string; name: string | null };
   serverName: string;
+  /** Where it stands, and whether the turn answered a part of it. */
+  stand: OwnWorkStand;
+  rest: boolean;
   /**
-   * `ask`, `connect`: open, to use or to connect the account. `working`: the
-   * person's own session is at it, or about to be. `review`: its answer waits
-   * there for them to read. `posted`: what they posted is read here.
-   * `declined`: they chose not to use the account. `unposted`: their session
-   * ended with nothing posted, or what waits there may go nowhere now.
-   * `stopped`: it ended before that.
+   * What its person is told of the same. `asking`: the question is about to
+   * come. `ask`, `connect`: it is open, to use or to connect the account.
+   * `review`: the answer waits in their own session for them to read. The rest
+   * of them say why the work did not start.
    */
   step:
+    | OwnWorkStand
+    | "asking"
     | "ask"
     | "connect"
-    | "working"
     | "review"
-    | "posted"
     | "declined"
-    | "unposted"
-    | "stopped";
-  /** Their own session, once there is one. */
+    | "connect_lapsed"
+    | "start_refused"
+    | "start_failed";
+  /** Their own session, once there is one, and its last turn of this work. */
   ownSessionId: string | null;
-  /**
-   * Of `unposted`: a private channel's people read the session, and the person
-   * was not in it, or that could not be told. Null for any other reason.
-   */
-  heldBackFor: "not_in_channel" | "channel_unconfirmed" | null;
+  ownTurn: number | null;
+  /** The answer that did not go up; null while it may, and with none. */
+  answer: string | null;
   /** Of `review`: the post goes to the session's Slack thread too. Else null. */
   postsToSlack: boolean | null;
 };
@@ -101,7 +102,17 @@ export type WebOwnAccountStore = {
   chosen(id: string): Promise<WebAccountAskChosen | null>;
   /** The question's work goes on in this session of its person's. */
   attach(id: string, ownSessionId: string): Promise<void>;
-  done(id: string): Promise<void>;
+  /** As `AccountAskPassStore.open`, `close` and `done`. */
+  open(limit: number): Promise<WebAccountAskDue[]>;
+  close(id: string): Promise<void>;
+  done(id: string, notStarted?: OwnWorkNotStarted): Promise<void>;
+  /**
+   * The private channels whose people read the session; null when it is such
+   * people's and no channel of theirs is known.
+   */
+  privateChannels(
+    sessionId: string,
+  ): Promise<{ agentId: string; channelId: string }[] | null>;
   /**
    * Shows the posts that went to Slack too once Slack took them, and takes
    * away those it did not.

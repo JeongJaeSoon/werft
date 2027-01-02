@@ -1,3 +1,4 @@
+import { OUTSIDERS_PRESENT_CODE } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
@@ -14,9 +15,16 @@ const ofAttachedSession = (row: SQL) => sql`(
 
 /**
  * The code of outbox row `row` closed unsent with nowhere to go. An attached
- * session's has its own, so what an older image closed is told from it.
+ * session's has its own, so what an older image closed is told from it, and a
+ * post of one whose channel others share now says so.
  */
 export const closedAs = (row: SQL) => sql`CASE
+  WHEN ${row}.kind = 'thread_post' AND EXISTS (
+    SELECT 1 FROM surface_bindings shared
+    WHERE shared.installation_id = ${row}.installation_id
+      AND shared.agent_id = ${row}.agent_id
+      AND shared.external_surface_id = ${row}.channel_id
+      AND shared.external_shared) THEN ${OUTSIDERS_PRESENT_CODE}
   WHEN ${ofAttachedSession(row)} THEN 'attachment_closed'
   ELSE 'not_addressed' END`;
 

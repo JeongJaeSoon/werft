@@ -1,0 +1,1 @@
+ALTER TABLE "mcp_account_asks" ADD COLUMN "not_started" text;

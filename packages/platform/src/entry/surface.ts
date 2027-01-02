@@ -36,6 +36,7 @@ export * from "../surface/ports/handoff-lines.ts";
 export * from "../surface/ports/linked-surface-people.ts";
 export * from "../surface/ports/member-notice-store.ts";
 export * from "../surface/ports/notifiable.ts";
+export * from "../surface/ports/own-work-stand.ts";
 export type { PlaceMembers } from "../surface/ports/person-in-place.ts";
 export type * from "../surface/ports/person-notice.ts";
 export * from "../surface/ports/publish-dm-store.ts";

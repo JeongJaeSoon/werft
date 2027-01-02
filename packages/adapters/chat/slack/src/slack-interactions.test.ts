@@ -15,7 +15,7 @@ import {
   SLACK_NOTICE_MESSAGES,
   SLACK_QUESTION_VIEW_CALLBACK,
   scopesForRole,
-  slackOwnAccountText,
+  slackAccountSaid,
   type TaskProposalStartResult,
   type WaitTurnOffResult,
   type WorkspaceRole,
@@ -3553,12 +3553,12 @@ describe("a press on the MCP account question, as Slack sends it", () => {
 
   test.each([
     // A button only an earlier release's card has.
-    [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow", "taken"],
-    [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review", "taken"],
-    [SLACK_INTERACTION_ACTIONS.mcpAskDecline, "decline", "declined"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow", "✅"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review", "✅"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskDecline, "decline", "➖"],
   ] as const)(
     "the requester's press of %s leaves one line in the card's place, then does it",
-    async (actionId, choice, word) => {
+    async (actionId, choice, sign) => {
       const outcome = await sendAlone(alone(actionId, { a: askId, c: choice }));
       expect(outcome).toEqual({
         kind: "ok",
@@ -3566,10 +3566,15 @@ describe("a press on the MCP account question, as Slack sends it", () => {
         result: "mcp_ask:chosen",
       });
       expect(chosen).toEqual([{ id: askId, choice }]);
-      const text = slackOwnAccountText("en", word, {
-        name: `<@${LINKED}>`,
-        server: "Linear",
-      });
+      const { text } =
+        choice === "decline"
+          ? slackAccountSaid(
+              "en",
+              "account.declined",
+              { server: "Linear" },
+              "thread",
+            )
+          : slackAccountSaid("en", "account.chosen", { server: "Linear" });
       expect(after).toEqual([
         [
           "https://hooks.slack.com/actions/T0OPS/1/x",
@@ -3581,7 +3586,7 @@ describe("a press on the MCP account question, as Slack sends it", () => {
               {
                 type: "context",
                 elements: [
-                  { type: "mrkdwn", text: `✅ ${text}`, verbatim: true },
+                  { type: "mrkdwn", text: `${sign} ${text}`, verbatim: true },
                 ],
               },
             ],
@@ -3602,7 +3607,7 @@ describe("a press on the MCP account question, as Slack sends it", () => {
     [
       SLACK_INTERACTION_ACTIONS.mcpAskDecline,
       "decline",
-      "Your Linear account is not used in this channel. To use it, ask in a new message in another channel.",
+      "Your Linear account won't be used in this channel.\nTo use it, ask in a new message in another channel.",
     ],
   ] as const)(
     "after %s in a code channel, the line speaks of the channel",

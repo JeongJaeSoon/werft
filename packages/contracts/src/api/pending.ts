@@ -347,6 +347,47 @@ const workRequesterSchema = z.object({
   user_id: z.guid(),
   name: z.string().nullable(),
 });
+/** Where such work stands, as everyone who reads the session is told. */
+const OWN_ACCOUNT_WORK_STATUSES = [
+  "asked",
+  "working",
+  "posted",
+  "kept_private",
+  "post_failed",
+  "unposted",
+  "failed",
+  "stopped",
+  "no_reply",
+  "not_started",
+] as const;
+/** And as its requester is told besides. */
+const OWN_ACCOUNT_WORK_STEPS = [
+  "asking",
+  "ask",
+  "connect",
+  "asked",
+  "review",
+  "working",
+  "posted",
+  "unconfirmed",
+  "kept_private",
+  "post_failed",
+  "unshown",
+  "outsiders",
+  "not_in_channel",
+  "not_checked",
+  "place_gone",
+  "disconnected",
+  "failed",
+  "halted",
+  "stopped",
+  "silent",
+  "not_started",
+  "declined",
+  "connect_lapsed",
+  "start_refused",
+  "start_failed",
+] as const;
 /**
  * Work asked for in a session others read too that needs its requester's own
  * account of an MCP server.
@@ -355,31 +396,27 @@ export const sessionOwnAccountWorkSchema = z.object({
   items: z.array(
     z.object({
       turn_id: z.string(),
-      status: z.enum(["waiting", "posted", "stopped"]),
+      status: z.enum(OWN_ACCOUNT_WORK_STATUSES),
+      rest: z.boolean().meta({
+        description:
+          "Whether the turn's answer covers part of what was asked, and this is the work left over.",
+      }),
       requester: workRequesterSchema,
       // Null for everyone but the requester.
       yours: z
         .object({
           ask_id: z.guid(),
-          step: z.enum([
-            "ask",
-            "connect",
-            "working",
-            "review",
-            "posted",
-            "declined",
-            "unposted",
-            "stopped",
-          ]),
+          step: z.enum(OWN_ACCOUNT_WORK_STEPS),
           server_name: z.string(),
           session_id: sessionIdSchema.nullable(),
-          held_back_for: z
-            .enum(["not_in_channel", "channel_unconfirmed"])
-            .optional()
-            .meta({
-              description:
-                "With step `unposted`: the answer was not posted because people of a private Slack channel read this session, and the requester is not in that channel (`not_in_channel`) or that could not be checked (`channel_unconfirmed`). Absent for any other reason.",
-            }),
+          work_turn_id: z.string().nullable().meta({
+            description:
+              "The last turn of `session_id` that did this work: its record says why it failed or was stopped. Null before it began.",
+          }),
+          answer: z.string().nullable().meta({
+            description:
+              "The answer that was not posted, once it is settled that it will not be. Null at any other step, and when there is none to read.",
+          }),
           posts_to_slack: z.boolean().optional().meta({
             description:
               "With step `review`: whether the answer, once posted, goes to this session's Slack thread as well as to the session. Absent at any other step.",

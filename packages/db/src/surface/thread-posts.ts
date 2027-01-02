@@ -3,7 +3,6 @@ import {
   DEFAULT_USER_LOCALE,
   parseRequestId,
   slackAccountUsedLine,
-  slackOwnAccountText,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import {
@@ -48,13 +47,13 @@ import {
   retireUnsent,
 } from "./attached-outbox-rows.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
+import { POST_HELD_BACK } from "./own-work-stand.ts";
 import {
   type SessionSlackPlace,
   sessionSlackPlace,
 } from "./session-slack-place.ts";
 import {
   ownWorkOf,
-  POST_HELD_BACK,
   privateChannelsReading,
   readersOf,
 } from "./web-own-account.ts";
@@ -181,7 +180,7 @@ type OwnWork = NonNullable<Awaited<ReturnType<typeof ownWorkOf>>>;
  * Where the session's posts go now: its thread, the session it does work of
  * the web for, or both; null for nowhere.
  */
-async function placesOf(db: Database, sessionId: string) {
+export async function placesOf(db: Database, sessionId: string) {
   const attached = await attachedThread(db, sessionId);
   const web = await ownWorkOf(db, sessionId);
   if (web !== null && web.reaches === null) return null;
@@ -191,7 +190,7 @@ async function placesOf(db: Database, sessionId: string) {
 }
 
 /** Who reads what the session posts, in the thread and on the web: the widest. */
-async function readBy(
+export async function readBy(
   db: Database,
   sessionId: string,
   thread: AttachedThread | undefined,
@@ -321,46 +320,8 @@ async function requesterApproved(
   return giver !== null && giver === to.requesterUserId;
 }
 
-/**
- * The one line a held-back post leaves its requester, to them alone in the
- * thread and once for the attempt's turn. Nothing of the text is in it.
- */
-async function tellRequesterUnreviewed(
-  tx: Database,
-  to: AttachedThread,
-  held: { sessionId: string; attemptId: string; turnId: string | null },
-): Promise<void> {
-  const locale = to.requesterLocale ?? DEFAULT_USER_LOCALE;
-  const [row] = await tx
-    .insert(slackOutbox)
-    .values({
-      id: randomUUID(),
-      workspaceId: to.workspaceId,
-      agentId: to.agentId,
-      slackAppId: to.slackAppId,
-      installationId: to.installationId,
-      ...surfaceOutboxSaid({
-        kind: "notice",
-        body: {
-          tells: "account.changed",
-          text: slackOwnAccountText(locale, "changed"),
-          locale,
-        },
-      }),
-      channelId: to.channelId,
-      threadTs: to.threadTs,
-      slackUserId: to.requesterSlackUserId,
-      sessionId: held.sessionId,
-      sessionLinkId: null,
-      dedupeKey: `thread_post_unreviewed:${held.sessionId}:${held.attemptId}:${held.turnId ?? "-"}`,
-    })
-    .onConflictDoNothing({ target: slackOutbox.dedupeKey })
-    .returning({ id: slackOutbox.id });
-  if (row) await wakeSlack(tx, "outbox");
-}
-
 /** Asks Slack itself, and no kept list, whether someone is in a channel. */
-type MembershipNow = (
+export type MembershipNow = (
   question: ChannelMemberQuestion,
 ) => Promise<"member" | "not_member" | "unconfirmed">;
 
@@ -369,7 +330,7 @@ type MembershipNow = (
  * the web session it goes to. What comes back says it of the channels found
  * then: of one found since, nothing is known.
  */
-async function posterInChannels(
+export async function posterInChannels(
   db: Database,
   membershipNow: MembershipNow,
   web: OwnWork | null,
@@ -498,11 +459,6 @@ export function createPostgresThreadPostStore(
             "post_unreviewed",
             "The session's posts wait for its requester's review, and nobody was asked about this call",
           );
-          await tellRequesterUnreviewed(tx, thread, {
-            sessionId,
-            attemptId,
-            turnId,
-          });
           return "unreviewed";
         }
         // What a person is shown of a call is this redacted copy: with a part

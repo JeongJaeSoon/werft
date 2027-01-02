@@ -8,11 +8,7 @@ import {
 } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import {
-  deriveRuntimeSpec,
-  SLACK_NOTICE_MESSAGES,
-  type SpecSource,
-} from "@werft-ai/contracts";
+import { deriveRuntimeSpec, type SpecSource } from "@werft-ai/contracts";
 import { THREAD_POST_REQUEST_TOOL } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -299,8 +295,8 @@ describe("a post of a session attached to a thread", () => {
       {
         body: {
           foot: {
-            text: "<@U0MINJI> 님의 계정을 씀",
-            for_members: "<@U0MINJI> 님의 Linear 계정을 씀",
+            text: "<@U0MINJI> 님의 계정을 썼습니다.",
+            for_members: "<@U0MINJI> 님의 Linear 계정을 썼습니다.",
           },
         },
       },
@@ -374,7 +370,7 @@ describe("a post of a session attached to a thread", () => {
       expect(await post(of, "The summary.")).toBe("unsure");
       expect((await outboxRows()).map((row) => row.status)).toEqual([status]);
       expect(await unpostedAttachedTurns(db, 10)).toMatchObject([
-        { post: { end: "unconfirmed" } },
+        { stand: "unconfirmed" },
       ]);
     },
   );
@@ -652,9 +648,11 @@ describe("a turn that ended with nothing on its way to the thread", () => {
     await heard("external");
     const [turn, ...more] = await unposted();
     expect(more).toEqual([]);
-    expect(turn).toEqual({
+    expect(turn).toMatchObject({
       sessionId: of.sessionId,
-      turn: 1,
+      stand: "silent",
+      serverName: null,
+      dedupeKey: `thread_post_none:${of.sessionId}:1`,
       workspaceId: WORKSPACE,
       agentId: AGENT,
       slackAppId: SLACK_APP,
@@ -686,17 +684,12 @@ describe("a turn that ended with nothing on its way to the thread", () => {
 
   test.each([
     ["Slack never confirmed", "uncertain", "lease_expired", "unconfirmed"],
-    ["Slack refused", "failed", "channel_not_found", "failed"],
-    [
-      "a guest's coming in stopped",
-      "failed",
-      "outsiders_present",
-      "unreviewed",
-    ],
-    ["nobody read first", "failed", "post_unreviewed", "unreviewed"],
+    ["Slack refused", "failed", "channel_not_found", "post_failed"],
+    ["a guest's coming in stopped", "failed", "outsiders_present", "outsiders"],
+    ["nobody read first", "failed", "post_unreviewed", "unshown"],
   ])(
     "a post %s is told of once, however late it ended",
-    async (_name, status, code, end) => {
+    async (_name, status, code, stand) => {
       const of = await session();
       await posted(of, "One.");
       await posted(of, "Two.");
@@ -712,7 +705,11 @@ describe("a turn that ended with nothing on its way to the thread", () => {
       );
       const id = lost?.id ?? "";
       expect(await unposted()).toMatchObject([
-        { sessionId: of.sessionId, turn: 1, post: { id, end } },
+        {
+          sessionId: of.sessionId,
+          stand,
+          dedupeKey: `thread_post_end:${id}`,
+        },
       ]);
       // Nothing is told of while a stopped channel would drop the line.
       await client.query(
@@ -729,11 +726,13 @@ describe("a turn that ended with nothing on its way to the thread", () => {
     },
   );
 
-  test("is not told of twice when its person was told the post was held back", async () => {
+  test("a post whose place is gone is told of to nobody", async () => {
     const of = await session();
-    await listedUnmarked(of);
-    expect(await post(of, "The summary.")).toBe("unreviewed");
+    await posted(of, "The summary.");
     await ended(of);
+    await client.query(
+      "UPDATE slack_outbox SET status = 'failed', error_code = 'attachment_closed'",
+    );
     expect(await unposted()).toEqual([]);
   });
 
@@ -1094,7 +1093,7 @@ describe("a post's row when it is claimed", () => {
     await outbox().closeUnaddressed();
     expect(await claimed()).toEqual([]);
     expect(await unpostedAttachedTurns(db, 10)).toMatchObject([
-      { sessionId: of.sessionId, post: { end: "failed" } },
+      { sessionId: of.sessionId, stand: "outsiders" },
     ]);
   });
 
@@ -1153,7 +1152,7 @@ describe("a post's row when it is claimed", () => {
       await outbox().closeUnaddressed();
       expect(await claimed()).toEqual([]);
       expect(await unpostedAttachedTurns(db, 10)).toMatchObject([
-        { post: { end: "failed" } },
+        { stand: "post_failed" },
       ]);
     });
   });
@@ -1196,33 +1195,13 @@ describe("a post nobody approved", () => {
     repository_mode: "none",
   };
 
-  test("by an engine an earlier release listed the tool to unmarked goes nowhere: no post row, one refusal receipt, one line to the requester alone that holds nothing of the text, and its attempt asked to go", async () => {
+  test("by an engine an earlier release listed the tool to unmarked goes nowhere: no row, one refusal receipt, its attempt asked to go, and its person told once the turn ends", async () => {
     const of = await session();
     await listedUnmarked(of);
 
     expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
 
-    expect(await outboxRows()).toEqual([
-      {
-        kind: "notice",
-        workspace_id: WORKSPACE,
-        agent_id: AGENT,
-        slack_app_id: SLACK_APP,
-        installation_id: INSTALL,
-        channel_id: "C0ROOM",
-        thread_ts: "1700000000.000100",
-        slack_user_id: "U0MINJI",
-        session_id: of.sessionId,
-        session_link_id: null,
-        body: {
-          tells: "account.changed",
-          text: SLACK_NOTICE_MESSAGES.ko["account.changed"],
-          locale: "ko",
-        },
-        dedupe_key: `thread_post_unreviewed:${of.sessionId}:${of.attemptId}:1`,
-        status: "pending",
-      },
-    ]);
+    expect(await outboxRows()).toEqual([]);
     const receipts = await receiptRows();
     expect(
       receipts.map((receipt) => [
@@ -1249,13 +1228,19 @@ describe("a post nobody approved", () => {
         },
       ],
     ]);
-    const left = JSON.stringify([await outboxRows(), receipts]);
+    expect(await askedToGoAt(of.attemptId)).not.toBeNull();
+    await client.query(
+      `UPDATE turns SET status = 'completed', ended_at = now(), slack_message = '{"team_id":"T0ACME","channel_id":"C0ROOM","ts":"1700000000.000200"}'::jsonb WHERE session_id = $1`,
+      [of.sessionId],
+    );
+    const told = await unpostedAttachedTurns(db, 10);
+    expect(told).toMatchObject([{ sessionId: of.sessionId, stand: "unshown" }]);
+    const left = JSON.stringify([told, receipts]);
     expect(left).not.toContain("salary");
     expect(left).not.toContain("Dana");
-    expect(await askedToGoAt(of.attemptId)).not.toBeNull();
   });
 
-  test("every later call of that engine's turn is refused too; the line, the receipt and the first time the attempt was asked to go stay one", async () => {
+  test("every later call of that engine's turn is refused too; the receipt and the first time the attempt was asked to go stay one", async () => {
     const of = await session();
     await listedUnmarked(of);
     expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
@@ -1265,7 +1250,7 @@ describe("a post nobody approved", () => {
     expect(await post(of, "Another text.", "req_other")).toBe("unreviewed");
     expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
 
-    expect((await outboxRows()).map((row) => row.kind)).toEqual(["notice"]);
+    expect(await outboxRows()).toEqual([]);
     expect(await receiptRows()).toHaveLength(1);
     expect(await askedToGoAt(of.attemptId)).toBe(first);
   });
@@ -1348,10 +1333,11 @@ describe("a post nobody approved", () => {
     await posted(of, "The summary.");
   });
 
-  test("leaves a line that is claimed for the requester alone, in the attachment's thread", async () => {
+  test("is told of by a line claimed for the requester alone, in the attachment's thread", async () => {
     const of = await session();
-    await listedUnmarked(of);
-    await post(of, SECRET_TEXT);
+    await createPostgresSlackOutboxStore(db).enqueue(
+      toOwner(of, `thread_post_none:${of.sessionId}:1`),
+    );
     const claim = async () =>
       (
         await createPostgresSlackOutboxStore(db).claim({

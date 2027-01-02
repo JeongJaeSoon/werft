@@ -5,6 +5,22 @@ import type {
 } from "@werft-ai/contracts";
 import type { StoredSourceSet } from "../../conversations/index.ts";
 import type { SurfaceConversationScope } from "../../ports/surface-outbox-store.ts";
+import type {
+  AnswerMembership,
+  ChannelMemberQuestion,
+} from "./channel-member-checkable.ts";
+import type { OwnWorkNotStarted, OwnWorkTold } from "./own-work-stand.ts";
+
+/**
+ * How many open questions one pass asks again whether they may still be
+ * answered: a few at random, for what each asks of Slack.
+ */
+export const OPEN_RECHECKED = 5;
+
+/** Whether someone is in a channel, as Slack last said. */
+export type AsksMembership = (
+  question: ChannelMemberQuestion,
+) => Promise<AnswerMembership>;
 
 /** Where a need or question is, and whose it is. */
 export type AccountAskPlace = {
@@ -80,9 +96,9 @@ export type AccountAskChosen = AccountAskPlace & {
 };
 
 /**
- * A turn of a session attached to a thread that ended with nothing posted
- * there, or a post of one that did not get there, for the line that tells its
- * person so.
+ * Work of a session attached to a thread that ended with nothing posted there,
+ * or a post of one that did not get there, for the line that tells its person
+ * so.
  */
 export type AttachedTurnUnposted = Pick<
   AccountAskPlace,
@@ -95,25 +111,15 @@ export type AttachedTurnUnposted = Pick<
   | "threadTs"
 > & {
   sessionId: string;
-  /** Null for a post made in no turn known. */
-  turn: number | null;
   /**
-   * The post, when it is one that did not get there: `failed` for good,
-   * `unreviewed` when an earlier release let it go with nobody reading it
-   * first, or `unconfirmed` when Slack never said whether it took it. For a
-   * private channel's: `not_in_channel` when they are not in it, `not_checked`
-   * when Slack never said whether they are, and `checking` while it is asked.
+   * Where it came to; `checking` while Slack is asked whether they are in the
+   * private channel their post goes to.
    */
-  post?: {
-    id: string;
-    end:
-      | "failed"
-      | "unreviewed"
-      | "unconfirmed"
-      | "not_in_channel"
-      | "not_checked"
-      | "checking";
-  };
+  stand: OwnWorkTold | "checking";
+  /** The server whose account it was allowed; null where that is not known. */
+  serverName: string | null;
+  /** Its line goes once by this. */
+  dedupeKey: string;
   /** Its one reader's own language. */
   locale: UserLocale | null;
 };
@@ -134,10 +140,14 @@ export type AccountAskPassStore = {
     choice: Exclude<McpAskChoice, "decline">,
   ): Promise<boolean>;
   drop(id: string): Promise<void>;
+  /** Some of the questions still open, each to be come to in its turn. */
+  open(limit: number): Promise<AccountAskDue[]>;
+  /** An open question may be answered no more. */
+  close(id: string): Promise<void>;
   /** Questions answered whose choice is still to do, the oldest first. */
   undone(limit: number): Promise<string[]>;
   /** Null when the question is not answered, or its choice is done. */
   chosen(id: string): Promise<AccountAskChosen | null>;
-  /** What was chosen is done. */
-  done(id: string): Promise<void>;
+  /** What was chosen is done, or did not begin and why. */
+  done(id: string, notStarted?: OwnWorkNotStarted): Promise<void>;
 };

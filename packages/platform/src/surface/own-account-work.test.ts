@@ -231,12 +231,12 @@ describe("doing what a person chose of their own account", () => {
     [
       "they may not ask the agent any more",
       { judged: "refused" },
-      ["tell:proposalNotStarted", "done"],
+      ["tell:account.startRefused", "done"],
     ],
     [
       "the agent has no release to run",
       { releaseId: null },
-      ["tell:proposalNotStarted", "done"],
+      ["tell:account.startRefused", "done"],
     ],
     [
       "an owner hid the thread since",
@@ -264,11 +264,11 @@ describe("doing what a person chose of their own account", () => {
     expect(soon.did).toEqual([]);
     const late = await carry({ fails, waitedMs: 61 * 60_000 });
     expect(late.error).toBeNull();
-    expect(late.did).toEqual(["tell:failed", "done"]);
+    expect(late.did).toEqual(["tell:account.startFailed", "done"]);
   });
 
   test.each([
-    ["FORBIDDEN", "proposalNotStarted"],
+    ["FORBIDDEN", "account.startRefused"],
     ["SESSION_PAUSED", "workPaused"],
     ["SESSION_CLOSED", "workEnded"],
   ] as const)(

@@ -8,7 +8,7 @@ import {
   SLACK_INTERACTION_ACTIONS,
   type SlackEphemeralBlockActionsPayload,
   type SlackSaid,
-  slackOwnAccountText,
+  slackAccountSaid,
 } from "@werft-ai/contracts";
 import {
   createOwnerCardPresses,
@@ -148,10 +148,7 @@ async function press(actionId: string, threadTs: string | null = THREAD) {
 
 const allow = { kind: "permission", decision: "allow" };
 const deny = { kind: "permission", decision: "deny" };
-const DROPPED = {
-  tells: "account.dropped",
-  text: slackOwnAccountText("ko", "dropped", { web: WEB }),
-} as const;
+const DROPPED = slackAccountSaid("ko", "account.dropped", { url: WEB });
 const { settled } = SLACK_PROMPT_MESSAGES.ko;
 
 describe("a press by the person whose card it is", () => {
@@ -193,10 +190,7 @@ describe("a press by the person whose card it is", () => {
     // Slack names no thread for what is posted in the channel itself.
     expect(await press(threadPostDeny, null)).toBe("answered");
     expect(cards).toEqual([
-      {
-        tells: "account.dropped",
-        text: slackOwnAccountText("ko", "dropped", { web: WEB }, true),
-      },
+      slackAccountSaid("ko", "account.dropped", { url: WEB, inChannel: true }),
     ]);
   });
 

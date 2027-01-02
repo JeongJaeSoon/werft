@@ -132,8 +132,9 @@ test("each writer of outbox rows past the store is one of these", () => {
     // Told already, for a stop met it first: never sent.
     [`${db}/silent-attached-turns.ts`]: 1,
     // What a personal session posts to the thread it is attached to, and why
-    // one was held back, to its requester alone.
-    [`${db}/thread-posts.ts`]: 2,
+    // one it asked about can go there no more, to its requester alone.
+    [`${db}/thread-posts.ts`]: 1,
+    [`${db}/withdrawn-posts.ts`]: 1,
     // Name their session and link: a wait's line, and the woken turn's own in
     // whose place it stands, never sent.
     [`${db}/wait-notices.ts`]: 2,

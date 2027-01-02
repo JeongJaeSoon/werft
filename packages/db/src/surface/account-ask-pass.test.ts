@@ -24,6 +24,7 @@ import {
   readMessageOrigin,
   type SessionInputOrigin,
   SessionServiceError,
+  THREAD_POST_REQUEST_TOOL,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -724,6 +725,21 @@ describe("a tool call an MCP server did not take", () => {
     expect(await lines()).toMatchObject([
       { kind: "notice", slack_user_id: "U0MINJI", session_link_id: null },
     ]);
+    // Of an account they allowed there, how the work ended tells them.
+    await run("DELETE FROM slack_outbox");
+    await run(
+      `INSERT INTO mcp_account_asks (id, workspace_id, agent_id, session_id, turn_sequence, server_id, requester_user_id, requester_slack_user_id, slack_team_id, slack_channel_id, slack_thread_ts, offered, state, chosen, remember, chosen_at, carried_out_at, opened_at, expires_at)
+       VALUES ($1, $2, $7, $3, 1, $4, $5, 'U0MINJI', 'T0ACME', 'C0ROOM', $6, '{allow,decline}', 'chosen', 'allow', false, now(), now(), now(), now() + interval '1 day')`,
+      [crypto.randomUUID(), WORKSPACE, sessionId, LINEAR, MINJI, THREAD, AGENT],
+    );
+    expect(
+      await tellMcpRefusal(db, {
+        sessionId,
+        turn: 1,
+        result: refusedBy(401, "user"),
+      }),
+    ).toEqual({ ...RECONNECT, account: "own" });
+    expect(await lines()).toEqual([]);
   });
 
   test("in a direct message is a line of that conversation", async () => {
@@ -2996,6 +3012,10 @@ describe("the line under the turn's answer", () => {
       attachAskedSession(tx, { askId: id, sessionId, userId: MINJI }),
     );
     await run(
+      "INSERT INTO sessions (id, owner_id, workspace_id, repository_mode, agent_release_id) VALUES ($1, $2::text, $2::text::uuid, 'none', $3)",
+      [sessionId, WORKSPACE, release],
+    );
+    await run(
       `INSERT INTO turns (session_id, sequence, message, status, slack_message, ended_at)
        VALUES ($1, 1, 'mine', $2, $3::jsonb, now() - $4::interval)`,
       [sessionId, turn.status, POST, turn.endedAgo ?? null],
@@ -3025,7 +3045,7 @@ describe("the line under the turn's answer", () => {
     const reply = await answered(of);
     const waiting = {
       slackUserId: "U0MINJI",
-      state: "waiting",
+      state: "asked",
       alone: true,
     } as const;
     expect(await foot(reply)).toEqual(waiting);
@@ -3040,7 +3060,7 @@ describe("the line under the turn's answer", () => {
     const of = await threadSession();
     await needs().note({ ...of, server: "linear", answeredRest: true });
     const reply = await answered(of);
-    expect(await foot(reply)).toMatchObject({ state: "waiting", alone: false });
+    expect(await foot(reply)).toMatchObject({ state: "asked", alone: false });
     // Said again in the turn, the last word holds; a refused call says none.
     const other = await threadSession({ thread: "1700000000.000900" });
     await needs().note({ ...other, server: "linear" });
@@ -3052,7 +3072,7 @@ describe("the line under the turn's answer", () => {
     const of = await threadSession();
     await need(of);
     expect(await foot(await answered(of))).toMatchObject({
-      state: "waiting",
+      state: "asked",
       alone: false,
     });
   });
@@ -3067,58 +3087,64 @@ describe("the line under the turn's answer", () => {
       "offered = '{decline}', opened_at = now() - interval '2 days', expires_at = now() - interval '1 day'",
     ],
     ["nobody was asked after all", "state = 'dropped'"],
-  ])("says the work stopped once %s, and is drawn again", async (_why, set) => {
+  ])("says it did not start once %s, and is drawn again", async (_why, set) => {
     const of = await threadSession();
     await needs().note({ ...of, server: "linear" });
     const reply = await answered(of);
     await store().opened((await dueOne()).id, ["review", "decline"]);
-    expect(await state(reply)).toBe("waiting");
+    expect(await state(reply)).toBe("asked");
     await settled();
     expect(await markFeetDue(db)).toBe(0);
 
     await run(`UPDATE mcp_account_asks SET ${set}`);
-    expect(await state(reply)).toBe("stopped");
+    expect(await state(reply)).toBe("not_started");
     expect(await markFeetDue(db)).toBe(1);
     expect(await dueAgain()).toBe("due");
   });
 
   test.each([
-    ["is at work", { status: "running" }, undefined, "waiting"],
+    ["is at work", { status: "running" }, undefined, "working"],
     [
       "ended, its answer on its way",
       { status: "completed", endedAgo: "0" },
       { status: "pending" },
-      "waiting",
+      "working",
     ],
     [
       "failed just now",
       { status: "failed", endedAgo: "10 seconds" },
       undefined,
-      "waiting",
+      "working",
     ],
     [
       "ended with its answer in the thread",
       { status: "completed", endedAgo: "0" },
       { status: "sent" },
-      "done",
+      "posted",
     ],
     [
       "posted what Slack never confirmed",
       { status: "completed", endedAgo: "0" },
       { status: "uncertain", code: "lease_expired" },
-      "done",
+      "posted",
     ],
     [
-      "ended with its answer not posted",
+      "ended with nothing to post",
       { status: "completed", endedAgo: "0" },
       undefined,
-      "stopped",
+      "no_reply",
     ],
     [
       "ended with its post refused",
       { status: "completed", endedAgo: "0" },
       { status: "failed", code: "channel_not_found" },
-      "stopped",
+      "post_failed",
+    ],
+    [
+      "ended with its post stopped for outsiders",
+      { status: "completed", endedAgo: "0" },
+      { status: "failed", code: "outsiders_present" },
+      "unposted",
     ],
     [
       "was stopped",
@@ -3130,20 +3156,107 @@ describe("the line under the turn's answer", () => {
       "failed and was not taken up again",
       { status: "failed", endedAgo: "2 minutes" },
       undefined,
-      "stopped",
+      "failed",
     ],
   ] as const)(
     "while their own session %s",
     async (_how, turn, posts, expected) => {
       const { id, reply } = await chose("review");
       await run("UPDATE mcp_account_asks SET answered_rest = false");
-      expect(await state(reply)).toBe("waiting");
+      expect(await state(reply)).toBe("working");
       await settled();
       await ownTurn(id, turn, posts);
       expect(await state(reply)).toBe(expected);
-      expect(await markFeetDue(db)).toBe(expected === "waiting" ? 0 : 1);
+      expect(await markFeetDue(db)).toBe(expected === "working" ? 0 : 1);
     },
   );
+
+  describe("while the person is asked whether to post the answer", () => {
+    /** Their own session, whose turn asked and rests on it. */
+    async function reviewed() {
+      const { id, reply } = await chose("review");
+      await run("UPDATE mcp_account_asks SET answered_rest = false");
+      const sessionId = await ownTurn(id, { status: "running" });
+      await run(
+        "UPDATE sessions SET admission_state = 'paused', pause_reason = 'awaiting_input' WHERE id = $1",
+        [sessionId],
+      );
+      await run(
+        `INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state)
+         VALUES ($1, $2, 'local_docker', 1, 'stopped', 'stopped')`,
+        [`exec-${sessionId}`, sessionId],
+      );
+      await run(
+        `INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at)
+         VALUES ($1, $2, $3, 0, 0, 0, 'ended', now())`,
+        [`att-${sessionId}`, sessionId, `exec-${sessionId}`],
+      );
+      await run(
+        "UPDATE turns SET status = 'interrupted', terminal_reason = 'input_wait_parked', ended_at = now() WHERE session_id = $1",
+        [sessionId],
+      );
+      await run(
+        `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, tool, payload, input_hash, expires_at, parked_at)
+         SELECT 'req-post', session_id, id, $2, 'permission', $3::text, jsonb_build_object('kind', 'permission', 'tool', $3::text), 'h', now() + interval '1 day', now()
+         FROM turns WHERE session_id = $1`,
+        [sessionId, `att-${sessionId}`, THREAD_POST_REQUEST_TOOL],
+      );
+      return { reply, sessionId };
+    }
+
+    test("it waits for them, however long the turn has rested", async () => {
+      const { reply, sessionId } = await reviewed();
+      expect(await state(reply)).toBe("asked");
+      await run(
+        "UPDATE turns SET ended_at = now() - interval '3 hours' WHERE session_id = $1",
+        [sessionId],
+      );
+      expect(await state(reply)).toBe("asked");
+    });
+
+    test("it is at work again once they answered, and ends as the turn that goes on does", async () => {
+      const { reply, sessionId } = await reviewed();
+      await run(
+        `UPDATE pending_requests SET answered_at = now(), resolved_at = now(), answer = '{"decision":"allow"}'`,
+      );
+      await run(
+        `INSERT INTO turns (session_id, sequence, message, status, asked_sequence) VALUES ($1, 2, 'goes on', 'running', 1)`,
+        [sessionId],
+      );
+      await run(
+        "UPDATE sessions SET admission_state = 'active', pause_reason = NULL WHERE id = $1",
+        [sessionId],
+      );
+      expect(await state(reply)).toBe("working");
+      // The turn that goes on took the answer.
+      await run("UPDATE pending_requests SET settled_at = now()");
+      await run(
+        "UPDATE turns SET status = 'completed', ended_at = now() WHERE session_id = $1 AND sequence = 2",
+        [sessionId],
+      );
+      expect(await state(reply)).toBe("no_reply");
+    });
+
+    test.each([
+      ["they kept it", `answer = '{"decision":"deny"}'`, "kept_private"],
+      [
+        "it may go nowhere now",
+        "settled_outcome = 'cancelled', settled_reason = 'place_gone'",
+        "unposted",
+      ],
+      [
+        "outsiders came to read there",
+        "settled_outcome = 'cancelled', settled_reason = 'place_shared'",
+        "unposted",
+      ],
+    ] as const)("it is over once %s", async (_why, set, shown) => {
+      const { reply } = await reviewed();
+      await run(
+        `UPDATE pending_requests SET ${set}, resolved_at = now(), settled_at = now()`,
+      );
+      expect(await state(reply)).toBe(shown);
+    });
+  });
 
   test("goes from under words that stay once the answer is in the thread", async () => {
     const { id, reply } = await chose("review");
@@ -3165,8 +3278,8 @@ describe("the line under the turn's answer", () => {
     );
     const later = await threadSession();
     await needs().note({ ...later, server: "linear" });
-    expect(await state(reply)).toBe("done");
-    expect(await state(await answered(later))).toBe("waiting");
+    expect(await state(reply)).toBe("posted");
+    expect(await state(await answered(later))).toBe("asked");
   });
 });
 

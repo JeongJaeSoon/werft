@@ -4,7 +4,9 @@ import {
   SLACK_INTERACTION_ACTIONS,
   type SlackNoticeMessage,
   type SlackOwnAccountWord,
+  type SlackSaid,
   slackAccountDocsUrl,
+  slackAccountSaid,
   slackMcpAskValueSchema,
   slackOwnAccountText,
   type UserLocale,
@@ -27,13 +29,35 @@ export const MCP_ASK_CHOICE_ACTIONS: ReadonlySet<string> = new Set(
   Object.values(CHOICE_ACTIONS),
 );
 
+type AskedIn = { serverName: string; threadTs: string };
+
+/** What its person is told once their account is not to be used there. */
+export const slackAccountDeclined = (
+  locale: UserLocale,
+  { serverName, threadTs }: AskedIn,
+): SlackSaid =>
+  slackAccountSaid(
+    locale,
+    "account.declined",
+    { server: escapeMrkdwn(serverName) },
+    isChannelThread(threadTs) ? "channel" : "thread",
+  );
+
 /**
  * What takes the card's place once each is chosen. `allow` is a button of an
  * earlier release's card, and holds no more than `review` does.
  */
-export const MCP_ASK_TAKEN: Readonly<
-  Record<McpAskChoice, SlackOwnAccountWord>
-> = { allow: "taken", review: "taken", decline: "declined" };
+export const slackMcpAskTaken = (
+  locale: UserLocale,
+  choice: McpAskChoice,
+  at: AskedIn,
+): SlackSaid =>
+  choice === "decline"
+    ? slackAccountDeclined(locale, at)
+    : slackAccountSaid(locale, "account.chosen", {
+        inChannel: isChannelThread(at.threadTs),
+        server: escapeMrkdwn(at.serverName),
+      });
 
 /**
  * What the card asks. `open`: use the account, each answer shown first.
@@ -78,7 +102,7 @@ export function slackMcpAskCard(input: {
   asked: string | null;
   movedOn: boolean;
   /** Where they connect the server; a card with no safe one has no button. */
-  connectUrl?: string;
+  connectUrl?: string | undefined;
 }): { text: string; blocks: unknown[] } {
   const { locale, kind } = input;
   const said = {
