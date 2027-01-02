@@ -28,7 +28,7 @@ env:
   WANT_EGRESS_PROXY: 'sha256:38218fb469fd37f5ee1c46eaa31ac1446eb2e6cccc2bf2c63fd262f1a6178ebb'
   WANT_WORKER: 'sha256:c0af54d60a1439eaf952d03a419cdb66979702a36a4c1a3cd5b619650dd931c7'
   # The earlier engine builds the target's chart names.
-  WANT_EARLIER_RUNTIMES: '[]'
+  WANT_EARLIER_RUNTIMES: '[{"sdkVersion":"0.3.334","cliVersion":"2.1.334"}]'
   # The release before, as published.
   VIA_RELEASE: v0.10.0
   VIA_CHART_SHA256: 'decd852a65d5e38134bb8035e7026f23f2fb8e975ebe17e2915d568a7aa77b32'
