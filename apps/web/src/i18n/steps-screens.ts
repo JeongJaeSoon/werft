@@ -1,8 +1,13 @@
 /** The screens that are done in order, top to bottom. */
 export const stepsScreensKo = {
   "steps.open": "열기",
+  "steps.create": "만들기",
   "steps.install": "설치",
   "steps.pick": "고르기",
+  "github.steps.make": "GitHub에서 App을 만들면 콘솔이 키를 받아 보관합니다.",
+  "github.steps.install": "조직에 설치하기",
+  "github.steps.installBody":
+    "GitHub에서 조직과 저장소를 고릅니다. 조직의 승인이 필요하면 승인된 뒤에 연결됩니다.",
   "slack.steps.install": "Slack 앱 설치하기",
   "slack.steps.homeTitle": "홈 채널 지정하기",
   "drive.steps.scope": "아래 범위를 붙여 넣습니다.",
@@ -43,8 +48,14 @@ export const stepsScreensKo = {
 
 export const stepsScreensEn: Record<keyof typeof stepsScreensKo, string> = {
   "steps.open": "Open",
+  "steps.create": "Create",
   "steps.install": "Install",
   "steps.pick": "Choose",
+  "github.steps.make":
+    "Create an App on GitHub and the console receives and keeps its key.",
+  "github.steps.install": "Install it on an organization",
+  "github.steps.installBody":
+    "Pick the organization and repositories on GitHub. If the organization has to approve it, it connects once approved.",
   "slack.steps.install": "Install the Slack app",
   "slack.steps.homeTitle": "Set a home channel",
   "drive.steps.scope": "Paste the scope below.",
@@ -86,8 +97,14 @@ export const stepsScreensEn: Record<keyof typeof stepsScreensKo, string> = {
 
 export const stepsScreensJa: Record<keyof typeof stepsScreensKo, string> = {
   "steps.open": "開く",
+  "steps.create": "作成",
   "steps.install": "インストール",
   "steps.pick": "選ぶ",
+  "github.steps.make":
+    "GitHub で App を作成すると、コンソールが鍵を受け取って保管します。",
+  "github.steps.install": "組織にインストールする",
+  "github.steps.installBody":
+    "GitHub で組織とリポジトリを選びます。組織の承認が必要な場合は、承認された後に接続されます。",
   "slack.steps.install": "Slack アプリをインストールする",
   "slack.steps.homeTitle": "ホームチャンネルを指定する",
   "drive.steps.scope": "下のスコープを貼り付けます。",

@@ -7,6 +7,7 @@ import {
 import {
   GITHUB_SETTINGS,
   githubConnection,
+  githubInstallation,
   githubSettings,
   json,
   me,
@@ -87,7 +88,9 @@ describe("Slack과 GitHub 화면의 부분", () => {
     [`GET ${GITHUB_SETTINGS}`]: () =>
       json(200, {
         ...githubSettings(),
-        connections: connected ? [githubConnection()] : [],
+        connections: connected
+          ? [githubConnection({ installations: [githubInstallation()] })]
+          : [],
       }),
   });
   const admin = () => json(200, me(undefined, "owner"));
@@ -100,7 +103,7 @@ describe("Slack과 GitHub 화면의 부분", () => {
     ["Slack, 오너, 아직 아무것도 없음", SLACK, admin, slack(false), ["앱"]],
     ["Slack, 멤버", SLACK, member, {}, ["채널", "기능", "고급"]],
     ["GitHub, 오너, App 있음", GITHUB, admin, github(true), GITHUB_ALL],
-    ["GitHub, 오너, App 없음", GITHUB, admin, github(false), ["앱"]],
+    ["GitHub, 오너, App 없음", GITHUB, admin, github(false), ["고급"]],
   ])(
     "%s: 구역은 정해진 차례로 서고, 앱뿐이면 부분으로 나누지 않는다",
     async (_, path, who, answers, names) => {
@@ -183,21 +186,20 @@ describe("Slack과 GitHub 화면의 부분", () => {
     expect(document.getElementById("slack-danger") === null).toBe(true);
   });
 
-  test("GitHub의 수신 주소는 App이 있으면 고급에 접히고, 없으면 처음부터 보인다", async () => {
-    renderAt(GITHUB, { "GET /v1/auth/me": admin, ...github(false) });
-    await screen.findByText("수신 주소");
-    expect(folded("수신 주소")).toBe(false);
-    expect(screen.queryByRole("button", FOLD)).toBeNull();
-    cleanup();
-
-    renderAt(`${GITHUB}#github-app`, {
-      "GET /v1/auth/me": admin,
-      ...github(true),
-    });
-    const fold = await screen.findByRole("button", FOLD);
-    expect(fold.getAttribute("aria-expanded")).toBe("false");
-    expect(fold.textContent).toContain("수신 주소");
-  });
+  test.each([true, false])(
+    "GitHub의 수신 주소는 고급에 접혀 있다 (App 있음: %p)",
+    async (connected) => {
+      renderAt(`${GITHUB}#github-app`, {
+        "GET /v1/auth/me": admin,
+        ...github(connected),
+      });
+      const fold = await screen.findByRole("button", FOLD);
+      expect(fold.getAttribute("aria-expanded")).toBe("false");
+      expect(fold.textContent).toContain("수신 주소");
+      await (await setupUser()).click(fold);
+      screen.getByRole("heading", { name: "수신 주소" });
+    },
+  );
 
   test.each([
     ["고급의 줄 이름", "slack-token"],

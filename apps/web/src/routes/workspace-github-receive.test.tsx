@@ -27,7 +27,7 @@ function open(
   routes: Record<string, () => Response> = {},
 ) {
   const held = { webhook };
-  const rendered = renderAt(PATH, {
+  const rendered = renderAt(`${PATH}#github-app`, {
     "GET /v1/auth/me": () => json(200, me()),
     [`GET ${GITHUB_SETTINGS}`]: () =>
       json(200, { ...githubSettings(), connections: [app] }),

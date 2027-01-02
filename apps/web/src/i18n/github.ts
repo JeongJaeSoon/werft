@@ -5,9 +5,6 @@ export const githubKo = {
   "github.card.none": "연결 없음",
   "github.card.addAccount": "조직 추가",
   "github.card.install": "{name} 설치",
-  "github.empty.title": "아직 연결된 GitHub App이 없습니다",
-  "github.empty.hint":
-    "GitHub에서 App을 만들면 콘솔이 키를 받아 보관합니다. 만든 뒤 조직에 설치하면 여기 표에 나옵니다.",
   "github.empty.create": "GitHub App 만들기",
   "github.role.author": "작성용",
   "github.role.authorHint": "clone·push·PR을 이 App으로 합니다.",
@@ -190,7 +187,6 @@ export const githubKo = {
   "github.table.rowMenu": "{name} 메뉴",
   "github.table.manage": "GitHub에서 관리",
   "github.table.approve": "GitHub에서 승인",
-  "github.table.empty": "아직 GitHub App을 설치한 계정이 없습니다.",
   "github.table.readAt": "GitHub에서 읽음",
   "github.ownApps.title": "자기 App을 쓰는 저장소",
   "github.ownApps.hint":
@@ -353,9 +349,6 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.card.none": "Not connected",
   "github.card.addAccount": "Add organization",
   "github.card.install": "Install {name}",
-  "github.empty.title": "No GitHub App connected yet",
-  "github.empty.hint":
-    "Create an App on GitHub and the console receives and keeps its key. Install it on an organization and it shows in the table here.",
   "github.empty.create": "Create a GitHub App",
   "github.role.author": "Author",
   "github.role.authorHint": "Clones, pushes and opens pull requests.",
@@ -541,7 +534,6 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.table.rowMenu": "{name} menu",
   "github.table.manage": "Manage on GitHub",
   "github.table.approve": "Approve on GitHub",
-  "github.table.empty": "No account has installed a GitHub App yet.",
   "github.table.readAt": "Read from GitHub",
   "github.ownApps.title": "Repositories with their own App",
   "github.ownApps.hint":
@@ -701,14 +693,11 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
 
 export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newTab": "(新しいタブで開きます)",
-  "github.copied": "コピーしました",
+  "github.copied": "コピー済み",
   "github.card.counts": "App {apps} 件 · アカウント {accounts} 件",
   "github.card.none": "未接続",
   "github.card.addAccount": "組織を追加",
   "github.card.install": "{name} をインストール",
-  "github.empty.title": "接続された GitHub App はまだありません",
-  "github.empty.hint":
-    "GitHub で App を作成すると、コンソールが鍵を受け取って保管します。作成後に組織へインストールすると、ここの表に表示されます。",
   "github.empty.create": "GitHub App を作成",
   "github.role.author": "作成用",
   "github.role.authorHint": "clone・push・PR をこの App で行います。",
@@ -892,8 +881,6 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.table.rowMenu": "{name} のメニュー",
   "github.table.manage": "GitHub で管理",
   "github.table.approve": "GitHub で承認",
-  "github.table.empty":
-    "GitHub App をインストールしたアカウントはまだありません。",
   "github.table.readAt": "GitHub から読み取り",
   "github.ownApps.title": "独自の App を使うリポジトリ",
   "github.ownApps.hint":

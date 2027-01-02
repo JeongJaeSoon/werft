@@ -707,20 +707,26 @@ describe("GitHub 연결 › 구역의 추가 버튼 위치", () => {
     ).toBeNull();
   });
 
-  test("설치가 없으면 조직 추가는 빈 상자 안에 있다", async () => {
-    renderAt(PATH, routes(settingsWith([githubConnection()])));
-    const empty = await screen.findByText(
-      "아직 GitHub App을 설치한 계정이 없습니다.",
+  test("App만 있으면 App 만들기가 끝난 단계이고, 다음 단계에서 그 App을 설치한다", async () => {
+    const { api } = renderAt(PATH, routes(settingsWith([githubConnection()])));
+    const user = await setupUser();
+    const install = await screen.findByRole("button", {
+      name: "조직에 설치하기",
+    });
+    expect(install.textContent).toBe("설치");
+    expect(
+      screen.queryByRole("button", { name: "GitHub App 만들기" }) === null,
+    ).toBe(true);
+    expect(
+      screen.queryByRole("heading", { name: "설치된 계정" }) === null,
+    ).toBe(true);
+    await user.click(install);
+    await waitFor(() =>
+      expect(
+        api.calls.filter(({ path }) => path.endsWith("/installations/start"))
+          .length,
+      ).toBe(1),
     );
-    const box = empty.parentElement as HTMLElement;
-    expect(
-      within(box).getByRole("button", { name: "조직 추가" }),
-    ).toBeDefined();
-    expect(
-      within(titleRowOf("설치된 계정")).queryByRole("button", {
-        name: "조직 추가",
-      }),
-    ).toBeNull();
   });
 });
 
@@ -754,9 +760,7 @@ describe("GitHub 연결 › 저장소 관리", () => {
           ),
       }),
     );
-    expect(
-      await screen.findByText("아직 GitHub App을 설치한 계정이 없습니다."),
-    ).toBeDefined();
+    await screen.findByRole("button", { name: "조직에 설치하기" });
     const held = await screen.findByRole("table", {
       name: "저장소",
     });
