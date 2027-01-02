@@ -783,6 +783,7 @@ if [ -n "$FROM_RELEASE" ]; then
   post "/v1/sessions/${s2}/messages" "$(jq -nc --arg m 'GATE-SPEC {"id":"upgrade-second","steps":[],"final":"turn two done"}' '{message: $m}')" >/dev/null
   wait_turn "$s2" 2
   node_room "after the upgrade"
+  rb_new_worker "S2, saved on ${FROM_RELEASE} and resumed after the upgrade" "$s2"
   [ "$(pod_image "$s2")" = "${image_repo}-worker@${worker_new}" ] || fail "S2 runs $(pod_image "$s2"), not this checkout's worker"
   echo "S2 resumed from ${FROM_RELEASE}'s checkpoint revision ${restored} and ran turn 2 on this checkout's worker"
   pass

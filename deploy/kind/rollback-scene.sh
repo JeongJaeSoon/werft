@@ -564,6 +564,13 @@ rb_scheduler_env() {
 }
 
 rb_on_release() { [ "$(pod_image "$1")" = "$(jq -r '.[0].image' <<<"$old_workers")" ] || fail "$1 does not run on ${FROM_RELEASE}'s worker: $(pod_image "$1")"; }
+# rb_new_worker <what> <sid>: it runs on the target's worker, by the image and
+# by the version that worker logs.
+rb_new_worker() {
+  rb_expect "$1: its worker" "$(pod_image "$2")" "${image_repo}-worker@${worker_new}"
+  rb_expect "$1: the version its worker logs" \
+    "$(k logs -l "werft.session-id=$2" --tail=-1 2>/dev/null | jq -Rrs '[splits("\n") | fromjson? | objects | select(.service == "werft-worker") | .version] | unique | join(",")')" "v${rb_version:-0.11.0}"
+}
 rb_on_target() { [ "$(pod_image "$1")" = "${image_repo}-worker@${worker_new}" ] || fail "$1 does not run on this checkout's worker: $(pod_image "$1")"; }
 
 rb_answer_a1() {

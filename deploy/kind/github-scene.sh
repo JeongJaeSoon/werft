@@ -525,6 +525,7 @@ rb_direct() {
   for name in before none opened attached worked; do
     gh_go "$name"
     rb_expect "on the target, ${name}" "$gh_end" "goes on"
+    rb_new_worker "on the target, ${name}" "${gh_sid[$name]}"
     gh_pause "$name"
   done
   # Of an agent with GitHub off.
@@ -581,7 +582,7 @@ rb_direct() {
     fi
     gh_go "$name"
     rb_expect "on the target again, ${name}" "$gh_end" "goes on"
-    rb_expect "on the target again, ${name}: its worker" "$(pod_image "${gh_sid[$name]}")" "${image_repo}-worker@${worker_new}"
+    rb_new_worker "on the target again, ${name}" "${gh_sid[$name]}"
     gh_pause "$name"
   done
   pass

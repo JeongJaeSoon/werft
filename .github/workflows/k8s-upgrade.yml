@@ -18,15 +18,15 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TARGET_RUN: '53317754864'
-  TARGET_COMMIT: 6eb6d6da81589b0da239dd681d273246e50c92d7
+  TARGET_RUN: '53329099411'
+  TARGET_COMMIT: c032ed2adfdd728bc559030a1721127b95c2a8ae
   # What that run named its artifacts: chart and image-digests-published on
   # main, both with -release at the end for a release.
   TARGET_SUFFIX: '-release'
-  WANT_CHART_SHA256: 'bee9afc56fe1161ff66a285807a8e55ff3f63b29700ed638a27b2da28e5a8f55'
-  WANT_CONTROL_HOST: 'sha256:7f2615d717683c05fb9600984b5c74a06a20b39e6f99351bd1d6165321c33b09'
-  WANT_EGRESS_PROXY: 'sha256:38218fb469fd37f5ee1c46eaa31ac1446eb2e6cccc2bf2c63fd262f1a6178ebb'
-  WANT_WORKER: 'sha256:c0af54d60a1439eaf952d03a419cdb66979702a36a4c1a3cd5b619650dd931c7'
+  WANT_CHART_SHA256: 'fec8c4265ab0f6a2b6508c8d20616f32b133574e641c3c6e92000c2364d1b6d7'
+  WANT_CONTROL_HOST: 'sha256:9c79ec1efe71d716d310faffc072e700d93c3b44737d731ce38276eb6e5af27e'
+  WANT_EGRESS_PROXY: 'sha256:9ade797d558c17c65ab28c115a794f9aec6a8407e51af8f54356108de930af4d'
+  WANT_WORKER: 'sha256:f722f6c41fa2cd963483b420b0e80fcc9b5326f5738577e5448a48d78e653de7'
   # The earlier engine builds the target's chart names.
   WANT_EARLIER_RUNTIMES: '[{"sdkVersion":"0.3.334","cliVersion":"2.1.334"}]'
   # The release before, as published.
@@ -103,23 +103,7 @@ jobs:
           done
           runtimes() { tar -xzOf "$1" werft/files/release-images.json | jq -c '[.. | objects | .restorableRuntimes? // empty] | add // []'; }
           echo "earlier runtimes the chart names: $(runtimes "$chart")"
-          # Only a release's run writes them into the chart; a trial on main's
-          # chart adds the one the release before has, and runs that copy.
-          if [ -z "$TARGET_SUFFIX" ]; then
-            mkdir -p "$dir/patched"
-            tar -xzf "$chart" -C "$dir/patched"
-            earlier='[{"sdkVersion":"0.3.334","cliVersion":"2.1.334"}]'
-            jq --argjson r "$earlier" '(.. | objects | select(has("cliVersion") and has("sdkVersion"))) |= (.restorableRuntimes = $r)' \
-              "$dir/patched/werft/files/release-images.json" >"$dir/release-images.json"
-            mv "$dir/release-images.json" "$dir/patched/werft/files/release-images.json"
-            R="$earlier" yq -i '.images.workers[0].runtime.restorableRuntimes = env(R)' "$dir/patched/werft/values.yaml"
-            tar -czf "$dir/patched.tgz" -C "$dir/patched" werft
-            chart="$dir/patched.tgz"
-            WANT_CHART_SHA256="$(sha256sum "$chart" | cut -d' ' -f1)"
-            echo "WANT_CHART_SHA256=$WANT_CHART_SHA256" >>"$GITHUB_ENV"
-            echo "the trial's copy of the chart: $WANT_CHART_SHA256, earlier runtimes $(runtimes "$chart")"
-          fi
-          check "earlier runtimes of the chart" "$(runtimes "$chart")" "$WANT_EARLIER_RUNTIMES"
+          check "earlier runtimes of the chart" "$(runtimes "$chart" | jq -cS .)" "$(jq -cS . <<<"$WANT_EARLIER_RUNTIMES")"
           # The control host and the worker stay in no store of the cluster's.
           docker image prune -af >/dev/null
           helm show chart "$chart"
