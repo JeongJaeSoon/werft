@@ -105,7 +105,7 @@ export function ConnectionParts({
     >
       {/* As high as a SettingsSection's title, so every page's first name is. */}
       <div
-        className={cn("-mb-4 grid min-h-8 content-center", alone && "sr-only")}
+        className={cn("-mb-3 grid min-h-6 content-center", alone && "sr-only")}
       >
         <h2 id={titleId} className={PART_TITLE}>
           {title}

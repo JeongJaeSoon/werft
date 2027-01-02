@@ -425,7 +425,13 @@ function GitHubConnection({
                 >
                   <FeatureList settings={settings} onOutcome={onOutcome} />
                 </SettingsSection>
-                <GitHubUserLinkRow settings={settings} onOutcome={onOutcome} />
+                {/* One more feature: as near as the list's own rows allow. */}
+                <div className="-mt-2">
+                  <GitHubUserLinkRow
+                    settings={settings}
+                    onOutcome={onOutcome}
+                  />
+                </div>
               </ConnectionParts>
             ),
           }
