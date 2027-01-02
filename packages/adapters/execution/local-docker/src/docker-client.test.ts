@@ -222,6 +222,38 @@ describe("DockerClient.pullImage", () => {
     }
   });
 
+  test("a failure told in the progress stream fails the pull, once it was asked 3 times", async () => {
+    let count = 0;
+    let goodFrom = Number.POSITIVE_INFINITY;
+    const progress = '{"status":"Pulling fs layer"}\r\n';
+    const daemon = Bun.serve({
+      port: 0,
+      fetch() {
+        count += 1;
+        return new Response(
+          count >= goodFrom
+            ? `${progress}{"status":"error pulling is no error"}\r\n`
+            : `${progress}{"errorDetail":{"message":"unexpected EOF"},"error":"unexpected EOF"}\r\n`,
+        );
+      },
+    });
+    const client = new DockerClient(`tcp://127.0.0.1:${daemon.port}`, "v1.43", {
+      timeoutMs: 60_000,
+    });
+    try {
+      await expect(client.pullImage("busybox")).rejects.toThrow(
+        "unexpected EOF",
+      );
+      expect(count).toBe(3);
+      count = 0;
+      goodFrom = 2;
+      await client.pullImage("busybox");
+      expect(count).toBe(2);
+    } finally {
+      daemon.stop(true);
+    }
+  });
+
   test("takes a deadline that passed, before the answer or while it drained, for a stall", () => {
     const drained = new DOMException(
       "The operation timed out.",

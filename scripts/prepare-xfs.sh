@@ -206,7 +206,15 @@ done
 if awk '$1 !~ /^#/ && $2 == "/var/lib/docker" { found = 1 } END { exit !found }' "$fstab"; then
   refuse "$fstab already has an entry for /var/lib/docker; inspect it"
 fi
-if ! verify="$(findmnt --verify --tab-file "$fstab" 2>&1)"; then
+# findmnt writes the entries to stdout and the summary to stderr; sharing one
+# stream, the summary lands in the middle of a line. This prints it last.
+verify_fstab() {
+  local summary rc=0
+  { summary="$(findmnt --verify --tab-file "$fstab" 2>&1 >&3)" || rc=$?; } 3>&1
+  [ -z "$summary" ] || printf '%s\n' "$summary"
+  return "$rc"
+}
+if ! verify="$(verify_fstab)"; then
   printf '%s\n' "$verify" >&2
   refuse "findmnt --verify finds errors in $fstab as it is (above); fix them first"
 fi
@@ -308,7 +316,7 @@ fstab_changed=1
 # A last line without its newline (a comment, say) would swallow the entry.
 if [ -s "$fstab" ] && [ -n "$(tail -c 1 "$fstab")" ]; then printf '\n' >>"$fstab"; fi
 printf '%s\n' "$entry" >>"$fstab"
-findmnt --verify --tab-file "$fstab"
+verify_fstab
 systemctl daemon-reload
 
 begin "start Docker on the new data-root"

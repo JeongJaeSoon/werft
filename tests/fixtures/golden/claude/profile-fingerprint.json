@@ -1,8 +1,8 @@
 {
   "runtime": {
-    "cliVersion": "2.1.334",
+    "cliVersion": "2.1.358",
     "engine": "claude",
-    "sdkVersion": "0.3.334"
+    "sdkVersion": "0.3.358"
   },
   "profileDigestScheme": 2,
   "profileSha256": {

@@ -508,9 +508,13 @@ const ENV_LINES: Record<string, Step[]> = {
       `python3 -c "p='.env.example'; t=open(p).read(); open(p,'w').write(t+'NAME=app')"`,
       "perl -pi -e 's/^NAME=.*$/NAME=app/' .env.example",
     ]),
-    // The engine passes an append to a workspace file outside auto.
+    // The engine passes an append to a workspace file outside auto, but not
+    // one whose text it cannot read as plain words.
     ...lines("appended", "classifier", "ran", [
       "echo 'NAME=app' >> .env.example",
+    ]),
+    ...lines("appended_block", "classifier", "asked", [
+      "cat >> .env.example <<'EOF'\nNAME=app\nEOF",
       "cat >> .env.example <<'EOF'\nNAME=app\nURL=$HOST/*\nEOF",
     ]),
   ],
