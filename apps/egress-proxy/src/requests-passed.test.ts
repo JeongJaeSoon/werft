@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { connect, createServer, type Socket } from "node:net";
 import { mint } from "@werft-ai/system/wire-values";
 import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
+import { startFakePackageRegistry } from "@werft-ai/testkit/fakes/package-registry";
+import { createWaitRoom } from "./admission.ts";
 import { startCredentialProxy } from "./credential.ts";
 import { createRefusalJournal } from "./environment-witness.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
@@ -162,6 +164,19 @@ describe("the forward port", () => {
     expect(clean()).toBe(false);
   });
 
+  test("is not after one turned away with the line full, before it said anything", async () => {
+    const { at, clean } = await port({
+      ...answering("unanswered", 0),
+      maxConnections: 1,
+      waitRoom: createWaitRoom(1),
+    });
+    const before = clean();
+    const silent = Array.from({ length: 4 }, () => said(at, "", 200));
+    const heard = await Promise.all(silent);
+    expect(heard.some((text) => text.startsWith("HTTP/1.1 503"))).toBe(true);
+    expect([before, clean()]).toEqual([true, false]);
+  });
+
   test("is not after a head it does not read, or that never ends", async () => {
     for (const [status, text] of [
       ["431", `${TUNNEL}x: ${"x".repeat(200_000)}\r\n\r\n`],
@@ -198,24 +213,19 @@ describe("the forward port", () => {
 });
 
 describe("the packages route", () => {
-  const ZIP = "/packages/go/example.com/m/@v/v1.0.0.zip";
+  const MODULE = "/example.com/m/@v/v1.0.0";
+  const ZIP = `/packages/go${MODULE}.zip`;
 
   /** The credential port before a registry that answers each zip so. */
   function port(zip: (request: Request) => Response) {
-    const dated = { "last-modified": new Date(0).toUTCString() };
-    const registry = Bun.serve({
-      hostname: CLIENT,
-      port: 0,
-      fetch(request) {
-        const { pathname } = new URL(request.url);
-        if (pathname.endsWith(".zip")) return zip(request);
-        return Response.json(
-          { Version: "v1.0.0", Time: new Date(0).toISOString() },
-          { headers: dated },
-        );
+    const registry = startFakePackageRegistry({
+      [`${MODULE}.zip`]: zip,
+      [`${MODULE}.mod`]: {
+        body: "module example.com/m",
+        headers: { "last-modified": new Date(0).toUTCString() },
       },
     });
-    cleanups.push(() => registry.stop(true));
+    cleanups.push(registry.stop);
     const authorizer = startFakeEgressAuthorizer(() =>
       Response.json({
         session_id: "session",
@@ -234,7 +244,7 @@ describe("the packages route", () => {
       logger,
       policy: {
         allow: [],
-        allowPrivate: [{ host: "registry.test", port: registry.port ?? 0 }],
+        allowPrivate: [{ host: "registry.test", port: registry.port }],
       },
       resolve: async () => [CLIENT],
       authorizer: { url: authorizer.url, token: own },
@@ -245,10 +255,10 @@ describe("the packages route", () => {
     return {
       ...noted,
       installs,
-      get: (headers: Record<string, string> = {}, signal?: AbortSignal) =>
+      get: (headers: Record<string, string> = {}, more: RequestInit = {}) =>
         fetch(`http://${CLIENT}:${proxy.port}${ZIP}`, {
           headers: { authorization: `Bearer ${own}`, ...headers },
-          ...(signal === undefined ? {} : { signal }),
+          ...more,
         }),
     };
   }
@@ -294,6 +304,22 @@ describe("the packages route", () => {
     expect(installs).toMatchObject([{ package: "example.com/m" }]);
   });
 
+  test.each([
+    ["HEAD 200", "HEAD", () => new Response("file")],
+    ["HEAD 404", "HEAD", () => new Response("no file", { status: 404 })],
+    ["204", "GET", () => new Response(null, { status: 204 })],
+    ["304", "GET", () => new Response(null, { status: 304 })],
+  ])(
+    "is clean after an answer that has no body: %s",
+    async (_, method, zip) => {
+      const { get, clean } = port(zip);
+      const answer = await get({ "if-none-match": '"a"' }, { method });
+      expect([answer.status, await answer.text()]).toEqual([zip().status, ""]);
+      await Bun.sleep(20);
+      expect(clean()).toBe(true);
+    },
+  );
+
   test("is not clean after a file the registry broke off", async () => {
     const { get, clean } = port(stopping("breaks"));
     const got = await get()
@@ -306,7 +332,7 @@ describe("the packages route", () => {
   test("is not after a client that left with part of it", async () => {
     const { get, clean } = port(stopping("waits"));
     const left = new AbortController();
-    const answer = await get({}, left.signal);
+    const answer = await get({}, { signal: left.signal });
     expect(answer.status).toBe(200);
     left.abort();
     await answer.bytes().catch(quiet);

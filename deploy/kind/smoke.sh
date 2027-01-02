@@ -418,8 +418,7 @@ pass
 step prepared
 # shellcheck source=prepared.sh
 . "$here/prepared.sh"
-as_owner "/v1/agents/${KIND_AGENT_ID}/github/enabled" -X PUT -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(openssl rand -hex 16)" -d '{"enabled":true}' >/dev/null
+kind_uses_sample_app "$API"
 setup='mkdir -p built && tee built/made </proc/sys/kernel/random/uuid'
 kind_setup "$setup"
 kind_prepared "$setup" ready

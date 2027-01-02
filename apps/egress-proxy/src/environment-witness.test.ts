@@ -105,6 +105,14 @@ describe("the journal", () => {
     expect(of()).toBe(false);
   });
 
+  test("has a refusal of what was asked before the end, however late it came", () => {
+    const refusals = journal();
+    const one = refusals.asked("10.0.0.9");
+    at = 1_500;
+    one.refused({ kind: "address", host: "b.example" });
+    expect(refusals.of("10.0.0.9", 600, 200).hosts).toEqual(["b.example"]);
+  });
+
   test("is not complete where another of the worker's addresses may have asked", () => {
     const refusals = journal();
     refusals.asked("fd00::9").refused({ kind: "other" });

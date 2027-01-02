@@ -600,6 +600,21 @@ describe("what is let go", () => {
     expect((await candidates())[0]?.latest).toBeNull();
   });
 
+  test("but not one that failed, nor one not over yet, for want of a file", async () => {
+    const { workspaceId } = await workspaceWithSession();
+    await planned(workspaceId);
+    const { id } = await made(workspaceId);
+    const builds = schema.environmentBuilds;
+    for (const row of [
+      { state: "failed", releasedAt: new Date() },
+      { state: "ready", releasedAt: null },
+    ] as const) {
+      await db.update(builds).set(row).where(eq(builds.id, id));
+      await createPostgresEnvironmentPlanStore(db).lost([], new Date());
+      expect([row.state, await db.$count(builds)]).toEqual([row.state, 1]);
+    }
+  });
+
   test("the file of one that was not kept", async () => {
     const { workspaceId } = await workspaceWithSession();
     await planned(workspaceId);

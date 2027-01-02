@@ -220,6 +220,7 @@ export type AnswersHeard = {
  * client that left, or a body that broke off, leaves it not passed.
  */
 function noted(
+  method: string,
   asked: Asked,
   refusal: Refusal | null,
   answer: Response,
@@ -231,7 +232,9 @@ function noted(
   left.addEventListener("abort", () => asked.refused({ kind: "unanswered" }));
   // A preparation is given nothing else, and a model's words are not counted.
   const counted = purpose === "packages" || purpose === "repository";
-  if (answer.body === null || !counted) {
+  // Such an answer is its head alone, and the body given with it is not read.
+  const bodiless = method === "HEAD" || [204, 304].includes(answer.status);
+  if (answer.body === null || bodiless || !counted) {
     asked.passed();
     return answer;
   }
@@ -265,7 +268,7 @@ export function telling<
     const response =
       asked === undefined
         ? answer
-        : noted(asked, refusal, answer, request.signal, route?.purpose);
+        : noted(method, asked, refusal, answer, request.signal, route?.purpose);
     if (
       error === undefined &&
       refusal === null &&

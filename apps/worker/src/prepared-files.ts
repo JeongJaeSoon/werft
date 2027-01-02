@@ -84,7 +84,11 @@ const inPlace = async (root: string, path: string) =>
  * whole where one path of it would take from, or put, anywhere but the
  * workspace's own folders.
  */
-async function manifestIn(scratch: string, root: string): Promise<Manifest> {
+async function manifestIn(
+  scratch: string,
+  root: string,
+  signal: AbortSignal,
+): Promise<Manifest> {
   const refused = (what: string) =>
     new Error(`The prepared files' list is not one: ${what}`);
   if (!(await inPlace(scratch, ".git"))) throw refused("its folder");
@@ -118,6 +122,7 @@ async function manifestIn(scratch: string, root: string): Promise<Manifest> {
     throw refused("its packages");
   }
   for (const path of paths) {
+    signal.throwIfAborted();
     if (typeof path !== "string" || !(await movable(path, scratch, root))) {
       throw refused("a path");
     }
@@ -271,7 +276,7 @@ export async function unpackPrepared(of: {
   if (hash.digest("hex") !== sha256) {
     throw new Error("The prepared files are not the ones that were kept");
   }
-  const { packages, paths } = await manifestIn(scratch, root);
+  const { packages, paths } = await manifestIn(scratch, root, signal);
   for (const path of paths) {
     await moveUnlessThere(join(scratch, path), join(root, path));
   }

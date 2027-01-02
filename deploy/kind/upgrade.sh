@@ -1043,7 +1043,7 @@ if [ -n "$FROM_RELEASE" ]; then
   step "a preparation runs as the rollback comes"
   # shellcheck source=prepared.sh
   . "$here/prepared.sh"
-  prepared_sql "UPDATE agents SET github_enabled = true, packages_enabled = true WHERE id = '${KIND_AGENT_ID}'"
+  kind_uses_sample_app "http://127.0.0.1:${API_PORT}"
   kind_setup 'sleep 1500'
   kind_prepared 'sleep 1500' running
   for _ in $(seq 1 90); do

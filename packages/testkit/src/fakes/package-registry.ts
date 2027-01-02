@@ -7,10 +7,11 @@ export type FakePackageFile = {
 
 /**
  * Package registries as files by path, and what each request carried. A HEAD
- * and a 304 are answered as a registry does; an unknown path is a 404.
+ * and a 304 are answered as a registry does; an unknown path is a 404. A file
+ * given as a function answers for itself.
  */
 export function startFakePackageRegistry(
-  files: Record<string, FakePackageFile>,
+  files: Record<string, FakePackageFile | ((request: Request) => Response)>,
 ): {
   port: number;
   requests: Array<{ method: string; path: string; headers: Headers }>;
@@ -26,6 +27,7 @@ export function startFakePackageRegistry(
       requests.push({ method: request.method, path, headers: request.headers });
       const file = files[path];
       if (file === undefined) return new Response("no file", { status: 404 });
+      if (typeof file === "function") return file(request);
       const headers = {
         "content-type": file.type ?? "application/octet-stream",
         ...file.headers,

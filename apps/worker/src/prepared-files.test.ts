@@ -109,6 +109,19 @@ describe("a preparation's files", () => {
     expect(from.size).toBeGreaterThan(from.file.bytes);
   });
 
+  test("are left where they are once the time for them is over", async () => {
+    const from = await prepared();
+    const to = await worker("session");
+    const over = AbortSignal.timeout(30_000);
+    over.throwIfAborted = () => {
+      throw new Error("out of time");
+    };
+    await expect(unpack(to, from, { signal: over })).rejects.toThrow(
+      "out of time",
+    );
+    expect(await read(join(to.root, "dist/app.js"))).toBeNull();
+  });
+
   test("are found under the folder they were made in, which installed programs name", async () => {
     const from = await prepared();
     const made = dirname(await readlink(join(from.home, ".cache")));
