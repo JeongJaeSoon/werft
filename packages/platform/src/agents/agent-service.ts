@@ -113,7 +113,7 @@ import {
 export async function resolveAgentRelease(
   deps: {
     store: Pick<AgentStore, "findRelease">;
-    catalog: Pick<SessionCatalogView, "connections">;
+    catalog: Pick<SessionCatalogView, "connections" | "ready">;
   },
   workspaceId: string,
   releaseId: string,
@@ -122,8 +122,7 @@ export async function resolveAgentRelease(
 ): Promise<AgentRelease> {
   const found = await deps.store.findRelease(workspaceId, releaseId);
   if (!found) throw NOT_FOUND();
-  // Before any check that names what the release runs, its connection above
-  // all: another agent's release says nothing of itself.
+  // First of all checks: another agent's release says nothing of itself.
   if (agentId !== undefined && found.agent_id !== agentId.toLowerCase()) {
     throw NOT_FOUND();
   }
@@ -131,10 +130,10 @@ export async function resolveAgentRelease(
   const release = found;
   assertReleaseIdentity(release);
   const connectionId = release.connection_id;
+  await deps.catalog.ready?.();
   const connection = connectionOf(deps.catalog, connectionId);
   if (!connection) {
-    // A Codex release's connection kind is gone with the engine, so the host
-    // never lists it; say why instead of blaming the settings alone.
+    // Codex is gone, its connection kind with it: not the settings' fault.
     const ranCodex =
       (release.runtime_config_snapshot.runtime as { kind?: unknown } | null)
         ?.kind === "codex_app_server";
@@ -276,7 +275,7 @@ export function agentReleaseReaders(
     AgentStore,
     "findRelease" | "findVersion" | "agentStatus" | "get"
   >,
-  catalog: Pick<SessionCatalogView, "connections">,
+  catalog: Pick<SessionCatalogView, "connections" | "ready">,
 ) {
   return {
     resolveRelease: (
@@ -397,8 +396,7 @@ export function createAgentService(deps: {
           },
         );
 
-  // An agent with a settings row takes its GitHub settings from `PUT
-  // …/github/settings`; a release no longer carries them.
+  // With a settings row, they come from it and no release carries them.
   const githubSettingsOwned = () =>
     new SessionServiceError(
       "ALREADY_EXISTS",
@@ -474,8 +472,7 @@ export function createAgentService(deps: {
     }
   }
 
-  // A release is refused here for what its sessions would be refused for,
-  // so Slack, which names no repository, gets one that can start.
+  // As its sessions would be refused: Slack names no repository of its own.
   function releaseRepositoryRefusal(
     repositoryId: string | null,
   ): string | null {
@@ -1230,6 +1227,7 @@ export function createAgentService(deps: {
       }
       assertCardWritable(request.card);
       const card = request.card;
+      await catalog.ready?.();
       const result = await store.create({
         principal: caller,
         workspaceId: caller.ownerId,
@@ -1285,6 +1283,7 @@ export function createAgentService(deps: {
     ): Promise<SaveAgentResponse> {
       const userId = await manageAgent(caller, agentId);
       const { expected_revisions: seen, ...fields } = request;
+      await catalog.ready?.();
       return warnedOf(
         request.card,
         await saveAgent(
@@ -1340,6 +1339,7 @@ export function createAgentService(deps: {
       ) {
         throw githubSettingsOwned();
       }
+      await catalog.ready?.();
       const run = usableRun(request.connection_id);
       const repositoryId = request.repository_id ?? null;
       const refused = releaseRepositoryRefusal(repositoryId);

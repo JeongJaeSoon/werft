@@ -224,8 +224,15 @@ export function judgmentCallOf(
  */
 export function createConversationCalls(deps: {
   store: ConversationCallStore;
-  catalog: Pick<SessionCatalog, "connections">;
+  catalog: Pick<SessionCatalog, "connections" | "ready">;
 }) {
+  const connectionFor = async (input: {
+    connectionId: string;
+    model: string;
+  }) => {
+    await deps.catalog.ready?.();
+    return callConnection(deps.catalog, input.connectionId, input.model);
+  };
   return {
     async issue(
       input: ConversationCallFor & {
@@ -255,11 +262,7 @@ export function createConversationCalls(deps: {
           `call key ${input.callKey} is not of class ${input.callClass}`,
         );
       }
-      const found = callConnection(
-        deps.catalog,
-        input.connectionId,
-        input.model,
-      );
+      const found = await connectionFor(input);
       if ("reason" in found)
         return { outcome: "unavailable", reason: found.reason };
       if (
@@ -333,11 +336,7 @@ export function createConversationCalls(deps: {
           throw new RangeError(`${name} must be a positive integer: ${value}`);
         }
       }
-      const found = callConnection(
-        deps.catalog,
-        input.connectionId,
-        input.model,
-      );
+      const found = await connectionFor(input);
       if ("reason" in found)
         return { outcome: "unavailable", reason: found.reason };
       const token = mint("conversationTurnToken");
@@ -376,11 +375,7 @@ export function createConversationCalls(deps: {
           throw new RangeError(`${name} must be a positive integer: ${value}`);
         }
       }
-      const found = callConnection(
-        deps.catalog,
-        input.connectionId,
-        input.model,
-      );
+      const found = await connectionFor(input);
       if ("reason" in found)
         return { outcome: "unavailable", reason: found.reason };
       const token = mint("conversationTurnToken");
@@ -431,11 +426,7 @@ export function createConversationCalls(deps: {
           throw new RangeError(`${name} must be a positive integer: ${value}`);
         }
       }
-      const found = callConnection(
-        deps.catalog,
-        input.connectionId,
-        input.model,
-      );
+      const found = await connectionFor(input);
       if ("reason" in found)
         return { outcome: "unavailable", reason: found.reason };
       const token = mint("conversationTurnToken");
