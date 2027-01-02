@@ -105,8 +105,9 @@ let agentId = "";
 let oauthServer: Server;
 let staticServer: Server;
 const staticToken = `fms_${randomBytes(18).toString("base64url")}`;
-// Every API answer the suite read, scanned at the end.
-const answers: string[] = [];
+// Every API answer the suite read, with the request it answered, scanned at
+// the end.
+const answers: { to: string; text: string }[] = [];
 const started: string[] = [];
 
 /** An Api whose every answer (turns, pending requests, receipts) joins `answers`. */
@@ -118,7 +119,10 @@ class RecordingApi extends Api {
     idempotencyKey?: string | null,
   ): Promise<ApiResponse<T>> {
     const response = await super.request<T>(method, path, body, idempotencyKey);
-    answers.push(JSON.stringify(response.body));
+    answers.push({
+      to: `${method} ${path}`,
+      text: JSON.stringify(response.body),
+    });
     return response;
   }
 }
@@ -139,7 +143,7 @@ async function web<T>(
     body: body === undefined ? null : JSON.stringify(body),
   });
   const text = await response.text();
-  answers.push(text);
+  answers.push({ to: `${method} ${path}`, text });
   return {
     status: response.status,
     body: (text === "" ? null : JSON.parse(text)) as T,
@@ -193,7 +197,10 @@ async function toolResults(
   turnId = "1",
 ): Promise<SseEvent[]> {
   const events = await streamOf(sessionId, turnId);
-  answers.push(JSON.stringify(events));
+  answers.push({
+    to: `events of ${sessionId}, turn ${turnId}`,
+    text: JSON.stringify(events),
+  });
   return events.filter(
     (event) => event.event === "tool_result" && event.data.turn_id === turnId,
   );
@@ -274,6 +281,10 @@ async function workerEnvironments(): Promise<string[]> {
 }
 
 const count = (text: string) => text.match(ISSUED)?.length ?? 0;
+
+// Werft's own random values in an authorization URL may hold an issued
+// value's prefix by chance. One that begins with it is still counted.
+const OWN_RANDOM = /([?&](?:state|code_challenge)=)(?!fm[ocrs]_)[\w-]+/g;
 
 // The components whose processes report their own addresses
 // (packages/db REPORTING_COMPONENTS).
@@ -712,7 +723,12 @@ describe("workspace MCP servers an owner connects", () => {
     "no issued value is in an API answer, a container's log or the database",
     async () => {
       expect(answers.length).toBeGreaterThan(10);
-      expect(answers.map(count)).toEqual(answers.map(() => 0));
+      // A failure names the requests, never the value.
+      expect(
+        answers
+          .filter(({ text }) => count(text.replace(OWN_RANDOM, "$1")) > 0)
+          .map(({ to }) => to),
+      ).toEqual([]);
 
       const containers = [
         ...(
@@ -891,7 +907,7 @@ describe("tool rules on a workspace MCP server", () => {
           }),
         });
         const text = await response.text();
-        answers.push(text);
+        answers.push({ to: "POST /v1/sessions", text });
         expect(response.status).toBe(201);
         const sessionId = (JSON.parse(text) as { session_id: string })
           .session_id;

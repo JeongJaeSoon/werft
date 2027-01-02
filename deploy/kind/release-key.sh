@@ -13,7 +13,7 @@ kind_release_key() {
   { set +x; } 2>/dev/null
   secret="$(kubectl -n "$NAMESPACE" get secret werft -o 'go-template={{index .data "E2E_OWNER_SECRET" | base64decode}}')"
   [ -n "$secret" ] || { echo "the werft Secret holds no E2E_OWNER_SECRET (deploy/kind/up.sh writes it)" >&2; return 1; }
-  setup="$(kind_setup_link_token "${fullname:?}")"
+  setup="$(kind_setup_link_token "${fullname:?}")" || return 1
   vars="$(KIND_API_URL="$api_url" E2E_OWNER_SECRET="$secret" E2E_SETUP_TOKEN="$setup" bun "$(dirname "${BASH_SOURCE[0]}")/release.ts")" || return 1
   unset secret setup
   key="$(printf '%s\n' "$vars" | sed -n 's/^KIND_API_KEY=//p')"
@@ -31,27 +31,37 @@ kind_release_key() {
 . "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/setup-link-token.sh"
 
 # kind_setup_link_token <fullname>: the token of a new setup link from one api
-# Pod, or nothing once an owner exists (the command issues none then). The
-# Pod is picked once: deploy/<name> picks again on every exec, and the file
+# Pod, or nothing once an owner exists (the command issues none then). Fails
+# with the reason when there is neither. A Pod not Ready yet and an exec the
+# cluster dropped are tried three times; any other reason fails at once.
+kind_setup_link_token() {
+  local attempt status=1 why
+  why="$(mktemp)"
+  for attempt in 1 2 3; do
+    if kind_setup_link_once "$1" 2>"$why" || grep -q 'A live owner exists' "$why"; then
+      status=0
+      break
+    fi
+    echo "no setup link, attempt ${attempt} of 3:" >&2
+    cat "$why" >&2
+    [ "$attempt" -lt 3 ] && grep -qE 'no Ready api Pod|error dialing backend|unable to upgrade connection|connection refused|i/o timeout|TLS handshake timeout|timeout exceeded when trying to connect' "$why" || break
+    sleep "${KIND_SETUP_LINK_RETRY_SECONDS:-5}"
+  done
+  rm -f "$why"
+  return "$status"
+}
+
+# The Pod is picked once: deploy/<name> picks again on every exec, and the file
 # made in one Pod is not in another. It is a Ready Pod not being deleted: a
 # Pod of a replaced ReplicaSet still reads Running while it terminates. The
 # list is taken whole before grep reads it: in a pipe, grep -m 1 leaves at the
 # first of two Pods, and a kubectl that writes the second after that dies of
-# SIGPIPE; under pipefail that read as no Pod, so no link, and the first login
-# can answer 401.
-kind_setup_link_token() {
-  local pods pod why
+# SIGPIPE; under pipefail that would read as no Pod.
+kind_setup_link_once() {
+  local pods pod
   # shellcheck disable=SC2016 # $name is the template's variable, not the shell's
-  pods="$(kubectl -n "$NAMESPACE" get pod -l app.kubernetes.io/component=api -o go-template='{{range .items}}{{$name := .metadata.name}}{{if not .metadata.deletionTimestamp}}{{range .status.conditions}}{{if and (eq .type "Ready") (eq .status "True")}}{{$name}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}')" || return 0
+  pods="$(kubectl -n "$NAMESPACE" get pod -l app.kubernetes.io/component=api -o go-template='{{range .items}}{{$name := .metadata.name}}{{if not .metadata.deletionTimestamp}}{{range .status.conditions}}{{if and (eq .type "Ready") (eq .status "True")}}{{$name}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}')" || return 1
   pod="$(grep -m 1 -E "^$1-api-[a-z0-9]+-[a-z0-9]+$" <<<"$pods")" ||
-    { echo "no setup link: no Ready api Pod of $1" >&2; return 0; }
-  # Why a link was not issued is printed here or nowhere: the run fails only
-  # later, at a login answering 401. An existing owner is the expected refusal.
-  why="$(mktemp)"
-  if ! setup_link_token "$E2E_OWNER_EMAIL" kubectl -n "$NAMESPACE" exec "pod/$pod" -c api -- 2>"$why" &&
-    ! grep -q 'A live owner exists' "$why"; then
-    echo "no setup link from pod/$pod:" >&2
-    cat "$why" >&2
-  fi
-  rm -f "$why"
+    { echo "no Ready api Pod of $1" >&2; return 1; }
+  setup_link_token "$E2E_OWNER_EMAIL" kubectl -n "$NAMESPACE" exec "pod/$pod" -c api --
 }

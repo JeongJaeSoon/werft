@@ -493,16 +493,17 @@ if [ -n "$base" ]; then
   fi
 fi
 
-# ci.yml's main group drops a waiting push run for a newer push. The jobs a
-# main push plans by path (the chart checks, the packed UI library, the
-# SDK compatibility probe) then never saw what the dropped commits changed, so
-# ci.yml's push (PLAN_DROPPED=true) also plans them for those changes, by the
+# The main group of ci.yml and of images.yml drops a waiting push run for a
+# newer push. The jobs a main push plans by path (the chart checks, the packed
+# UI library, the SDK compatibility probe, the published chart) then never saw
+# what the dropped commits changed, so a push of either (PLAN_DROPPED names the
+# workflow) also plans them for those changes, by the
 # lists a pull request uses plus the publish paths, from the newest earlier
-# commit whose push run passed: a cancelled, failed or unfinished run, or none
-# (a commit another push carried), proves nothing. A dropped commit's own PR
-# run may have left out integration domains, e2e and the guides by its paths
-# (select-observe.ts select), so a dropped change outside the prose list
-# plans every suite as well.
+# commit whose push run of that workflow passed: a cancelled, failed or
+# unfinished run, or none (a commit another push carried), proves nothing. A
+# dropped commit's own PR run may have left out integration domains, e2e and
+# the guides by its paths (select-observe.ts select), so a dropped change
+# outside the prose list plans every suite, and the images, as well.
 # `dropped` names that commit, or is `unknown` when it cannot be read within
 # PLAN_DROPPED_SECONDS (the plan job has three minutes), and then every one of
 # those jobs and suites is planned. Main is squash-merged: one parent.
@@ -522,7 +523,7 @@ dropped_from() {
     fi
   }
   for ((n = 0; n < 30; n++)); do
-    run=$(budget_gh api "repos/${GH_REPO:?}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=1" \
+    run=$(budget_gh api "repos/${GH_REPO:?}/actions/workflows/${PLAN_DROPPED}/runs?event=push&branch=main&head_sha=${sha}&per_page=1" \
       --jq '.workflow_runs[0] | "\(.status) \(.conclusion)"') || return 1
     if [ "$run" = "completed success" ]; then
       echo "$sha"
@@ -533,7 +534,7 @@ dropped_from() {
   done
   return 1
 }
-if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ]; then
+if [ "$event" = push ] && [ -n "${PLAN_DROPPED:-}" ] && [ -n "$diff_base" ]; then
   dropped_paths="${RUNNER_TEMP:?}/ci-dropped-paths"
   if ! from=$(dropped_from "$diff_base"); then
     dropped=unknown
@@ -550,12 +551,14 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
     echo "::warning::cannot read which earlier main commits lack a passed push run; planning every job a main push plans by path"
     helm=true
     ui_pack=true
+    k8s=true
     dropped_code=true
   elif [ -n "$dropped" ]; then
     echo "No push run passed after ${dropped}; planning the jobs a main push plans by path for the changes since"
     while IFS= read -r -d '' path; do
       if is_helm_path "$path"; then helm=true; fi
       if is_ui_pack_path "$path"; then ui_pack=true; fi
+      if is_k8s_path "$path" || is_publish_path "$path"; then k8s=true; fi
       is_doc_path "$path" || dropped_code=true
     done <"$dropped_paths"
   fi
@@ -572,8 +575,8 @@ fi
 
 # A main push runs k8s-smoke on every commit, whatever its paths, and the other
 # heavy jobs on one a release needs, which holds its commit to the pass of all
-# (daily-suites.yml runs them on main's head once a day). images.yml reads only
-# k8s, to plan the chart publish, so that one stays by path there.
+# (daily-suites.yml runs them on main's head once a day). images.yml reads k8s
+# to plan the chart publish, so that one stays by path there.
 if [ "$event" = push ]; then
   k8s_levels=false
   compose_scenes=false
@@ -589,7 +592,7 @@ if [ "$event" = push ]; then
     test_ops=true
     otel=true
   fi
-  [ "${PLAN_DROPPED:-}" != true ] || k8s=true
+  [ "${PLAN_DROPPED:-}" != ci.yml ] || k8s=true
 fi
 
 # Site builds and deploys belong to pages.yml on release tags; CI verifies the site on PRs and by hand.

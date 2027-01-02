@@ -130,9 +130,15 @@ describe("pages.yml", () => {
       name: up?.name ?? "",
       path: "_site",
     });
-    expect(artifact("deploy", "actions/upload-pages-artifact@")).toEqual({
-      path: "_site",
-    });
+    const site = artifact("deploy", "actions/upload-pages-artifact@");
+    expect(site?.path).toBe("_site");
+    // A re-run keeps the earlier attempt's artifact, and deploy-pages refuses
+    // a name that is there twice.
+    expect(site?.name).toContain("github.run_attempt");
+    for (const step of pages.jobs.deploy?.steps ?? []) {
+      if (!step.uses?.startsWith("actions/deploy-pages@")) continue;
+      expect(step.with?.artifact_name).toBe(site?.name);
+    }
   });
 
   test.each([

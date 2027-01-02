@@ -53,9 +53,9 @@ concurrency:
   # "release" or "changelog" (contains() ignores case; every release commit so
   # far is titled chore(release) or docs(changelog)). The push payload of a
   # run carries no changed-file lists, so the message is what can tell.
-  # A release commit titled otherwise shares the group; if a newer push
-  # replaces its waiting run, release-auto.sh ci fails it, and a manual
-  # images.yml run on main releases the version from main's head.
+  # A release commit titled otherwise shares the group here and in images.yml;
+  # if a newer push replaces its waiting run, a manual images.yml run on main
+  # releases the version from main's head.
   # Manual runs are deduplicated by ref, SHA and job selection.
   group: >-
     ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && (github.event.inputs.allow_parallel == 'true' && github.run_id || format('{0}-{1}-{2}{3}', github.ref, github.sha, github.event.inputs.only, github.event.inputs.everything == 'true' && '-everything' || ''))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && 'main') || github.sha }}
@@ -139,7 +139,7 @@ jobs:
           # A main push asks whether a release needs its commit, and plans the
           # jobs it selects by path for the changes since main's last passed
           # push run too (this workflow's main group cancels earlier runs).
-          PLAN_DROPPED: "true"
+          PLAN_DROPPED: ci.yml
           # A pull request runs only the integration domains its changes reach.
           PLAN_DOMAINS: "true"
           # A manual run of a branch runs what its pull request would. main and
@@ -534,9 +534,6 @@ jobs:
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
-    # The database fixtures took 20 minutes as one part, and tests/ with the
-    # other apps took over 16; the first runs as two parts now, the second as
-    # four.
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -553,6 +550,7 @@ jobs:
       - name: Tests of this part
         env:
           UNIT: ${{ matrix.unit }}
+          PROCESSES: ${{ matrix.processes }}
           # A reused run still plans domains, but its parts are the web-only plan's, so the domains are pinned to ["surface"].
           DOMAINS: ${{ needs.changes.outputs.reused != '' && '["surface"]' || needs.changes.outputs.domains }}
           ONLY: ${{ github.event.inputs.only || 'all' }}
@@ -566,7 +564,10 @@ jobs:
           fi
           files=$(bun .github/scripts/unit-part.ts "$UNIT" "${args[@]}")
           mapfile -t files <<<"$files"
-          bun test --timeout=15000 "${files[@]}"
+          # As an integration job runs its files, the migrated database its
+          # processes all open made once before them.
+          bun -e 'await (await import("./packages/testkit/src/pglite.ts")).migratedDataDir()'
+          bun test --parallel="$PROCESSES" --no-isolate --timeout=15000 "${files[@]}"
 
   # A skipped required job counts as passing, so always emit an explicit verdict.
   check:
@@ -1460,8 +1461,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      HELM_VERSION: v4.3.0
-      HELM_SHA256: 86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb
       KUBECONFORM_VERSION: v0.8.0
       KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
       # The schemas, by commit: kubeconform's default and the CRD catalog
@@ -1476,13 +1475,13 @@ jobs:
       - uses: ./.github/actions/bun-setup
         with:
           restore-cache: "false"
-      - name: helm and kubeconform
+      - uses: ./.github/actions/k8s-tools
+        with:
+          tools: helm
+      - name: kubeconform
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
           cd "$RUNNER_TEMP"
-          curl -fsSLo helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
-          tar -xzf helm.tgz -C bin --strip-components=1 linux-amd64/helm
           bun "$GITHUB_WORKSPACE/scripts/fetch-pinned.ts" \
             "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
             "$KUBECONFORM_SHA256" kubeconform.tgz \
@@ -1540,30 +1539,11 @@ jobs:
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      HELM_VERSION: v4.3.0
-      HELM_SHA256: 86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb
-      KIND_VERSION: v0.33.0
-      KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
-      KUBECTL_VERSION: v1.37.0
-      KUBECTL_SHA256: 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
-      - name: kind, kubectl and helm
-        run: |
-          mkdir -p "$RUNNER_TEMP/bin"
-          cd "$RUNNER_TEMP"
-          curl -fsSLo bin/kind "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
-          echo "${KIND_SHA256}  bin/kind" | sha256sum -c -
-          curl -fsSLo bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
-          echo "${KUBECTL_SHA256}  bin/kubectl" | sha256sum -c -
-          chmod +x bin/kind bin/kubectl
-          curl -fsSLo helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
-          tar -xzf helm.tgz -C bin --strip-components=1 linux-amd64/helm
-          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - uses: ./.github/actions/k8s-tools
       - uses: ./.github/actions/registry-mirror
       - uses: ./.github/actions/image-cache
       - name: deploy/kind/smoke.sh

@@ -14,7 +14,9 @@ import { overTotal, TOTAL_BYTES } from "./bundle-total.ts";
 // is built here, on the same Bun, with its own locked dependencies and by its
 // own release script, so the difference is what the console downloads more of
 // for the change itself and no Bun version moves it. What those
-// changes add up to is held at release, to TOTAL_BYTES (bundle-total.ts).
+// changes add up to is held to TOTAL_BYTES (bundle-total.ts): at release, and
+// here for a change that grows the entry. One that does not grow it passes
+// over a main that is already past the total.
 const PR_GROWTH_BYTES = 512;
 
 type Sizes = Record<string, number>;
@@ -24,6 +26,20 @@ const grewBeyond = (now: Sizes, base: Sizes, limit: number) =>
   Object.entries(now)
     .filter(([entry, bytes]) => bytes - (base[entry] ?? 0) > limit)
     .map(([entry]) => entry);
+
+/** What to say of each entry this change grew and left above its total. */
+const grewPastTotal = (now: Sizes, base: Sizes, total: Sizes = TOTAL_BYTES) =>
+  overTotal(now, total)
+    .map((entry) => ({
+      entry,
+      bytes: now[entry] ?? 0,
+      grew: (now[entry] ?? 0) - (base[entry] ?? 0),
+    }))
+    .filter(({ grew }) => grew > 0)
+    .map(
+      ({ entry, bytes, grew }) =>
+        `${entry} is ${bytes} bytes gzip, over its release total of ${total[entry] ?? 0}; this change grew it by ${grew}`,
+    );
 
 const repoRoot = join(import.meta.dir, "..", "..", "..");
 
@@ -160,6 +176,16 @@ for (const entry of exportedEntries) {
       grewBeyond({ [entry]: bytes }, { [entry]: before }, PR_GROWTH_BYTES),
     ).toEqual([]);
   }, 600_000);
+
+  test(`${entry} does not grow past its release total`, async () => {
+    const bytes = (await measured()).sizes[entry];
+    if (bytes === undefined) throw new Error((await measured()).err);
+    base ??= measureBase();
+    const sizes = await base;
+    // The test above says so where there is no main to compare with.
+    if (sizes === undefined) return;
+    expect(grewPastTotal({ [entry]: bytes }, sizes)).toEqual([]);
+  }, 600_000);
 }
 
 const before: Sizes = { "./schemas": 107_000, "./forms": 104_000 };
@@ -204,6 +230,49 @@ test("pull requests that each stay within the limit add up past the release tota
   expect(verdicts).toEqual([[], [], []]);
   expect(overTotal(main)).toEqual([entry]);
 });
+
+for (const [what, was, is, said] of [
+  [
+    "a change that grows an entry past its release total fails",
+    5_100,
+    5_121,
+    [
+      ". is 5121 bytes gzip, over its release total of 5120; this change grew it by 21",
+    ],
+  ],
+  [
+    "a change that grows an entry already past its release total fails",
+    5_153,
+    5_154,
+    [
+      ". is 5154 bytes gzip, over its release total of 5120; this change grew it by 1",
+    ],
+  ],
+  [
+    "a change that grows an entry up to its release total passes",
+    5_100,
+    5_120,
+    [],
+  ],
+  [
+    "a change that leaves an entry's size alone passes over a main past the total",
+    5_153,
+    5_153,
+    [],
+  ],
+  [
+    "a change that shrinks an entry passes though it stays past the total",
+    5_153,
+    5_130,
+    [],
+  ],
+] as const) {
+  test(what, () => {
+    expect(grewPastTotal({ ".": is }, { ".": was }, { ".": 5_120 })).toEqual([
+      ...said,
+    ]);
+  });
+}
 
 test("an entry at its release total passes and one byte over fails", () => {
   const at = { "./schemas": TOTAL_BYTES["./schemas"] ?? 0 };

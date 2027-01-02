@@ -40,6 +40,13 @@ click() {
   echo "  $out"
   case "$out" in clicked*) ;; *) fail "click $1: $out" ;; esac
 }
+# A setting row names its switch with a <label>, which no selector can follow.
+press_switch() {
+  local out
+  out=$(value "(() => { const named = [...document.querySelectorAll('[role=switch]')].filter((el) => [...el.labels].some((label) => label.textContent.trim() === '$1')); if (named.length !== 1) return named.length + ' found'; named[0].click(); return 'pressed'; })()")
+  [ "$out" = pressed ] || fail "switch $1: ${out:-browser.mjs failed}"
+  echo "  pressed the switch $1"
+}
 type_in() { B type "$1" "$2" >/dev/null || fail "type into $1"; }
 # Waits for the page to reach a path on the console that matches the
 # extended regex, across the provider's redirects.
@@ -170,7 +177,7 @@ type_in '[name="allowed_domains"]' acme.example
 click "저장"
 expect_text main "acme.example"
 B open "$PAGE" >/dev/null || fail "open $PAGE"
-click '[role=switch][aria-label="초대받은 사람만"]'
+press_switch "초대받은 사람만"
 # The later steps only sign in people from acme.example, so a rule that was
 # dropped on the way would not show there.
 ap_as owner 2>/dev/null || fail "no owner cookie"

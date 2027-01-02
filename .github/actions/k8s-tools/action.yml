@@ -1,0 +1,49 @@
+name: kind, kubectl and helm
+description: Puts the pinned kind, kubectl and helm on PATH, each checked against its sha256.
+
+inputs:
+  tools:
+    description: Which of them, separated by spaces.
+    default: kind kubectl helm
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TOOLS: ${{ inputs.tools }}
+        HELM_VERSION: v4.3.0
+        HELM_SHA256: 86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb
+        KIND_VERSION: v0.33.0
+        KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+        KUBECTL_VERSION: v1.37.0
+        KUBECTL_SHA256: 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
+      run: |
+        bin="$RUNNER_TEMP/k8s-tools"
+        mkdir -p "$bin"
+        cd "$bin"
+        for tool in $TOOLS; do
+          case "$tool" in
+            kind)
+              curl -fsSLo kind "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+              echo "${KIND_SHA256}  kind" | sha256sum -c -
+              chmod +x kind
+              ;;
+            kubectl)
+              curl -fsSLo kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+              echo "${KUBECTL_SHA256}  kubectl" | sha256sum -c -
+              chmod +x kubectl
+              ;;
+            helm)
+              curl -fsSLo helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+              echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+              tar -xzf helm.tgz --strip-components=1 linux-amd64/helm
+              rm helm.tgz
+              ;;
+            *)
+              echo "::error::k8s-tools has no ${tool}"
+              exit 1
+              ;;
+          esac
+        done
+        echo "$bin" >>"$GITHUB_PATH"

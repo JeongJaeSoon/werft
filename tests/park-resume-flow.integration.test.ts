@@ -71,6 +71,7 @@ const catalog: SessionCatalog = testCatalog({
     "sample-app": {
       url: "https://example.invalid/app.git",
       branch: "main",
+      auth: { kind: "github_app", registered: true },
     },
   },
 });
@@ -231,7 +232,7 @@ integration(
                 profile: {
                   ...runtimeConfig.provider,
                   principal: { ownerScope: principal.owner_scope },
-                },
+                } as Parameters<FakeAgentRuntime["run"]>[0]["profile"],
                 tools: runtimeConfig.tools,
                 ...rest,
               });
@@ -248,6 +249,7 @@ integration(
           heartbeatIntervalMs: 10_000,
           idleTimeoutMs: 300,
           maxTurnMs: 60_000,
+          nextInputRetryTimeoutMs: 60_000,
           nextInputWaitMs: 100,
           questionTimeoutMs: 5_000,
           requestTimeoutMs: 5_000,
@@ -552,7 +554,6 @@ integration(
           const opened = await parkDueRequests(flow.db, {
             limit: 10,
             dryRun: false,
-            enabled: true,
           });
           expect(opened.map(String)).toEqual([String(row?.sessionId)]);
         });

@@ -26,7 +26,7 @@ import { MIGRATE_SERVICE } from "../packages/db/src/app-role.ts";
 import { DATADOG_OVERLAY, servicesOf } from "./compose-layers.ts";
 
 /** Every process's `service`, as each entry point names it. */
-const SERVICES = {
+const SERVICES: Record<string, string> = {
   api: "werft-api",
   metrics: "werft-metrics",
   scheduler: "werft-scheduler",
@@ -181,7 +181,7 @@ describe("one log record shape for every process", () => {
   });
 
   test("each entry point names its own werft- service", () => {
-    expect({
+    expect<Record<string, string>>({
       ...LOG_SERVICES,
       worker: WORKER_SERVICE,
       "conversation-runtime": CONVERSATION_RUNTIME_SERVICE,

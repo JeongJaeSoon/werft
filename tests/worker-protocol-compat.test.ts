@@ -27,7 +27,7 @@ import { releasedProtocol } from "../scripts/lib/worker-protocol-release.ts";
 const root = join(import.meta.dir, "..");
 const baseline = await releasedProtocol(root, newestRelease(root));
 // As the control-host sends it: responses after its own parse.
-const current = describeProtocol(contracts, z, "output");
+const current = describeProtocol(contracts as never, z as never, "output");
 const problems = compatibilityProblems(baseline, current);
 // The tests below change `current` on purpose; what is already accepted
 // between it and the baseline is not theirs to find.
@@ -277,11 +277,11 @@ describe("compatibilityProblems", () => {
       },
       apiErrorResponseSchema: contracts.apiErrorResponseSchema,
     });
-    const before = describeProtocol(tree(z.string()) as never, z);
+    const before = describeProtocol(tree(z.string()) as never, z as never);
     const after = (value: z.ZodType) =>
       compatibilityProblems(
         before,
-        describeProtocol(tree(value) as never, z, "output"),
+        describeProtocol(tree(value) as never, z as never, "output"),
       ).filter((line) => line.startsWith("/ready response"));
     const unrepresented = (type: string) =>
       `/ready response: code-only check $/properties/value no JSON Schema (${type}) is new or changed; JSON Schema cannot show what it accepts`;
@@ -332,7 +332,7 @@ describe("compatibilityProblems", () => {
       // The new request schema's stand-in {} takes the old worker's string.
       const request = compatibilityProblems(
         before,
-        describeProtocol(tree(z.date()) as never, z, "output"),
+        describeProtocol(tree(z.date()) as never, z as never, "output"),
       ).filter((line) => line.startsWith("/ready request"));
       expect(request).toEqual([
         "/ready request: code-only check $/properties/value no JSON Schema (date) is new or changed; JSON Schema cannot show what it accepts",

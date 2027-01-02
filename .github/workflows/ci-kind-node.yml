@@ -15,11 +15,13 @@ on:
     paths:
       - .github/workflows/ci-kind-node.yml
       - .github/kind-node-crun/**
+      - .github/actions/k8s-tools/**
   push:
     branches: [main]
     paths:
       - .github/workflows/ci-kind-node.yml
       - .github/kind-node-crun/**
+      - .github/actions/k8s-tools/**
   workflow_dispatch:
 
 permissions:
@@ -46,6 +48,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/registry-mirror
+      - uses: ./.github/actions/k8s-tools
+        with:
+          tools: kind
 
       # The Dockerfile pins the base by digest and crun by sha256; either one
       # differing fails the build.
@@ -61,13 +66,8 @@ jobs:
       # recipe that cannot do either stops here, before it takes a tag.
       - name: Boot a cluster on it
         env:
-          KIND_VERSION: v0.33.0
-          KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
           PROBE_IMAGE: busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
         run: |
-          curl -fsSLo "$RUNNER_TEMP/kind" "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
-          echo "${KIND_SHA256}  ${RUNNER_TEMP}/kind" | sha256sum -c -
-          chmod +x "$RUNNER_TEMP/kind"
           node_logs() {
             docker exec kind-control-plane crictl ps -a || true
             docker exec kind-control-plane journalctl -u kubelet -u containerd --no-pager -n 2000 || true
@@ -75,7 +75,7 @@ jobs:
           trap '[ "$?" = 0 ] || node_logs' EXIT
           printf '%s\n' 'kind: Cluster' 'apiVersion: kind.x-k8s.io/v1alpha4' 'containerdConfigPatches:' \
             '  - |-' '    [plugins."io.containerd.grpc.v1.cri".registry]' '      config_path = "/etc/containerd/certs.d"' |
-            "$RUNNER_TEMP/kind" create cluster --image kind-node-crun:built --retain --wait 120s --config -
+            kind create cluster --image kind-node-crun:built --retain --wait 120s --config -
           # The node's containerd does not read the daemon's registry-mirrors.
           docker exec kind-control-plane mkdir -p /etc/containerd/certs.d/docker.io
           printf 'server = "%s"\n[host."%s"]\n  capabilities = ["pull", "resolve"]\n' "$KIND_REGISTRY_MIRROR" "$KIND_REGISTRY_MIRROR" |

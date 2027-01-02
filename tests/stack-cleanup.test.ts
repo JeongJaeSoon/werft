@@ -508,7 +508,7 @@ describe("stack-cleanup on stop", () => {
       containers: [
         { Id: "same", Names: ["/same"], Labels: own, Created: second },
         { Id: "older", Names: ["/older"], Labels: own, Created: second - 1 },
-        { Id: "untimed", Names: ["/untimed"], Labels: own, Created: undefined },
+        { Id: "untimed", Names: ["/untimed"], Labels: own },
       ],
       networks: [
         {

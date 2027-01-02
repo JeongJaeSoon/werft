@@ -1301,6 +1301,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       run?: string;
       env?: Record<string, string>;
       with?: Record<string, unknown>;
+      if?: string;
     };
     type Job = {
       if?: string;
@@ -2089,7 +2090,7 @@ esac
         name: string,
         target: string,
         seen = new Set<string>(),
-      ) => {
+      ): boolean => {
         if (name === target) return true;
         if (seen.has(name)) return false;
         seen.add(name);
@@ -2355,13 +2356,8 @@ esac
       ).toEqual(["staged-digests", "image-digests-published"]);
     });
 
-    test("a later merge neither drops nor interrupts a main commit", () => {
-      // A run's own group, or the next run replaces its pending one.
-      expect(concurrency.group).toBe(
-        `images-${expression("github.event_name")}-${expression(
-          "github.event.pull_request.number || github.run_id",
-        )}`,
-      );
+    test("a later merge interrupts no main run", () => {
+      // Which waiting runs a later merge replaces: tests/ci-concurrency.test.ts.
       // Only PR runs are cancellable; publish and release runs never are.
       expect(concurrency["cancel-in-progress"]).toBe(
         expression("github.event_name == 'pull_request'"),
@@ -4324,6 +4320,8 @@ type ComposeService = {
   user?: string;
   mem_limit?: string;
   ulimits?: { nofile?: { soft?: number; hard?: number } };
+  depends_on?: unknown;
+  profiles?: string[];
 };
 
 const composeServices = (path: string) =>
@@ -4715,7 +4713,7 @@ type Rendered = {
       environment?: Record<string, string | null>;
       ports?: { host_ip?: string; published?: string; target: number }[];
       volumes?: { source?: string; target: string; read_only?: boolean }[];
-      depends_on?: Record<string, unknown>;
+      depends_on?: Record<string, { condition?: string }>;
       command?: string[];
     }
   >;
@@ -5045,7 +5043,7 @@ describe("compose layers", () => {
     // A table, not EXTRACT(EPOCH FROM clock_timestamp() ...).
     const tables = queries.flatMap(({ query }) =>
       [...query.matchAll(/\bFROM\s+([a-z_]+)(?![a-z_(])/gi)].map(
-        ([, table]) => table,
+        ([, table = ""]) => table,
       ),
     );
     for (const page of ["", ".en", ".ja"]) {

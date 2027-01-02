@@ -1,4 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -501,9 +508,9 @@ describe("Debian corresponding source", () => {
       version: "1",
     }));
     const asked: string[] = [];
-    const answers = await snapshotAnswers(wanted, 20, async (source) => {
+    const answers = await snapshotAnswers(wanted, BUDGET_MS, async (source) => {
       asked.push(source);
-      await Bun.sleep(40);
+      await pauseOnClock(BUDGET_MS);
       return "held";
     });
     expect(asked).toEqual(["source-0", "source-1", "source-2", "source-3"]);
@@ -523,6 +530,18 @@ describe("Debian corresponding source", () => {
       version: "1",
     }));
   const noPause = async () => {};
+  // A budget ends when the test says so: the clock stands still and each pause
+  // moves it, so a slow machine neither ends a budget early nor late.
+  const BUDGET_MS = 100_000;
+  const pauseOnClock = async (ms: number) => {
+    setSystemTime(new Date(Date.now() + ms));
+  };
+  beforeEach(() => {
+    setSystemTime(new Date());
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
 
   test("what stays unanswered is asked again until it answers", async () => {
     const asked: string[] = [];
@@ -574,15 +593,14 @@ describe("Debian corresponding source", () => {
     const denied = new Map<string, number>();
     const answers = await snapshotAnswers(
       sources(2),
-      30,
+      BUDGET_MS,
       async (source) => {
-        await Bun.sleep(1);
         const count = (denied.get(source) ?? 0) + 1;
         denied.set(source, count);
         if (source === "source-0") return "missing";
         return count === 1 ? "missing" : "unreachable";
       },
-      noPause,
+      pauseOnClock,
     );
     expect(answers).toEqual(["missing", "missing"]);
     expect(denied.get("source-0")).toBe(2);
@@ -594,12 +612,12 @@ describe("Debian corresponding source", () => {
     const { answers, held } = await snapshotAnswersWithPrior(
       sources(3),
       parseHeld("source-0 1\nsource-2 1\nnot-in-this-run 9\n"),
-      5,
+      BUDGET_MS,
       async (source) => {
         asked.push(source);
         return "unreachable";
       },
-      noPause,
+      pauseOnClock,
     );
     // Silence repeats until the budget ends; the carried-over ones never appear.
     expect(asked.length).toBeGreaterThan(0);
@@ -629,9 +647,9 @@ describe("Debian corresponding source", () => {
     const { answers } = await snapshotAnswersWithPrior(
       sources(2),
       parseHeld("source-0 1"),
-      5,
+      BUDGET_MS,
       async () => "missing",
-      noPause,
+      pauseOnClock,
     );
     expect(answers).toEqual(["held", "missing"]);
   });
@@ -694,9 +712,9 @@ describe("Debian corresponding source", () => {
   test("a budget that runs out with a no reports the no", async () => {
     const answers = await snapshotAnswers(
       sources(2),
-      5,
+      BUDGET_MS,
       async (source) => {
-        await Bun.sleep(10);
+        await pauseOnClock(BUDGET_MS);
         return source === "source-0" ? "missing" : "unreachable";
       },
       noPause,

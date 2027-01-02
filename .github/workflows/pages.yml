@@ -122,8 +122,11 @@ jobs:
         with:
           name: pages-site
           path: _site
+      # Named by the attempt: deploy-pages refuses a run that holds two
+      # artifacts of one name, which a re-run of this job would make.
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: _site
       # A healthy deploy finishes in 14-28s whatever the site size (runs
       # 42748378902..42773191225). Twice (42742765531, 42775912684) GitHub's
@@ -135,9 +138,11 @@ jobs:
         continue-on-error: true
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
+          artifact_name: github-pages-${{ github.run_attempt }}
           timeout: 180000
       - id: retry
         if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
+          artifact_name: github-pages-${{ github.run_attempt }}
           timeout: 180000

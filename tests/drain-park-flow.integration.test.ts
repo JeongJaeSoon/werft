@@ -65,6 +65,7 @@ const catalog: SessionCatalog = testCatalog({
     "sample-app": {
       url: "https://example.invalid/app.git",
       branch: "main",
+      auth: { kind: "github_app", registered: true },
     },
   },
 });
@@ -189,9 +190,11 @@ integration("a drain parks a turn waiting on a person, end to end", () => {
         heartbeatIntervalMs: 10_000,
         idleTimeoutMs: 300,
         maxTurnMs: 60_000,
+        nextInputRetryTimeoutMs: 60_000,
         nextInputWaitMs: 100,
         questionTimeoutMs: 5_000,
         requestTimeoutMs: 5_000,
+        startupTimeoutMs: 10_000,
       },
       workspace: noWorkspace,
     });

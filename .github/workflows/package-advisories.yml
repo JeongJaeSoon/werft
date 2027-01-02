@@ -19,6 +19,8 @@ on:
       - packages/system/src/package-advisories.ts
       - .github/scripts/package-advisories.ts
       - .github/scripts/package-advisories.test.ts
+      - .github/scripts/package-advisories-fetch.sh
+      - .github/workflows/images.yml
       - .github/workflows/package-advisories.yml
 
 permissions:
@@ -41,6 +43,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/bun-setup
+      # Only where nothing is published: the run that publishes installs no
+      # package, so none can change the list.
+      - if: github.event_name == 'pull_request'
+        run: scripts/bun-install.sh --frozen-lockfile
+      - if: github.event_name == 'pull_request'
+        run: bun test ./.github/scripts/package-advisories.test.ts
       # The first run has no list before it. Not `gh api`: it rewrites a
       # raw+json answer as text and cuts the file off.
       - name: The list published last

@@ -5,7 +5,11 @@ import type {
   ListAgentApiConnectionsResponse,
   ListApiConnectionsResponse,
 } from "@werft-ai/contracts";
-import { keptAddress, PACKAGE_FILE_HOSTS, readAddress } from "@werft-ai/core";
+import {
+  keptAddress,
+  PACKAGE_FILE_HOSTS,
+  readAddress,
+} from "@werft-ai/core/forms";
 import { useWerft } from "@werft-ai/react";
 import { scopedKey } from "../api/queries.ts";
 import { addressOf } from "./egress-allow-requests-data.ts";

@@ -98,7 +98,7 @@ describe("POST /v1/api-keys", () => {
     expect(response.status).toBe(413);
   });
 
-  test("a personal key bound to an agent, an agent key bound to none, or a blank name is malformed", async () => {
+  test("a personal key bound to an agent or to a named user, an agent key bound to none, or a blank name is malformed", async () => {
     let reached = false;
     const service = {
       issue: async () => {
@@ -108,6 +108,11 @@ describe("POST /v1/api-keys", () => {
     };
     for (const body of [
       { kind: "personal", scopes: ["sessions:read"], agent_id: KEY },
+      {
+        kind: "personal",
+        scopes: ["sessions:read"],
+        user_id: crypto.randomUUID(),
+      },
       { kind: "agent", scopes: ["sessions:read"] },
       { kind: "service", scopes: ["sessions:read"] },
       { kind: "personal", scopes: ["sessions:read"], name: "" },

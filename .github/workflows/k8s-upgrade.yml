@@ -95,32 +95,13 @@ jobs:
     runs-on: ubuntu-24.04
     # The run with no release upgrades the chart many times and passes 30.
     timeout-minutes: 45
-    env:
-      HELM_VERSION: v4.3.0
-      HELM_SHA256: 86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb
-      KIND_VERSION: v0.33.0
-      KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
-      KUBECTL_VERSION: v1.37.0
-      KUBECTL_SHA256: 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/registry-mirror
       - uses: ./.github/actions/bun-setup
-      - name: kind, kubectl and helm
-        run: |
-          mkdir -p "$RUNNER_TEMP/bin"
-          cd "$RUNNER_TEMP"
-          curl -fsSLo bin/kind "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
-          echo "${KIND_SHA256}  bin/kind" | sha256sum -c -
-          curl -fsSLo bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
-          echo "${KUBECTL_SHA256}  bin/kubectl" | sha256sum -c -
-          chmod +x bin/kind bin/kubectl
-          curl -fsSLo helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
-          tar -xzf helm.tgz -C bin --strip-components=1 linux-amd64/helm
-          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - uses: ./.github/actions/k8s-tools
       - name: deploy/kind/upgrade.sh
         id: upgrade
         env:

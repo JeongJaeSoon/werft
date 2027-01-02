@@ -197,7 +197,7 @@ describe("seat-load company scenes", () => {
       // The scene ended 0.2 s in: retries 2 and 3 went 60 s and 360 s on.
       expect(chat.retries_after_end).toEqual({
         retries: 2,
-        last_retry_sec: chat.mentions[0]?.responses[3]?.t_sec,
+        last_retry_sec: chat.mentions[0]?.responses[3]?.t_sec ?? null,
       });
       expect(chat.retries_after_end.last_retry_sec).toBeGreaterThanOrEqual(360);
       expect(chat.retries_after_end.last_retry_sec).toBeLessThan(361);

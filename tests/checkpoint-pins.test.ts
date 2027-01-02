@@ -342,6 +342,7 @@ async function restorePlan(
       endedOutputs: async () =>
         new Map([...deletedOutputs].map((key) => [key, true])),
       listCheckpoints: async () => [],
+      listPinnedCommits: async () => [],
       readPointer: async () => pointer,
     },
     workspaceBundles: createGitWorkspaceBundleVerifier(),
@@ -1612,7 +1613,9 @@ describe("archived session events through backup → restore", () => {
     const bytes = new TextEncoder().encode(text);
     const objectKey = `session-archive/${randomUUID()}/events-1-2-${publishId().slice(0, 16)}.jsonl.gz`;
     const put = await objects.putImmutable(objectKey, bytes);
-    if (put.version === undefined) throw new Error("no version");
+    if (put.outcome === "conflict" || put.version === undefined) {
+      throw new Error("no version");
+    }
     await objects.hold?.(objectKey, put.version);
     return {
       table: "session_event_archives",
@@ -2205,7 +2208,9 @@ async function heldObject(
 ) {
   const bytes = new TextEncoder().encode('{"id":1}\n');
   const put = await objects.putImmutable(objectKey, bytes);
-  if (put.version === undefined) throw new Error("no version");
+  if (put.outcome === "conflict" || put.version === undefined) {
+    throw new Error("no version");
+  }
   await objects.hold?.(objectKey, put.version);
   return {
     bytes: bytes.byteLength,

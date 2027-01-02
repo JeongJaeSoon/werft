@@ -98,7 +98,8 @@ fi
 if [ "${1:-}" = down ]; then
   [ "$CLUSTER_PROVIDER" != kind ] ||
     kind delete cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG"
-  docker rm -f "$REGISTRY_NAME" >/dev/null 2>&1 || true
+  # -v: the pushed images are in the container's anonymous volume.
+  docker rm -f -v "$REGISTRY_NAME" >/dev/null 2>&1 || true
   exit 0
 fi
 
@@ -206,6 +207,19 @@ for node in $kind_nodes; do
 done
 fi
 
+# Before the builds are waited for: these run no image of theirs, and pull their
+# own meanwhile.
+kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+# A second run may roll a stand-in, whose new Pod an earlier run's level
+# would turn away; RELEASE_POD_SECURITY goes back on below.
+if [ -n "${RELEASE_POD_SECURITY:-}" ]; then
+  kubectl label namespace "$NAMESPACE" --overwrite pod-security.kubernetes.io/enforce=privileged
+fi
+kubectl -n "$NAMESPACE" create configmap localstack-init \
+  --from-file=10-create-resources.sh="$root/infra/localstack/init/10-create-resources.sh" \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n "$NAMESPACE" apply -f "$root/deploy/kind/deps.yaml"
+
 image_values=()
 if [ -n "$building" ]; then
   failed=()
@@ -244,16 +258,6 @@ if [ -z "${CHART_PACKAGE:-}" ]; then
   )
 fi
 
-kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
-# A second run may roll a stand-in, whose new Pod an earlier run's level
-# would turn away; RELEASE_POD_SECURITY goes back on below.
-if [ -n "${RELEASE_POD_SECURITY:-}" ]; then
-  kubectl label namespace "$NAMESPACE" --overwrite pod-security.kubernetes.io/enforce=privileged
-fi
-kubectl -n "$NAMESPACE" create configmap localstack-init \
-  --from-file=10-create-resources.sh="$root/infra/localstack/init/10-create-resources.sh" \
-  --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n "$NAMESPACE" apply -f "$root/deploy/kind/deps.yaml"
 deps=(postgres localstack)
 values=(-f "$root/deploy/kind/values.yaml")
 # A published chart from before secrets.catalogEnv was removed hands the api
@@ -409,9 +413,11 @@ if [ "$KIND_MODEL" != none ] && [ "$status" = 0 ]; then
   # shellcheck source=release-key.sh
   . "$root/deploy/kind/release-key.sh"
   kind_owner_cookie() {
+    local setup
+    setup="$(kind_setup_link_token "$fullname")" || return 1
     E2E_API_URL="http://127.0.0.1:${FORWARD_PORT}" \
       E2E_OWNER_SECRET="$(kubectl -n "$NAMESPACE" get secret werft -o 'go-template={{index .data "E2E_OWNER_SECRET" | base64decode}}')" \
-      E2E_SETUP_TOKEN="$(kind_setup_link_token "$fullname")" \
+      E2E_SETUP_TOKEN="$setup" \
       bun run "$root/tests/e2e/owner-cookie.ts"
   }
   # kubectl exec passes no environment: the cookie goes first on stdin.

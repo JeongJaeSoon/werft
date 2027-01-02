@@ -94,7 +94,10 @@ export async function createTempDatabase(
   let dropped = false;
   const drop = async () => {
     if (dropped) return;
-    await withAdminPool(admin.toString(), async (pool) => {
+    const dropping = async (pool: Pool, at: (step: string) => void) => {
+      at("opening the admin connection");
+      (await pool.connect()).release();
+      at("waiting for the database's connections to close");
       // A pool's end() resolves before its backends have read the goodbye;
       // forced off first, each answers an idle client a FATAL that the ended
       // pool raises as an unhandled error (Bun 1.4 reads past end()).
@@ -109,8 +112,13 @@ export async function createTempDatabase(
         pause = Math.min(pause * 2, 20);
         await new Promise((resolve) => setTimeout(resolve, pause));
       }
+      at("dropping the database");
       await pool.query(`DROP DATABASE IF EXISTS ${quoted} WITH (FORCE)`);
-    });
+      at("closing the admin connection");
+    };
+    await sayingWhereItStands(`drop of test database ${name}`, (at) =>
+      withAdminPool(admin.toString(), (pool) => dropping(pool, at)),
+    );
     dropped = true;
   };
   if (options.migrate ?? template === undefined) {
@@ -122,6 +130,34 @@ export async function createTempDatabase(
     }
   }
   return { drop, name, url: target.toString() };
+}
+
+/**
+ * Logs the step `work` is at once it has taken `slowMs`, and each later step
+ * it is found at: a test runner that cuts a hook off says only which test.
+ */
+export async function sayingWhereItStands<T>(
+  what: string,
+  work: (at: (step: string) => void) => Promise<T>,
+  slowMs = 4_000,
+): Promise<T> {
+  let step = "starting";
+  let said: string | undefined;
+  const from = performance.now();
+  const timer = setInterval(() => {
+    if (step === said) return;
+    said = step;
+    const ms = Math.round(performance.now() - from);
+    console.error(`${what}: still ${step} after ${ms} ms`);
+  }, slowMs);
+  timer.unref();
+  try {
+    return await work((next) => {
+      step = next;
+    });
+  } finally {
+    clearInterval(timer);
+  }
 }
 
 export async function withTempDatabase<T>(
