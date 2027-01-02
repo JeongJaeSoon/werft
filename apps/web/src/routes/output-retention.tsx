@@ -19,7 +19,7 @@ import {
 } from "../auth/guard.tsx";
 import { Notes } from "../components/form-row.tsx";
 import { useNotify } from "../components/toast.tsx";
-import { useI18n } from "../i18n/i18n.tsx";
+import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useNumberText } from "./limit-row.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
@@ -28,6 +28,12 @@ const DAYS = VALUES.output_retention_days;
 const PERIODS: readonly NonNullable<Days>[] = DAYS.only;
 /** The choice that saves null. */
 const NEVER = "never";
+
+/** What a period does, read before it is saved, wherever it is saved from. */
+export const periodNotes = (t: Translate) => [
+  t("setting.output_retention_days.lost"),
+  t("setting.output_retention_days.new"),
+];
 
 /**
  * How long a session's output files can be downloaded, as one row. The primary
@@ -142,10 +148,7 @@ export function OutputRetention() {
               lines={
                 chosen === null && current !== null
                   ? [t("setting.output_retention_days.off")]
-                  : [
-                      t("setting.output_retention_days.lost"),
-                      t("setting.output_retention_days.new"),
-                    ]
+                  : periodNotes(t)
               }
             />
           </div>
