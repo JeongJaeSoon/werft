@@ -103,7 +103,7 @@ export const githubRepositoriesApi = defineApi({
     tag: "Workspace settings",
     summary: "Change a repository's default branch (owner)",
     description:
-      "Sets the branch sessions start from. `version` is the one last read; another is 409 `REVISION_CONFLICT`. A session already running on the repository is refused its next repository request (`CATALOG_MISMATCH`). Writes a `set_repository_branch` receipt with the branch before and after. API keys are refused.",
+      "Sets the branch sessions start from. `version` is the one last read; another is 409 `REVISION_CONFLICT`. GitHub is asked for the branch first: one the repository does not have is 400 `branch_not_found`, a repository no installation of an author App covers is 400 `not_installed`, and GitHub not answering is 502 `GITHUB_UNAVAILABLE`; nothing is stored then. A session already running on the repository is refused its next repository request (`CATALOG_MISMATCH`). Writes a `set_repository_branch` receipt with the branch before and after. API keys are refused.",
     auth: "session",
     body: patchGitHubRepositoryRequestSchema,
     requestExample: { branch: "develop", version: 1 },
@@ -129,8 +129,8 @@ export const githubRepositoriesApi = defineApi({
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 409, 413],
-    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errors: [400, 401, 403, 404, 409, 413, 502],
+    errorCodes: { 409: ["REVISION_CONFLICT"], 502: ["GITHUB_UNAVAILABLE"] },
     idempotent: false,
   },
   getGitHubRepositoryAppPins: {

@@ -242,6 +242,10 @@ export const githubKo = {
     "세션이 이 브랜치에서 시작합니다. 바꾸면 이 저장소에서 실행 중인 세션은 다음 저장소 요청부터 거절됩니다.",
   "github.repo.branchInvalid":
     "브랜치 이름이 올바르지 않습니다. 공백과 ~ ^ : ? * [ \\ 없이 {max}자까지 쓰고, .. @{ // /.를 넣거나 - / .로 시작하거나 / .lock으로 끝낼 수 없습니다.",
+  "github.repo.branchMissing":
+    "GitHub의 이 저장소에 그런 브랜치가 없습니다. 이름을 확인하세요.",
+  "github.repo.branchUnread":
+    "작성용 App이 이 저장소에 설치되어 있지 않아 브랜치를 확인할 수 없습니다. GitHub에서 App을 설치한 뒤 다시 저장하세요.",
   "github.repo.save": "저장",
   "github.repo.saved": "{name}의 기본 브랜치를 바꿨습니다: {branch}",
   "github.repo.conflict":
@@ -583,6 +587,10 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "Sessions start from this branch. A change refuses the next repository request of sessions running on it.",
   "github.repo.branchInvalid":
     "That is not a valid branch name. Use up to {max} characters without spaces or ~ ^ : ? * [ \\; it cannot contain .. @{ // or /., start with - / or ., or end with / or .lock.",
+  "github.repo.branchMissing":
+    "This repository has no such branch on GitHub. Check the name.",
+  "github.repo.branchUnread":
+    "The author App is not installed on this repository, so its branches cannot be checked. Install the App on GitHub and save again.",
   "github.repo.save": "Save",
   "github.repo.saved": "{name} now starts from {branch}.",
   "github.repo.conflict":
@@ -926,6 +934,10 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "セッションはこのブランチから始まります。変えると、このリポジトリで実行中のセッションは次のリポジトリ要求から拒否されます。",
   "github.repo.branchInvalid":
     "ブランチ名が正しくありません。空白と ~ ^ : ? * [ \\ を使わず {max} 文字までで書き、.. @{ // /. を含めたり、- / . で始めたり、/ .lock で終えたりはできません。",
+  "github.repo.branchMissing":
+    "GitHub のこのリポジトリに、その名前のブランチはありません。名前を確かめてください。",
+  "github.repo.branchUnread":
+    "作成用 App がこのリポジトリにインストールされていないため、ブランチを確かめられません。GitHub で App をインストールしてから、もう一度保存してください。",
   "github.repo.save": "保存",
   "github.repo.saved": "{name} のデフォルトブランチを {branch} に変えました。",
   "github.repo.conflict":

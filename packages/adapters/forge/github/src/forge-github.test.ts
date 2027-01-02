@@ -496,6 +496,45 @@ describe("a GitHub App connection", () => {
     }
   });
 
+  test.each(["nothing asked while suspended", "one check while suspended"])(
+    "without a webhook, a suspension ends the tokens before it: %s",
+    async (seen) => {
+      const fake = await startFakeGitHub({
+        appId: 101,
+        publicKey,
+        control: true,
+      });
+      const { connection } = appConnection({ apiBase: fake.origin });
+      const event = (action: string) =>
+        fetch(`${fake.origin}/_fake/installation/event`, {
+          method: "POST",
+          body: JSON.stringify({ action }),
+        });
+      try {
+        await fake.createRepository("acme", "app", { "README.md": "hello\n" });
+        await connection.credential(repo, WRITE, "session");
+        await event("suspend");
+        if (seen.startsWith("one check")) {
+          await expect(connection.installed(repo)).rejects.toThrow("suspended");
+        }
+        await event("unsuspend");
+        const { credential } = await connection.credential(
+          repo,
+          WRITE,
+          "session",
+        );
+        expect(
+          await clone(
+            `${fake.origin}/acme/app.git`,
+            basic(credential.username, credential.password),
+          ),
+        ).toBe("hello\n");
+      } finally {
+        await fake.stop();
+      }
+    },
+  );
+
   test.each(["/installation", "/access_tokens"])(
     "a lifecycle event discards a credential while %s is in flight",
     async (path) => {

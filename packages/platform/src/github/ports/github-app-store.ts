@@ -363,6 +363,12 @@ export interface GitHubAppDirectory {
     app: Pick<GitHubAppCredential, "appId" | "apiBase" | "privateKey">,
     repo: RepoRef,
   ): Promise<{ id: number; permissions: GitHubAppPermissions } | null>;
+  /** Whether `repo` has the branch; null when no installation covers it. */
+  branchExists(
+    app: Pick<GitHubAppCredential, "appId" | "apiBase" | "privateKey">,
+    repo: RepoRef,
+    branch: string,
+  ): Promise<boolean | null>;
   /** One page of the repositories an installation can reach, as GitHub pages them. */
   installationRepositoriesPage(
     app: Pick<GitHubAppCredential, "appId" | "apiBase" | "privateKey">,

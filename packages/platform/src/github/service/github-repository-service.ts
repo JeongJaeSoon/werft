@@ -525,6 +525,35 @@ export function createGitHubRepositoryService(deps: {
     return installation !== undefined && installation.suspendedAt === null;
   }
 
+  /** Refuses a branch GitHub does not say the repository has. */
+  async function requireBranch(
+    workspaceId: string,
+    row: CatalogRepositoryRow,
+    branch: string,
+  ): Promise<void> {
+    let failure: unknown = null;
+    for (const app of await credentials(workspaceId)) {
+      const exists = await directory
+        .branchExists(app, row, branch)
+        .catch((error: unknown) => {
+          failure = error;
+          return null;
+        });
+      if (exists === true) return;
+      if (exists === false) {
+        throw refused(
+          "branch_not_found",
+          "The repository has no branch of that name on GitHub",
+        );
+      }
+    }
+    if (failure !== null) throw githubFailure(failure, "app");
+    throw refused(
+      "not_installed",
+      "No installation of an author App covers the repository, so its branches cannot be read",
+    );
+  }
+
   async function installedByAny(
     apps: readonly Credential[],
     row: CatalogRepositoryRow,
@@ -766,6 +795,7 @@ export function createGitHubRepositoryService(deps: {
     ): Promise<GitHubRepositoryWriteResponse> {
       const write = await managed(caller, workspaceId);
       const body = await readBody();
+      await requireBranch(workspaceId, await ownRow(repositoryId), body.branch);
       const receiptId = newId();
       const result = stored(
         await store.setBranch({

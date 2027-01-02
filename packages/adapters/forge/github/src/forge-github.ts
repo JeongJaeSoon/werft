@@ -62,10 +62,16 @@ import {
   statusOf,
 } from "./once-failure.ts";
 import { pullRequestOf, repositoryOf } from "./pull-request-of.ts";
+import { boundedBy, fitsRequest, type RequestBound } from "./request-bound.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { reviewRepliesOf } from "./review-replies.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
-import { REQUEST_TIMEOUT_MS, sendOnce, sendTimed } from "./timed-send.ts";
+import {
+  ANSWER_TOO_LARGE_STATUS,
+  REQUEST_TIMEOUT_MS,
+  sendOnce,
+  sendTimed,
+} from "./timed-send.ts";
 
 export { REFRESH_BEFORE_EXPIRY_MS } from "./installation-credentials.ts";
 
@@ -105,7 +111,11 @@ const unpaced = {
 /** One client per API base, built on first use and kept by the returned lookup. */
 function clientsByBase(
   logger: Logger | undefined,
-  pacing: { retryAfterBaseMs?: number; paced?: boolean },
+  pacing: {
+    retryAfterBaseMs?: number;
+    paced?: boolean;
+    bound?: RequestBound;
+  },
 ): (apiBase: string) => Client {
   const clients = new Map<string, Client>();
   return (apiBase) => {
@@ -122,7 +132,10 @@ function clientsByBase(
 function clientOf(
   apiBase: string,
   logger: Logger | undefined,
-  pacing: Pick<ConnectionOptions, "retryAfterBaseMs" | "paced" | "fetch">,
+  pacing: Pick<
+    ConnectionOptions,
+    "retryAfterBaseMs" | "paced" | "fetch" | "bound"
+  >,
 ): Client {
   const onLimit =
     (limit: string) =>
@@ -143,7 +156,8 @@ function clientOf(
       const retrying =
         asked?.retries !== 0 &&
         retryCount < RATE_LIMIT_RETRIES &&
-        retryAfter <= RATE_LIMIT_MAX_WAIT_SECONDS;
+        retryAfter <= RATE_LIMIT_MAX_WAIT_SECONDS &&
+        fitsRequest(options, retryAfter);
       // `url` is the route template: it never carries a token.
       logger?.warn("GitHub rate limit", {
         limit,
@@ -153,7 +167,7 @@ function clientOf(
       });
       return retrying;
     };
-  return new GitHubClient({
+  const client = new GitHubClient({
     baseUrl: apiBase,
     userAgent: "Werft",
     // Octokit's own log would print request errors with their headers.
@@ -163,7 +177,17 @@ function clientOf(
     // plugin's own backoff would not.
     retry: {
       retries: RATE_LIMIT_RETRIES,
-      doNotRetry: [400, 401, 403, 404, 410, 422, 429, 451],
+      doNotRetry: [
+        400,
+        401,
+        403,
+        404,
+        410,
+        ANSWER_TOO_LARGE_STATUS,
+        422,
+        429,
+        451,
+      ],
       ...(pacing.retryAfterBaseMs === undefined
         ? {}
         : { retryAfterBaseValue: pacing.retryAfterBaseMs }),
@@ -179,6 +203,7 @@ function clientOf(
         : {}),
     },
   });
+  return boundedBy(client, pacing.bound);
 }
 
 type ConnectionOptions = {
@@ -188,6 +213,7 @@ type ConnectionOptions = {
   logger?: Logger;
   /** What sends each request; the global `fetch` when omitted. */
   fetch?: typeof fetch;
+  bound?: RequestBound;
   /** Tests only: scale of a retry or rate-limit wait (GitHub's is seconds). */
   retryAfterBaseMs?: number;
   /** Tests only: false drops the pause between writes. */
@@ -210,12 +236,15 @@ export function createGitHubConnection(
   const client = clientOf(apiBase, logger, options);
   // One request each, for the outcome refresher: its budget counts every
   // send, and a rate limit stops the unit rather than waiting here.
-  const once = new Octokit({
-    baseUrl: apiBase,
-    userAgent: "Werft",
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    request: { fetch: sendOnce(options.fetch) },
-  });
+  const once = boundedBy(
+    new Octokit({
+      baseUrl: apiBase,
+      userAgent: "Werft",
+      log: { debug() {}, info() {}, warn() {}, error() {} },
+      request: { fetch: sendOnce(options.fetch) },
+    }),
+    options.bound,
+  );
   const keptReads = keptReadsOf(client, once, options.fetch);
   const { issue, findInstallation, granted } = issuer(
     client,
@@ -859,7 +888,8 @@ function issuer(
   const auth = createAppAuth({
     appId: credentials.appId,
     privateKey: credentials.privateKey,
-    request: client.request,
+    // A token being issued is waited for by every request that needs it.
+    request: client.request.defaults({ request: { shared: true } }),
   });
   const fixed = credentials.installationId;
   const findInstallation = async (repo: RepoRef) => {
@@ -939,6 +969,7 @@ async function installationFor(
   id: number;
   permissions: GitHubAppPermissions;
   suspended: boolean;
+  updatedAt: string;
 } | null> {
   try {
     const { data } = await client.request(
@@ -949,6 +980,7 @@ async function installationFor(
       id: Number(data.id),
       permissions: permissionsOf(data.permissions),
       suspended: data.suspended_at !== null,
+      updatedAt: data.updated_at,
     };
   } catch (error) {
     if (statusOf(error) === 404) return null;
@@ -969,7 +1001,11 @@ export type GitHubAppHookOutcome =
  * as they are.
  */
 export function createGitHubAppHookConfig(
-  options: { logger?: Logger; retryAfterBaseMs?: number } = {},
+  options: {
+    logger?: Logger;
+    bound?: RequestBound;
+    retryAfterBaseMs?: number;
+  } = {},
 ): (
   app: { appId: number; apiBase: string; privateKey: string },
   url: string,
@@ -1019,7 +1055,11 @@ const INSTALLATIONS_PER_PAGE = 100;
  * deleted App); anything else is GitHub not answering.
  */
 export function createGitHubAppDirectory(
-  options: { logger?: Logger; retryAfterBaseMs?: number } = {},
+  options: {
+    logger?: Logger;
+    bound?: RequestBound;
+    retryAfterBaseMs?: number;
+  } = {},
 ): GitHubAppDirectory {
   const { logger } = options;
   const clientFor = clientsByBase(logger, options);
@@ -1110,6 +1150,30 @@ export function createGitHubAppDirectory(
           ? null
           : { id: found.id, permissions: found.permissions };
       }),
+    branchExists: (app, repo, branch) =>
+      asking("Branch lookup", app, async (client, auth) => {
+        const found = await installationFor(client, auth, repo);
+        if (found === null) return null;
+        const { token } = await auth({
+          type: "installation",
+          installationId: found.id,
+        });
+        try {
+          // Its exact name: `/branches/{branch}` answers a renamed one too.
+          await client.request("GET /repos/{owner}/{repo}/git/ref/{ref}", {
+            owner: repo.owner,
+            repo: repo.name,
+            ref: `heads/${branch}`,
+            headers: { authorization: `token ${token}` },
+          });
+          return true;
+        } catch (error) {
+          // 409: a repository with no commit has no branch.
+          const status = statusOf(error);
+          if (status === 404 || status === 409) return false;
+          throw error;
+        }
+      }),
     installationRepositoriesPage: (app, installationId, { page, perPage }) =>
       asking("Installation repositories", app, async (client, auth) => {
         const { token } = await auth({ type: "installation", installationId });
@@ -1193,6 +1257,7 @@ function skillRepositoryOf(data: unknown): GitHubSkillRepository {
 export function createGitHubSkillReader(
   options: {
     logger?: Logger;
+    bound?: RequestBound;
     retryAfterBaseMs?: number;
     limits?: BundleLimits;
   } = {},

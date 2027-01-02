@@ -863,6 +863,9 @@ const byApp = {
   async installationFor(app: { id: string }) {
     return app.id === "author-b" ? { id: INSTALLATION, permissions: {} } : null;
   },
+  async branchExists(app: { id: string }) {
+    return app.id === "author-b" ? true : null;
+  },
 } as unknown as Partial<GitHubAppDirectory>;
 
 describe("several Apps of one role", () => {

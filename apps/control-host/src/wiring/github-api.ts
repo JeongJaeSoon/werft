@@ -6,6 +6,7 @@ import {
   createPostgresWaitArmStore,
   type Database,
 } from "@werft-ai/db";
+import { currentDeadline } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   createFollowReviews,
@@ -45,6 +46,7 @@ export function wireGitHubRegistry(deps: GitHubRegistryDeps): GitHubRegistry {
     store: deps.appStore,
     logger: deps.logger,
     fetch: deps.fetch,
+    bound: currentDeadline,
   });
 }
 
@@ -53,12 +55,18 @@ export type GitHubAppDirectory = ReturnType<typeof createGitHubAppDirectory>;
 export function wireGitHubAppDirectory(deps: {
   logger: StructuredLogger;
 }): GitHubAppDirectory {
-  return createGitHubAppDirectory({ logger: deps.logger });
+  return createGitHubAppDirectory({
+    logger: deps.logger,
+    bound: currentDeadline,
+  });
 }
 
 /** Sets an App's webhook URL on GitHub with its JWT. */
 export function wireGitHubAppHookConfig(deps: { logger: StructuredLogger }) {
-  return createGitHubAppHookConfig({ logger: deps.logger });
+  return createGitHubAppHookConfig({
+    logger: deps.logger,
+    bound: currentDeadline,
+  });
 }
 
 export type GitHubManifestConverter = ReturnType<
@@ -74,7 +82,10 @@ export function wireGitHubManifestConverter(deps: {
 export function wireGitHubSkillReader(deps: {
   logger: StructuredLogger;
 }): ReturnType<typeof createGitHubSkillReader> {
-  return createGitHubSkillReader({ logger: deps.logger });
+  return createGitHubSkillReader({
+    logger: deps.logger,
+    bound: currentDeadline,
+  });
 }
 
 export interface GitHubConnectionsDeps {
@@ -94,6 +105,7 @@ export function wireGitHubConnections(
   return connectionsOf(deps.catalog, {
     logger: deps.logger,
     fetch: deps.fetch,
+    bound: currentDeadline,
     registered: (role) => deps.registry.connections(role),
   });
 }

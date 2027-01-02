@@ -20,9 +20,11 @@ export function createInstallationCredentials(deps: {
     repos: RepoBundle,
     permissions: GitHubPermissions,
   ) => Promise<GitCredential>;
-  findInstallation: (
-    repo: RepoRef,
-  ) => Promise<{ id: number; suspended: boolean } | null>;
+  findInstallation: (repo: RepoRef) => Promise<{
+    id: number;
+    suspended: boolean;
+    updatedAt?: string | undefined;
+  } | null>;
   now: () => Date;
   lookupFailure: (error: unknown) => Error;
 }) {
@@ -32,6 +34,7 @@ export function createInstallationCredentials(deps: {
   const changes = new Map<number, { revision: number; blocked: boolean }>();
   let revision = 0;
   const repositoryInstallations = new Map<string, number>();
+  const updates = new Map<number, string>();
 
   function installationChanged(installationId: number, blocked: boolean) {
     changes.set(installationId, { revision: ++revision, blocked });
@@ -49,7 +52,14 @@ export function createInstallationCredentials(deps: {
     ) {
       throw new ForgeCredentialError("GitHub installation access changed");
     }
+    // A suspension ends the tokens issued before it, and no webhook has to
+    // say so: a connection may have none, and a check may be all that saw it.
+    const { updatedAt = "" } = found;
+    const known = updates.get(found.id) ?? updatedAt;
+    if (updatedAt > known) tokens.delete(found.id);
+    if (updatedAt >= known) updates.set(found.id, updatedAt);
     if (found.suspended) {
+      tokens.delete(found.id);
       throw new ForgeCredentialError(
         "GitHub installation is suspended",
         null,
