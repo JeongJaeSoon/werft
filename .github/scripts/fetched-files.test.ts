@@ -1103,6 +1103,13 @@ esac
       / --volume fetched-files-6:\/workspace .* install good@1\.0\.0/,
     );
     expect(ran).not.toContain("-packages");
+    // Both get the same packages: they differ in the scripts alone.
+    const options = (call = "") =>
+      (/ npm install "\$1" (.*?) (?:>&2 )?\|\| exit 1/.exec(call)?.[1] ?? "")
+        .split(" ")
+        .filter((one) => !/^--(?:ignore|foreground)-scripts/.test(one));
+    expect(options(came)).toContain("--allow-git=none");
+    expect(options(ran)).toEqual(options(came));
     expect(words).toContain(
       " --volume fetched-files-6-packages:/workspace:ro ",
     );
@@ -1144,6 +1151,44 @@ describe("the maker's words on a file", () => {
     `engine.zip:\n  ${other.toUpperCase()}`,
   ])("are another hash in a table: %s", (words) => {
     expect(said(words)).toBe("other");
+  });
+
+  const sri = `sha512-${Buffer.from(hashOf("another", "sha512"), "hex").toString("base64")}`;
+  test.each([
+    `{"engine.zip":{"size":3,"sha512":"${hashOf("another", "sha512")}"}}`,
+    `[{"name":"engine.zip","size":3,"integrity":"${sri}"}]`,
+    `[{"integrity":"${sri}","size":3,"name":"engine.zip"}]`,
+    `{\n  "engine.zip": {\n    "size": 3,\n    "sha256": "${other}"\n  }\n}`,
+    `x={'engine.zip':{size:3,os:process.platform,sha256:'${other}'}}`,
+    `{"small.zip":{"size":3,"sha256":"${hashOf("small")}"},"engine.zip":{"size":3,"sha256":"${other}"}}`,
+    `{"url":"https://cdn.example.com/1/engine.zip","size":3,"home":"https://example.com","sha256":"${other}"}`,
+    `{"name":"engine.zip","size":3,"hashes":{"sha256":"${other}","sha512":"${hashOf("another", "sha512")}"}}`,
+    `["engine.zip",3,"${other}"]`,
+  ])("are another hash in its group: %s", (words) => {
+    expect(said(words)).toBe("other");
+  });
+
+  test.each([
+    // Outside of its group.
+    `{"engine.zip":{"size":3},"sha256":"${other}"}`,
+    `{"sha256":"${other}","files":{"engine.zip":{"size":3}}}`,
+    `[{"name":"engine.zip","size":3},{"size":3,"sha256":"${other}"}]`,
+    `{"name":"engine.zip","size":3,"before":{"size":2,"sha256":"${other}"}}`,
+    // Of another file.
+    `{"engine.zip":{"size":3},"small.zip":{"size":3,"sha256":"${other}"}}`,
+    `{"small.zip":{"size":3,"sha256":"${other}"},"engine.zip":{"size":3}}`,
+    `{"small.zip":"${other}","engine.zip":{"size":3}}`,
+    `[{"name":"small.zip","sha256":"${other}"},{"name":"engine.zip","size":3}]`,
+    `engine.zip\n${other}  small.zip`,
+    // Of one of two, and one of two.
+    `{"from":"engine.zip","size":3,"to":"small.zip","at":1,"sha256":"${other}"}`,
+    `{"name":"engine.zip","size":3,"old":"${other}","new":"${hashOf("small")}"}`,
+  ])("[보안] are not a hash that is not its own: %s", (words) => {
+    expect(said(words)).toBe(undefined);
+    // Nor does it keep a file beside it from being asked.
+    expect(
+      said(words, { [`${URL_}?platform=linux.sha256`]: `${sha256}\n` }),
+    ).toBe("same");
   });
 
   test("are its hash in capital letters too", () => {

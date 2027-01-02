@@ -29,6 +29,90 @@ const HASH =
 const BETWEEN = `["'\\x60()\\s:=*,{]{1,80}`;
 const HASH_KEY = "(?:sha|hash|check|digest|integrity)[\\w-]{0,20}";
 const NAME_KEY = "(?:file|name|path|url|src)[\\w-]{0,20}";
+/** The last part of a path that is a file's name by its looks. */
+const FILE = /(?:^|\/)([^/]*\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,10})$/i;
+
+type Group = {
+  /** What the group is the value of: `"key": {`. */
+  key: string | undefined;
+  names: string[];
+  hashes: string[];
+};
+
+/**
+ * Whether a group in brackets gives a hash for a name: the name is the only
+ * one in it, or the one it is the value of, and there is one hash of a kind.
+ * What a group inside it holds is that group's, but for one of hashes alone:
+ * `{"name": "a.zip", "hashes": {"sha256": "..."}}`.
+ */
+function isGrouped(name: string, text: string): boolean {
+  const own = name.toLowerCase();
+  const tokens = new RegExp(
+    `[{}[\\]]|(?<![\\w+/])(?:sha(?:256|512)[-:])?(?<hash>${HASH})(?![\\w+/=])|(?<own>(?<![\\w.-])${RegExp.escape(name)}(?![\\w.-]))|[\\w@%+~./-]+`,
+    "gi",
+  );
+  const groups: Group[] = [];
+  let last = { word: "", end: 0, isName: false };
+  for (const found of text.matchAll(tokens)) {
+    const [token] = found;
+    const group = groups.at(-1);
+    if (token === "{" || token === "[") {
+      const isKey = /^["'`]?\s*[:=]\s*$/.test(
+        text.slice(last.end, Math.min(found.index, last.end + 80)),
+      );
+      if (isKey && last.isName) group?.names.pop();
+      groups.push({
+        key: isKey ? last.word : undefined,
+        names: isKey && last.isName ? [last.word] : [],
+        hashes: [],
+      });
+    } else if (token === "}" || token === "]") {
+      const closed = groups.pop();
+      if (closed === undefined) continue;
+      const names = new Set(closed.names);
+      const hashes = [...new Set(closed.hashes)];
+      if (
+        names.size === 1 &&
+        names.has(own) &&
+        hashes.length > 0 &&
+        new Set(hashes.map(({ length }) => length)).size === hashes.length
+      ) {
+        return true;
+      }
+      if (
+        names.size === 0 &&
+        new RegExp(`^${HASH_KEY}$`, "i").test(closed.key ?? "")
+      ) {
+        groups.at(-1)?.hashes.push(...hashes);
+      }
+    } else if (found.groups?.hash !== undefined) {
+      const { hash } = found.groups;
+      group?.hashes.push(
+        /[^0-9a-f]/i.test(hash)
+          ? Buffer.from(hash, "base64").toString("hex")
+          : hash.toLowerCase(),
+      );
+    } else {
+      // A host alone is no file, and nor is code: `process.platform`.
+      const isText =
+        /["'`]/.test(text[found.index - 1] ?? "") || token.startsWith("/");
+      const file = /^\/\/[^/]*$/.test(token)
+        ? undefined
+        : FILE.exec(token)?.[1];
+      const named =
+        found.groups?.own !== undefined ? own : isText ? file : undefined;
+      if (named !== undefined) group?.names.push(named.toLowerCase());
+      last = {
+        word: (named ?? token).toLowerCase(),
+        end: found.index + token.length,
+        isName: named !== undefined,
+      };
+      continue;
+    }
+    last = { word: "", end: -1_000, isName: false };
+  }
+  return false;
+}
 
 /**
  * What the maker's words say of a file: whether its hash is in them, or
@@ -46,12 +130,16 @@ export function saidOf(
   const base64 = hex.map((one) => Buffer.from(one, "hex").toString("base64"));
   const name = nameOf(file.url);
   const named = `${RegExp.escape(name)}(?![\\w.-])`;
+  const path = `(?:[^\\s"']{0,200}/)?`;
   const given = new RegExp(
     [
-      `(?<![\\w.-])${named}${BETWEEN}(?:${HASH_KEY}${BETWEEN})?(?:sha(?:256|512)[-:])?${HASH}(?![\\w+/])`,
-      `(?<![\\w+/])${HASH}${BETWEEN}(?:${NAME_KEY}${BETWEEN})?(?:[^\\s"']{0,200}/)?${named}`,
+      `(?<![\\w.-])${named}${BETWEEN}(?:${HASH_KEY}${BETWEEN})?(?:sha(?:256|512)[-:])?${HASH}(?![\\w+/]|[ \\t]+\\S*\\.[a-z])`,
+      // The hash first: on a line, in a pair, and in a list of keys.
+      `(?<![\\w+/])${HASH}["'\\x60()*:= \\t]{1,80}${path}${named}`,
+      `(?:^|\\[)[ \\t]*["']?${HASH}["']?[ \\t]*,[ \\t]*["']?${path}${named}`,
+      `(?<![\\w+/])${HASH}["']?\\s*\\n\\s*${NAME_KEY}["']?:[ \\t]*["']?${path}${named}`,
     ].join("|"),
-    "i",
+    "im",
   );
   const saidIn = (text: string) => {
     const lower = text.toLowerCase();
@@ -61,7 +149,11 @@ export function saidOf(
     ) {
       return "same";
     }
-    return name !== "" && given.test(text) ? "other" : undefined;
+    return name !== "" &&
+      lower.includes(name.toLowerCase()) &&
+      (given.test(text) || isGrouped(name, text))
+      ? "other"
+      : undefined;
   };
   const said = saidIn(words) ?? saidIn([...beside.values()].join("\n"));
   if (said !== undefined) return said;
@@ -113,10 +205,13 @@ export function packagesIn(
   return [...new Set(all)];
 }
 
+/** Of both installs, which are to get the same packages. */
+const OPTIONS = "--allow-git=none --no-audit --no-fund";
+
 /** Runs in the container: $1 is the package. Nothing of a package runs. */
 const LOCK = `
 cd /workspace && npm init -y >/dev/null || exit 1
-npm install "$1" --ignore-scripts --allow-git=none --no-audit --no-fund >&2 || exit 1
+npm install "$1" --ignore-scripts ${OPTIONS} >&2 || exit 1
 head -c 16000000 package-lock.json
 `;
 
@@ -151,7 +246,7 @@ export const lookedFor = (
 /** Runs in the container: $1 is the package, $2 the command after it. */
 const INSTALL = `
 cd /workspace || exit 1
-npm install "$1" --ignore-scripts=false --foreground-scripts --no-audit --no-fund || exit 1
+npm install "$1" --ignore-scripts=false --foreground-scripts ${OPTIONS} || exit 1
 [ -z "$2" ] || sh -c "$2"
 `;
 
