@@ -36,6 +36,7 @@ describe(`git push on ${engine.runtimeKind}`, () => {
         "/v1/sessions",
         {
           agent_id: agent.agentId,
+          repository_id: engine.repositoryId,
           message: engine.prompt({
             id,
             commands: [

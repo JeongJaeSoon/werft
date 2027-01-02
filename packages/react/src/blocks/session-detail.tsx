@@ -1084,7 +1084,12 @@ export function SessionDetail({
     >
       {/* overflow-y-hidden: the active underline overhangs the row by 1px. */}
       <div className="overflow-x-auto overflow-y-hidden border-b">
-        <TabsList variant="line" aria-label={t("session.tabs.label")}>
+        <TabsList
+          variant="line"
+          aria-label={t("session.tabs.label")}
+          // A phone has the tabs under its title while the panel is shut.
+          onClick={phone ? () => setSheetOpen(true) : undefined}
+        >
           {given.length > 0 ? (
             <TabsTrigger
               value="handoffs"

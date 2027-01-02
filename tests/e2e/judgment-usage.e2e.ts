@@ -165,7 +165,6 @@ describe("a judgment call on the fake Decisions API", () => {
           type_id: type.id,
           definition: "The agent answered the person.",
           judge: "luna",
-          agent_ids: null,
         },
       );
       ruleFamilyId = rule.family_id;

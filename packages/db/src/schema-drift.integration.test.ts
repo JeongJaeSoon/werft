@@ -324,6 +324,8 @@ const HAND_WRITTEN = [
   // One place for each fact: what the release before still reads and writes,
   // kept the same as the place this one uses. They go with those tables and
   // columns.
+  "function agent_mcp_asks_follow_blocks() trigger language plpgsql volatility=v parallel=u body md5 e645e146aa12d0cc4d833ea608be43d2",
+  "trigger CREATE TRIGGER agent_mcp_asks_follow_blocks BEFORE UPDATE OF blocked_tools ON public.agent_mcp_server_settings FOR EACH ROW WHEN (((old.blocked_tools IS DISTINCT FROM new.blocked_tools) AND (new.ask_tools <> '{}'::text[]))) EXECUTE FUNCTION agent_mcp_asks_follow_blocks() enabled=O",
   "function agent_mcp_blocks_from_list(of_server uuid, listed jsonb) void language plpgsql volatility=v parallel=u body md5 0a158ef8ad84072ebfb9f14416944abe",
   "function agent_mcp_blocks_from_releases(of_workspace uuid, of_agent uuid, of_server uuid) void language plpgsql volatility=v parallel=u body md5 07a68a07adb6db234e6d14f8ae864b74",
   "function agent_mcp_server_settings_from_old() trigger language plpgsql volatility=v parallel=u body md5 c0a04bcbedbbdba520ba339774f6ec71",

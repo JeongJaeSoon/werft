@@ -1,5 +1,0 @@
-### Release that removes unused settings and APIs [#쓰지-않는-설정과-api를-지운-릴리스]
-
-If you use only the console and Slack, nothing has to be done. If your own values file has `config.authMode`, `config.egress.packagesRedirectAllowlist`, `api.workspaceEnforce`, `worker.idleTimeoutSeconds`, `checkpointGc.dryRun`, `sessionArchive.afterDays`, `sessionArchive.dryRun`, or `networkPolicy.worker.allowDirectGateway`, remove it. The chart does not read one that is left. Where `allowDirectGateway` was on, workers now go out through the egress proxy alone too.
-
-What a program that calls the API directly has to check, and the old names to remove from `config.limits`, are under [the same release in the single-server guide](/run-server/self-hosting/upgrade-compose#쓰지-않는-설정과-api를-지운-릴리스).
