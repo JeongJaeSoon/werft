@@ -348,8 +348,8 @@ describe("the phone's header line", () => {
     ).toBeTruthy();
   });
 
-  // The second is the one already chosen.
-  test.each(["상세", "결과물"])(
+  // The first is the one already chosen.
+  test.each(["결과물", "활동", "상세"])(
     "a session's tab %s under the line opens what it names",
     async (name) => {
       const summary = workSession("결제 오류 살피기", "idle");
