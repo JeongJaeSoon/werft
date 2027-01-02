@@ -29,6 +29,8 @@ export type MentionPostDeps = {
     repositoryId: string;
     sessionId: string | null;
   }): Promise<string>;
+  /** Whether the writer of the comment may open the session. */
+  opens(mention: GitHubMention, sessionId: string): Promise<boolean>;
   redact(line: string): string;
 };
 
@@ -43,8 +45,8 @@ export type MentionWork = {
 type Answering = {
   /** Whose line it opens with; null for the platform's own words. */
   agentId: string | null;
-  /** The session its line links to, for a reader who may open it. */
-  seenBy: string | null;
+  /** That does the work: its line links to it where the writer may open it. */
+  sessionId: string | null;
   /** Tells a later answer to the same comment from the first. */
   key?: string;
 };
@@ -58,8 +60,7 @@ export const mentionAnswering = (
   key: number,
 ): Answering => ({
   agentId,
-  // The one it was started for sees it; whose another's is may not.
-  seenBy: key === 1 ? sessionId : null,
+  sessionId,
   key: `:${key}`,
 });
 
@@ -117,7 +118,7 @@ export function createMentionPosts(deps: MentionPostDeps) {
   async function post(
     work: MentionWork,
     text: string,
-    { agentId, seenBy, key = "" }: Answering,
+    { agentId, sessionId, key = "" }: Answering,
   ): Promise<number> {
     const { mention, api } = work;
     const { workspaceId, repositoryId, number, source, commentId } = mention;
@@ -128,7 +129,10 @@ export function createMentionPosts(deps: MentionPostDeps) {
             workspaceId,
             repositoryId,
             agentId,
-            sessionId: seenBy,
+            sessionId:
+              sessionId !== null && (await deps.opens(mention, sessionId))
+                ? sessionId
+                : null,
           });
     const marker = answerMarker(mention.id, key);
     const body = withAgentLine(

@@ -75,6 +75,7 @@ export const rerunWorkflowResponseSchema = z.object({
 export const SESSION_TRIGGER_VALUES = [
   "web",
   "slack",
+  "github",
   "personal_key",
   "agent_key",
   "operator_key",

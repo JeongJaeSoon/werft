@@ -75,6 +75,7 @@ function services(authorization: AuthorizationPolicy) {
       checkText: past,
       redact: (line) => line,
       lineOf: past,
+      opens: past,
     }),
   };
 }

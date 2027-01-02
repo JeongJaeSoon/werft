@@ -82,6 +82,54 @@ describe("a person's GitHub link in the session's workspace", () => {
     expect(await store.githubLinkOf(sessionId, alice)).toBeNull();
     expect(await store.githubLinkOf(uuid(), alice)).toBeNull();
   });
+
+  test("the caller on GitHub is who wrote the comment, whoever the session goes on for", async () => {
+    const ws = await workspace();
+    const alice = await person();
+    await link(ws, alice, "583231");
+    const store = createPostgresSessionAttributionStore(db);
+    const calledBy = async (githubId: number, login: string) => {
+      const mentionId = uuid();
+      await client.query(
+        `INSERT INTO github_mentions (id, workspace_id, github_repository_id, repository_id, number, source, comment_id, author_id, author_login)
+         VALUES ($1, $2, 1, 'app', 7, 'comment', $3, $3, $4)`,
+        [mentionId, ws, githubId, login],
+      );
+      return { method: "github_mention", mention_id: mentionId };
+    };
+    const turn = (sessionId: string, sequence: number, auth: object | null) =>
+      client.query(
+        "INSERT INTO turns (session_id, sequence, message, status, actor_id, requester_auth) VALUES ($1, $2, 'hi', 'queued', $3, $4)",
+        [sessionId, sequence, alice, auth && JSON.stringify(auth)],
+      );
+
+    const called = await session(ws);
+    await client.query("UPDATE sessions SET channel = NULL WHERE id = $1", [
+      called,
+    ]);
+    await turn(called, 1, await calledBy(583231, "octocat-new"));
+    await turn(called, 2, await calledBy(42, "hubot"));
+    await turn(called, 3, null);
+    const callerOf = async (sequence: number) =>
+      (await store.requesterOfTurn(called, sequence))?.caller;
+    expect(await callerOf(1)).toEqual({
+      id: "583231",
+      login: "octocat-new",
+      linked: true,
+    });
+    expect(await callerOf(2)).toEqual({
+      id: "42",
+      login: "hubot",
+      linked: false,
+    });
+    expect(await callerOf(3)).toBeNull();
+    expect((await store.attribution(called))?.trigger).toBe("github");
+
+    const onTheWeb = await session(ws);
+    await turn(onTheWeb, 1, null);
+    await turn(onTheWeb, 2, await calledBy(43, "mona"));
+    expect((await store.attribution(onTheWeb))?.trigger).toBe("web");
+  });
 });
 
 describe("the issued bundles a turn's co-author adds", () => {

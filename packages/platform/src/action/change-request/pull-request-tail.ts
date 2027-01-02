@@ -8,7 +8,9 @@ export type TailRequester =
       kind: "person";
       github: { id: string; login: string } | null;
       surface: "Slack" | "web console" | "API key" | "platform";
-    };
+    }
+  // Who called on GitHub; named as the co-author too once `linked`.
+  | { kind: "caller"; id: string; login: string; linked: boolean };
 
 export function surfaceOfChannel(
   channel: "web" | "slack" | "api" | null,
@@ -25,6 +27,9 @@ export function surfaceOfChannel(
 // No `@` before the login: GitHub would notify the person.
 function requestedByValue(requester: TailRequester): string {
   if (requester.kind === "none") return "none (App only)";
+  if (requester.kind === "caller") {
+    return `${coAuthorOfLink(requester)?.name ?? "a person"} (GitHub)`;
+  }
   const who =
     coAuthorOfLink(requester.github)?.name ??
     "a person without a linked GitHub account";
@@ -61,7 +66,9 @@ export function pullRequestTail(input: {
       ? starterCoAuthor
       : requester.kind === "person"
         ? coAuthorOfLink(requester.github)
-        : null;
+        : requester.kind === "caller" && requester.linked
+          ? coAuthorOfLink(requester)
+          : null;
   // No `@` before the login: the tail must not notify the person.
   const starter =
     record === null
@@ -142,14 +149,14 @@ const TAIL_SHAPES: readonly TailShape[] = [
       // Reserved for the turn's requester, in the values the action
       // broker's caller mapping names; anything else there is a person's.
       {
-        line: /^- Requested by: (?:[A-Za-z0-9-]+|a person without a linked GitHub account) \((?:Slack|web console|API key|platform)\)$|^- Requested by: none \(App only\)$/,
+        line: /^- Requested by: (?:[A-Za-z0-9-]+|a person without a linked GitHub account) \((?:Slack|web console|API key|platform)\)$|^- Requested by: (?:[A-Za-z0-9-]+|a person) \(GitHub\)$|^- Requested by: none \(App only\)$/,
         optional: true,
       },
       { line: /^<\/details>$/ },
     ],
     linked: /^- Started by: GitHub account linked \(([A-Za-z0-9-]+)\)$/,
     requested:
-      /^- Requested by: ([A-Za-z0-9-]+) \((?:Slack|web console|API key|platform)\)$/,
+      /^- Requested by: ([A-Za-z0-9-]+) \((?:Slack|web console|API key|platform|GitHub)\)$/,
   },
   {
     lines: [
@@ -186,12 +193,14 @@ function fitsShape(lines: readonly string[], shape: TailShape): boolean {
   let login: string | undefined;
   let requestedLogin: string | undefined;
   let requestedLine = false;
+  let calledOnGitHub = false;
   for (const { line, optional } of shape.lines) {
     const next = lines[at];
     if (next !== undefined && line.test(next)) {
       login ??= shape.linked.exec(next)?.[1];
       if (next.startsWith("- Requested by: ")) {
         requestedLine = true;
+        calledOnGitHub = next.endsWith(" (GitHub)");
         requestedLogin = shape.requested?.exec(next)?.[1];
       }
       at += 1;
@@ -199,9 +208,12 @@ function fitsShape(lines: readonly string[], shape: TailShape): boolean {
   }
   // The platform writes Co-authored-by exactly when the person it names is
   // linked, for that login; any other one is a person's. A tail with a
-  // `Requested by` line names the requester; an older one, the starter.
+  // `Requested by` line names the requester; an older one, the starter. A
+  // caller on GitHub is named without being linked too.
   if (requestedLine) login = requestedLogin;
-  if (login === undefined) return at === lines.length;
+  if (login === undefined || (calledOnGitHub && at === lines.length)) {
+    return at === lines.length;
+  }
   const coAuthor = TAIL_CO_AUTHOR.exec(lines[at + 1] ?? "");
   return (
     at + 2 === lines.length &&

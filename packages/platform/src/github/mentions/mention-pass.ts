@@ -227,7 +227,9 @@ export function createMentionPass(deps: MentionPassDeps) {
     read: Pick<Read, keyof MentionWork | "locale">,
     reply: MentionReply,
     outcome: GitHubMentionOutcome,
-    of: string | null = null,
+    of: { agentId: string | null; sessionId?: string | null } = {
+      agentId: null,
+    },
     names?: readonly string[],
   ): Promise<void> {
     const text = mentionReply(
@@ -235,8 +237,9 @@ export function createMentionPass(deps: MentionPassDeps) {
       read.locale,
       names && { slug: read.slug, names },
     );
-    const agentId = await signedBy(read.mention, of);
-    const answerId = await post(read, text, { agentId, seenBy: null });
+    const agentId = await signedBy(read.mention, of.agentId);
+    const { sessionId = null } = of;
+    const answerId = await post(read, text, { agentId, sessionId });
     await store.settle(read.mention, outcome, { agentId, answerId });
   }
 
@@ -252,7 +255,7 @@ export function createMentionPass(deps: MentionPassDeps) {
     const answerId = await post(read, mentionReply(reason, read.locale), {
       // Which agent it would have been is not theirs to know.
       agentId: null,
-      seenBy: null,
+      sessionId: null,
     });
     return store.settle(read.mention, reason, { agentId, answerId });
   }
@@ -410,12 +413,12 @@ export function createMentionPass(deps: MentionPassDeps) {
       case "busy":
         return wait();
       case "not_permitted":
-        return tell(read, "cannot_work", "failed", agentId);
+        return tell(read, "cannot_work", "failed", to);
       // Looked at anew, as it stands by then.
       default:
         return own === undefined
           ? store.again(mention.id, soon(0))
-          : tell(read, "failed", "failed", agentId);
+          : tell(read, "failed", "failed", to);
     }
   }
 
@@ -456,7 +459,7 @@ export function createMentionPass(deps: MentionPassDeps) {
         case "not_permitted":
           return refuse(read, "no_agent_use", agent.id);
         default:
-          return tell(read, started.outcome, "failed", agent.id);
+          return tell(read, started.outcome, "failed", { agentId: agent.id });
       }
     }
     await store.started(mention, {
@@ -526,6 +529,7 @@ export function createMentionPass(deps: MentionPassDeps) {
     const { mention, api, words } = read;
     const open =
       task?.stands === "open" || task?.stands === "busy" ? task : null;
+    const by = { agentId: agent.id, sessionId: open?.sessionId ?? null };
     let root: BudgetRoot;
     if (open !== null) root = await deps.rootOf(open.sessionId);
     else {
@@ -543,12 +547,12 @@ export function createMentionPass(deps: MentionPassDeps) {
       return store.again(mention.id, soon(FAILED_AGAIN_MS), true);
     }
     if (judgment.outcome === "refused") {
-      return tell(read, "cannot_work", "failed", agent.id);
+      return tell(read, "cannot_work", "failed", by);
     }
     if (judgment.outcome === "undecided") {
       return open !== null
         ? route(read, open, false)
-        : tell(read, "no_answer", "failed", agent.id);
+        : tell(read, "no_answer", "failed", by);
     }
     const { decision } = judgment;
     switch (decision.tool) {
@@ -557,11 +561,11 @@ export function createMentionPass(deps: MentionPassDeps) {
       case "reply": {
         const refused = await deps.checkText({ body: decision.body });
         if (refused !== null) {
-          return tell(read, "no_answer", "failed", agent.id);
+          return tell(read, "no_answer", "failed", by);
         }
         const answerId = await post(read, decision.body, {
+          ...by,
           agentId: await signedBy(mention, agent.id),
-          seenBy: null,
         });
         return store.settle(mention, "answered", {
           agentId: agent.id,
@@ -571,7 +575,7 @@ export function createMentionPass(deps: MentionPassDeps) {
       case "route_to_task":
         return open !== null
           ? route(read, open, decision.asksChange)
-          : tell(read, "no_answer", "failed", agent.id);
+          : tell(read, "no_answer", "failed", by);
       case "spawn_task": {
         const held = holder !== null && holder.stands !== "ended";
         // Work apart from an open task's leaves the pull request with it.
@@ -644,7 +648,7 @@ export function createMentionPass(deps: MentionPassDeps) {
     if (task?.stands === "hidden" && working.length + left.length === 0) {
       return store.settle(mention, "session_hidden", { agentId: task.agentId });
     }
-    if (asksStop) return stop(found, working, left, agent, only);
+    if (asksStop) return stop(found, working, left, { agent, task, only });
     const { words, writers } = found;
     const read: Read = {
       ...found,
@@ -655,8 +659,7 @@ export function createMentionPass(deps: MentionPassDeps) {
     }
     if (chosen.is !== "agent") return askWhich(read, chosen.is, agents);
     if (task?.stands === "stopped") {
-      const { id } = chosen.agent;
-      return tell(read, "session_stopped", "session_stopped", id);
+      return tell(read, "session_stopped", "session_stopped", task);
     }
     return decide(read, chosen.agent, task, holder);
   }
@@ -677,7 +680,7 @@ export function createMentionPass(deps: MentionPassDeps) {
       .filter(({ scope }) => scope === "workspace")
       .map(({ name }) => name);
     const why = is === "unknown" ? "unknown_agent" : "which_agent";
-    return tell(read, why, why, null, names);
+    return tell(read, why, why, undefined, names);
   }
 
   /**
@@ -690,8 +693,16 @@ export function createMentionPass(deps: MentionPassDeps) {
     read: Omit<Read, "later">,
     there: readonly MentionHolder[],
     left: readonly MentionTurnLeft[],
-    agent: NamedAgent | null,
-    only: string | null,
+    {
+      agent,
+      task,
+      only,
+    }: {
+      agent: NamedAgent | null;
+      /** The agent's session there, as it stands. */
+      task: MentionHolder | null;
+      only: string | null;
+    },
   ): Promise<void> {
     const { mention } = read;
     let done = false;
@@ -707,6 +718,9 @@ export function createMentionPass(deps: MentionPassDeps) {
         ({ agentId }) => only === null || agentId === only,
       );
     let earlier = await meant();
+    const work = [...there, ...left, ...earlier].filter(
+      (one) => one.agentId !== null,
+    );
     for (;;) {
       const waiting = earlier.filter(({ state }) => state === "waiting");
       if (waiting.length === 0) break;
@@ -736,14 +750,23 @@ export function createMentionPass(deps: MentionPassDeps) {
       if (stopped === "not_permitted") kept = true;
       if (stopped === "stopped") done = true;
     }
-    const by = agent?.id ?? null;
+    // Whose work it was signs it; the work of several is no one agent's.
+    const [agentId = agent?.id ?? null, ...others] = new Set(
+      work.map((one) => one.agentId),
+    );
+    const own = [...work, ...(task === null ? [] : [task])].find(
+      (one) => one.agentId === agentId && one.sessionId !== null,
+    );
+    const by =
+      others.length > 0
+        ? { agentId: null }
+        : { agentId, sessionId: own?.sessionId ?? null };
     const { onPullRequest } = read.words;
     if (done || (await store.calledOff(mention, only))) {
-      if (kept) return tell(read, "some_stopped", "stopped");
+      if (kept) return tell(read, "some_stopped", "stopped", by);
       if (only !== null) return tell(read, "stopped", "stopped", by);
-      // Of no one agent, so none signs it.
       const all = onPullRequest ? "all_stopped" : "all_stopped_issue";
-      return tell(read, all, "stopped");
+      return tell(read, all, "stopped", by);
     }
     if (kept) return tell(read, "not_stopped", "failed", by);
     const none = onPullRequest ? "nothing_to_stop" : "nothing_to_stop_issue";
@@ -875,20 +898,47 @@ export function createMentionPass(deps: MentionPassDeps) {
     );
   }
 
-  async function workOnce(stopped: () => boolean): Promise<void> {
-    while (!stopped()) {
-      const due = await store.due(AT_ONCE);
+  /** The ones being worked on now. */
+  const inHand = new Set<Promise<void>>();
+
+  /**
+   * Takes up what is due while there is a hand free, waiting for none of it:
+   * a model asked about one comment holds up no other. `done` after each.
+   */
+  async function takeUp(
+    stopped: () => boolean,
+    done: () => void = () => {},
+  ): Promise<void> {
+    while (!stopped() && inHand.size < AT_ONCE) {
+      const due = await store.due(AT_ONCE - inHand.size);
       if (due.length === 0) return;
-      await Promise.all(
-        due.map(async (mention) => {
-          try {
-            await step(mention);
-          } catch (error) {
-            await failed(mention, error);
-          }
-        }),
-      );
+      for (const mention of due) {
+        const one = step(mention)
+          .catch((error: unknown) => failed(mention, error))
+          .catch(passFailed)
+          .then(() => {
+            inHand.delete(one);
+            done();
+          });
+        inHand.add(one);
+      }
     }
+  }
+
+  const passFailed = (error: unknown) =>
+    logger.warn("The pass over calls on GitHub failed", {
+      error: String(error),
+    });
+
+  async function workOnce(stopped: () => boolean): Promise<void> {
+    let ended: boolean;
+    do {
+      ended = false;
+      await takeUp(stopped, () => {
+        ended = true;
+      });
+      if (inHand.size > 0) await Promise.race(inHand);
+    } while (ended || inHand.size > 0);
   }
 
   /**
@@ -980,19 +1030,18 @@ export function createMentionPass(deps: MentionPassDeps) {
     workOnce: (stopped: () => boolean = () => false) => workOnce(stopped),
     confirmOnce,
     start: (): Polling & { wake(): void } => {
-      const every = (run: (stopped: () => boolean) => Promise<void>) =>
-        startPolling(PASS_EVERY_MS, run, (error) =>
-          logger.warn("The pass over calls on GitHub failed", {
-            error: String(error),
-          }),
-        );
-      // Apart: a model asked about one comment holds no turn up.
-      const works = every(workOnce);
-      const confirms = every(confirmOnce);
+      const wake = () => works.wake();
+      const works = startPolling(
+        PASS_EVERY_MS,
+        (stopped) => takeUp(stopped, wake),
+        passFailed,
+      );
+      const confirms = startPolling(PASS_EVERY_MS, confirmOnce, passFailed);
       return {
-        wake: () => works.wake(),
+        wake,
         stop: async () => {
           await Promise.all([works.stop(), confirms.stop()]);
+          await Promise.all(inHand);
         },
       };
     },
