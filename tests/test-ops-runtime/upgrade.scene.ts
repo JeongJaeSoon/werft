@@ -1,0 +1,197 @@
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { Api, bash, e2eEnv, e2eStack, scripted, write } from "../e2e/client.ts";
+import { type Channel, chatIn, setUpChannel } from "./chat.ts";
+
+/**
+ * One point of the upgrade upgrade.sh takes an installation through, named by
+ * UPGRADE_STAGE; what it learned for the next is kept in UPGRADE_STATE.
+ *
+ *   saved     on the release: three sessions are checkpointed, one of them
+ *             with an output file. Two are paused, one just rests
+ *   first     the new control host is up and nobody waited: the resting
+ *             session goes on with its next message
+ *   upgraded  the whole target is up: the output file downloads, its session
+ *             goes on and still has it, and a mention and a new session are
+ *             answered
+ *   back      the release again: the session the target never ran goes on,
+ *             the output file still downloads, and a mention is answered
+ */
+const stages = ["saved", "first", "upgraded", "back"] as const;
+const stage = stages.find((one) => one === process.env.UPGRADE_STAGE);
+const statePath = process.env.UPGRADE_STATE;
+const slackUrl = process.env.E2E_SLACK_URL;
+if (!stage || !statePath || !slackUrl)
+  throw new Error(
+    "UPGRADE_STAGE, UPGRADE_STATE and E2E_SLACK_URL are set by tests/test-ops-runtime/upgrade.sh",
+  );
+
+/** A session with the script ids of its turns, oldest first. */
+type Kept = { id: string; scripts: string[] };
+type State = {
+  channel: Channel;
+  sessions: Record<"report" | "resting" | "untouched", Kept>;
+};
+const FILE = "out/report.md";
+const TEXT = "written before the upgrade";
+const TIMEOUT = 420_000;
+
+if (stage === "saved") {
+  const { accept_url: link } = JSON.parse(
+    readFileSync(process.env.UPGRADE_SETUP_LINK ?? "", "utf8"),
+  ) as { accept_url: string };
+  process.env.E2E_SETUP_TOKEN = link.replace(/^.*#setup=/, "");
+  // Its connection is what the agents of e2eStack run on.
+  const channel = await setUpChannel(e2eEnv().apiUrl, slackUrl);
+  writeFileSync(statePath, JSON.stringify({ channel }));
+}
+const state = JSON.parse(readFileSync(statePath, "utf8")) as State;
+const env = await e2eStack({ recover: false });
+const api = new Api(env);
+const { mention, answered } = chatIn(slackUrl, () => state.channel);
+
+async function completed(id: string, turnId: string) {
+  expect((await api.settleAllowing(id, turnId)).status).toBe("completed");
+  await api.sessionUntil(
+    id,
+    `checkpoints turn ${turnId}`,
+    (s) => s.durability.last_checkpointed_turn_id === turnId,
+  );
+}
+
+/** A new session whose first turn is done and checkpointed. */
+async function newSession(name: string, steps: ReturnType<typeof bash>[] = []) {
+  const script = `upgrade-${name}-1`;
+  const created = await api.createSession(
+    scripted(script, steps, "done"),
+    undefined,
+    null,
+  );
+  expect(created.status).toBe(201);
+  const id = created.body.session_id;
+  await completed(id, "1");
+  return { id, scripts: [script] };
+}
+
+async function control(id: string, operation: "pause" | "resume", to: string) {
+  const sent = await api.control(id, operation, {
+    expected_revision: (await api.session(id)).revision,
+    ...(operation === "pause" ? { reason: "upgrade rehearsal" } : {}),
+  });
+  expect(sent.status).toBe(202);
+  await api.sessionUntil(id, `is ${to}`, (s) => s.admission_state === to);
+}
+
+/** The next turn completes, and the model is sent the ones before it. */
+async function goesOn(
+  session: Kept,
+  name: string,
+  steps: ReturnType<typeof bash>[] = [],
+) {
+  const script = `upgrade-${name}-${session.scripts.length + 1}`;
+  const { turn_id: turn } = await api.send(
+    session.id,
+    scripted(script, steps, "done"),
+  );
+  await completed(session.id, turn);
+  const [call] = await api.modelCalls(script);
+  for (const earlier of session.scripts)
+    expect(call?.history).toContain(earlier);
+  session.scripts.push(script);
+  return turn;
+}
+
+async function expectReport(id: string) {
+  const { items } = await api.expect<{ items: { path: string }[] }>(
+    200,
+    "GET",
+    `/v1/sessions/${id}/outputs`,
+  );
+  expect(items.map(({ path }) => path)).toContain(FILE);
+  const file = await fetch(
+    `${env.apiUrl}/v1/sessions/${id}/outputs/${encodeURIComponent(FILE)}`,
+    { headers: { authorization: `Bearer ${env.apiKey}` } },
+  );
+  expect({ status: file.status, text: await file.text() }).toEqual({
+    status: 200,
+    text: TEXT,
+  });
+}
+
+async function expectAnswered(id: string) {
+  await answered(id, await mention(id));
+}
+
+if (stage === "saved")
+  test(
+    "sessions are saved on the release, one with an output file",
+    async () => {
+      const report = await newSession("report", [
+        write(`/workspace/${FILE}`, TEXT),
+      ]);
+      await expectReport(report.id);
+      const untouched = await newSession("untouched");
+      for (const { id } of [report, untouched])
+        await control(id, "pause", "paused");
+      const resting = await newSession("resting");
+      await expectAnswered("before");
+      state.sessions = { report, resting, untouched };
+    },
+    TIMEOUT,
+  );
+
+if (stage === "first")
+  test(
+    "the first message after the control host's upgrade goes on",
+    async () => {
+      await goesOn(state.sessions.resting, "resting");
+    },
+    TIMEOUT,
+  );
+
+if (stage === "upgraded") {
+  test(
+    "a session saved before the upgrade goes on with its file",
+    async () => {
+      const { report } = state.sessions;
+      await expectReport(report.id);
+      await control(report.id, "resume", "active");
+      const turn = await goesOn(report, "report", [
+        bash(`grep -qx '${TEXT}' /workspace/${FILE} && echo still-there`),
+      ]);
+      const results = await api.events(
+        report.id,
+        ({ event, data }) => event === "tool_result" && data.turn_id === turn,
+      );
+      expect(JSON.stringify(results)).toContain("still-there");
+      await expectReport(report.id);
+    },
+    TIMEOUT,
+  );
+  test(
+    "a new session and a mention are answered",
+    async () => {
+      await newSession("new");
+      await expectAnswered("upgraded");
+    },
+    TIMEOUT,
+  );
+}
+
+if (stage === "back")
+  test(
+    "after the rollback a saved session goes on, and the file and a mention are there",
+    async () => {
+      const { report, untouched } = state.sessions;
+      await control(untouched.id, "resume", "active");
+      await goesOn(untouched, "untouched");
+      await expectReport(report.id);
+      await expectAnswered("back");
+    },
+    TIMEOUT,
+  );
+
+test("what the next stage needs is kept", () => {
+  expect(state.sessions).toBeDefined();
+  writeFileSync(statePath, JSON.stringify(state));
+});

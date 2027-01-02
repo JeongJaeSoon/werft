@@ -8,10 +8,13 @@
 # With FROM_RELEASE it installs a published release instead and upgrades it
 # to this checkout by the docs' procedure.
 #
+# The `compose` job takes a single-server installation of the release through
+# the same: tests/test-ops-runtime/upgrade.sh.
+#
 # Runs nightly both ways (from the release before, and on one build), on
 # demand, and on the main push of a release heading from the release before:
 # release-auto.sh k8s-upgrade holds the release to that pass. A failure opens
-# or updates an issue.
+# or updates an issue, and main-failure.yml tells of a night that did not run.
 name: K8s upgrade
 
 on:
@@ -31,6 +34,15 @@ on:
         description: 'conversation runtimes the upgrade from a release ends on; 1 leaves a gap while the one is replaced'
         required: false
         default: '2'
+      installation:
+        description: 'which installation to upgrade'
+        type: choice
+        options: [both, kubernetes, compose]
+        default: both
+      compose_target:
+        description: 'the commit the Compose installation is upgraded to; empty: this one'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -85,7 +97,7 @@ jobs:
 
   upgrade:
     needs: plan
-    if: needs.plan.outputs.from != ''
+    if: needs.plan.outputs.from != '' && inputs.installation != 'compose'
     strategy:
       fail-fast: false
       matrix:
@@ -146,13 +158,59 @@ jobs:
         name: Nothing pulled from Docker Hub
         run: .github/scripts/assert-no-docker-hub-images.sh docker
 
+  # The same upgrade of a single-server installation, from the release's bundle.
+  compose:
+    needs: plan
+    if: needs.plan.outputs.from != '' && fromJSON(needs.plan.outputs.from)[0] != 'none' && inputs.installation != 'kubernetes'
+    name: compose upgrade from ${{ fromJSON(needs.plan.outputs.from || '[""]')[0] }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      # The release's commit and compose_target are checked out from it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/registry-mirror
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/image-cache
+      - if: inputs.compose_target != ''
+        env:
+          COMMIT: ${{ inputs.compose_target }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/target" "$COMMIT"
+          cd "$RUNNER_TEMP/target"
+          scripts/bun-install.sh --frozen-lockfile
+          echo "UPGRADE_TARGET=$RUNNER_TEMP/target" >>"$GITHUB_ENV"
+      - name: tests/test-ops-runtime/upgrade.sh
+        env:
+          BUILDKIT_SYNTAX: docker/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+          IMAGE_CACHE_ARCH: amd64
+          UPGRADE_FROM: ${{ fromJSON(needs.plan.outputs.from)[0] }}
+          SCENE_OUT: ${{ runner.temp }}/compose-upgrade
+        run: tests/test-ops-runtime/upgrade.sh
+      - if: '!cancelled()'
+        name: Nothing pulled from Docker Hub
+        run: .github/scripts/assert-no-docker-hub-images.sh docker
+      # Public, as the evidence above: the logger masks secrets, and every
+      # credential of this installation is made for the run and gone with it.
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compose-upgrade-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/compose-upgrade
+          if-no-files-found: ignore
+          retention-days: 7
+
   # A job of its own, not a last step: a job timeout cancels every step left
   # in that job, so only another job still sees a run that hung. A green
-  # night closes the issue; another green run may have taken one path of the two.
+  # night closes the issue; another green run may have taken one path of them.
+  # upgrade-rehearsal-missing.sh takes this job's success for "the night was told".
   report:
-    needs: [plan, upgrade]
-    # A main push that is no release skips upgrade, and that is no failure.
-    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))
+    needs: [plan, upgrade, compose]
+    # A main push that is no release skips both, and that is no failure.
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || needs.plan.result != 'success' || contains(fromJSON('["failure","cancelled"]'), needs.upgrade.result) || contains(fromJSON('["failure","cancelled"]'), needs.compose.result))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.
@@ -165,14 +223,23 @@ jobs:
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.plan.result != 'success' && format('plan {0}', needs.plan.result) || needs.upgrade.result }}
+          PLAN: ${{ needs.plan.result != 'success' && format('plan {0}', needs.plan.result) || '' }}
+          KIND_RESULT: ${{ needs.upgrade.result }}
+          COMPOSE_RESULT: ${{ needs.compose.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          KIND_RESULT=${PLAN:-$KIND_RESULT}
+          COMPOSE_RESULT=${PLAN:-$COMPOSE_RESULT}
           {
             echo "<!-- ci-k8s-upgrade-failure -->"
-            echo "helm upgrade and rollback with sessions alive, on kind ended \`${RESULT}\` on \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\` (${GITHUB_EVENT_NAME}, [run ${GITHUB_RUN_ID}](${RUN_URL}))."
+            echo "The upgrade from the last release and back, with sessions saved, ended \`${KIND_RESULT}\` on kind and \`${COMPOSE_RESULT}\` on compose, on \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\` (${GITHUB_EVENT_NAME}, [run ${GITHUB_RUN_ID}](${RUN_URL}))."
             echo
-            echo "Reproduce with \`deploy/kind/upgrade.sh\`."
+            echo "Reproduce with \`gh workflow run k8s-upgrade.yml --ref <branch>\`."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh "$RESULT" ci-k8s-upgrade-failure \
-            "CI: K8s upgrade failed (nightly)" body.md
+          # Sorted, `success` comes last: a pass does not close the issue the
+          # other's failure would reopen.
+          printf '%s|%s\n' "$KIND_RESULT" kubernetes "$COMPOSE_RESULT" compose | sort | while IFS='|' read -r result check; do
+            if [ "$GITHUB_EVENT_NAME" != schedule ] && [[ "$result" =~ ^(success|skipped)$ ]]; then continue; fi
+            .github/scripts/upsert-ci-issue.sh "$result" ci-k8s-upgrade-failure \
+              "CI: the upgrade from the last release failed" body.md "$check"
+          done

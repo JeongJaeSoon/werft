@@ -1800,7 +1800,11 @@ test("a push run of CI or Images on main brings its issue up to date", () => {
     workflow_dispatch: null,
   });
   expect(permissions).toEqual({ contents: "read" });
-  expect(Object.keys(jobs)).toEqual(["report", "daily-suites"]);
+  expect(Object.keys(jobs)).toEqual([
+    "report",
+    "daily-suites",
+    "upgrade-rehearsal",
+  ]);
   const report = jobs.report;
   // A green run clears what failed before. A cancelled push run counts too: a
   // job may have failed before it was cancelled.
@@ -1835,6 +1839,80 @@ test("a push run of CI or Images on main brings its issue up to date", () => {
   expect(daily?.steps.at(-1)?.run).toBe(
     ".github/scripts/daily-suite-failures.sh",
   );
+
+  // Nor does a night that GitHub never started fire one.
+  const rehearsal = jobs["upgrade-rehearsal"];
+  expect(rehearsal?.if).toBe(daily?.if);
+  expect(rehearsal?.permissions).toEqual({
+    actions: "read",
+    contents: "read",
+    issues: "write",
+  });
+  expect(rehearsal?.steps.at(-1)?.run).toBe(
+    ".github/scripts/upgrade-rehearsal-missing.sh",
+  );
+});
+
+test("k8s-upgrade.yml's report tells each installation apart", () => {
+  const { jobs } = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "../.github/workflows/k8s-upgrade.yml"),
+      "utf8",
+    ),
+  ) as { jobs: Record<string, Job> };
+  // upgrade-rehearsal-missing.sh looks for this job by its name.
+  const run = jobs.report?.steps.at(-1)?.run ?? "exit 64";
+  const told = (env: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), "upgrade-report-"));
+    try {
+      mkdirSync(join(dir, ".github/scripts"), { recursive: true });
+      writeFileSync(
+        join(dir, ".github/scripts/upsert-ci-issue.sh"),
+        '#!/bin/sh\necho "$1: $5"\n',
+        { mode: 0o755 },
+      );
+      const { stdout, exitCode } = Bun.spawnSync(
+        ["bash", "-euo", "pipefail", "-c", run],
+        {
+          cwd: dir,
+          env: {
+            PATH: process.env.PATH,
+            GITHUB_EVENT_NAME: "schedule",
+            GITHUB_REF_NAME: "main",
+            GITHUB_SHA: "0",
+            GITHUB_RUN_ID: "1",
+            RUN_URL: "",
+            PLAN: "",
+            ...env,
+          },
+        },
+      );
+      expect(exitCode).toBe(0);
+      return stdout.toString().trim().split("\n").filter(Boolean);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  };
+  // The pass comes last, and does not hide the failure.
+  expect(told({ KIND_RESULT: "success", COMPOSE_RESULT: "failure" })).toEqual([
+    "failure: compose",
+    "success: kubernetes",
+  ]);
+  expect(
+    told({
+      PLAN: "plan failure",
+      KIND_RESULT: "skipped",
+      COMPOSE_RESULT: "skipped",
+    }),
+  ).toEqual(["plan failure: compose", "plan failure: kubernetes"]);
+  // Another run may have taken one path only: its pass closes nothing.
+  expect(
+    told({
+      GITHUB_EVENT_NAME: "push",
+      KIND_RESULT: "success",
+      COMPOSE_RESULT: "cancelled",
+    }),
+  ).toEqual(["cancelled: compose"]);
 });
 
 describe("the daily suite runs", () => {

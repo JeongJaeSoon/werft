@@ -459,6 +459,57 @@ describe("main-run-issue.sh", () => {
   }, 30_000);
 });
 
+describe("upgrade-rehearsal-missing.sh", () => {
+  /** What the nights of the last day came to, newest first. */
+  const look = (
+    id: number,
+    ...nights: { id: number; status?: string; report?: string }[]
+  ) =>
+    script(
+      [join(root, ".github/scripts/upgrade-rehearsal-missing.sh")],
+      { GITHUB_RUN_ID: String(id), GITHUB_RUN_ATTEMPT: "1" },
+      Object.assign(
+        {
+          "repos/octo/repo/actions/workflows/k8s-upgrade.yml/runs?event=schedule&branch=main&created=%3E%3D":
+            {
+              workflow_runs: nights.map(({ id, status = "completed" }) => ({
+                id,
+                status,
+              })),
+            },
+        },
+        ...nights.map(({ id, report }) => ({
+          [`repos/octo/repo/actions/runs/${id}/jobs`]: {
+            jobs: [
+              { name: "compose upgrade from v0.1.0", conclusion: "failure" },
+              ...(report ? [{ name: "report", conclusion: report }] : []),
+            ],
+          },
+        })),
+      ),
+    );
+
+  test("a night that never ran or never reported opens the issue, and the next that did closes it", () => {
+    // It told its failure itself: nothing is missing.
+    expect(look(11, { id: 1, report: "success" })).toMatchObject({ code: 0 });
+    expect(issues()).toEqual([]);
+    expect(look(12)).toMatchObject({ code: 0 });
+    expect(issues()).toMatchObject([
+      { state: "OPEN", label: "ci-k8s-upgrade-failure" },
+    ]);
+    look(13, { id: 2, status: "in_progress" });
+    expect(table(issues()[0])).toEqual([
+      ["a run every night", "**failing**", "1", "12", "12"],
+    ]);
+    look(14, { id: 2, report: "cancelled" });
+    expect(table(issues()[0])).toEqual([
+      ["a run every night", "**failing**", "2", "12", "14"],
+    ]);
+    look(15, { id: 3 }, { id: 2, report: "success" });
+    expect(issues()).toMatchObject([{ state: "CLOSED" }]);
+  }, 30_000);
+});
+
 describe("daily-suite-failures.sh", () => {
   type Daily = {
     id: number;
