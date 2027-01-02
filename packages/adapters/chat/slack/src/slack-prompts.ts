@@ -434,7 +434,8 @@ export const consoleLink = (label: string, linkUrl: string | undefined) =>
  * the first line says; what may remain is added whatever the reason.
  * `reachedOutside`: the turn may have done something outside, which whoever
  * goes on from it is told is looked for first.
- * `answered`: the turn had given its answer, and only its save was lost.
+ * `answered`: the turn had given its answer, and only its save was lost; the
+ * thread has the answer above the notice, or it is on the web alone.
  */
 export function slackOwnershipLostNotice(input: {
   locale: UserLocale;
@@ -444,11 +445,24 @@ export function slackOwnershipLostNotice(input: {
   linkUrl?: string;
   gaveUp?: boolean;
   reachedOutside?: boolean;
-  answered?: boolean;
+  answered?: "above" | "on_web";
 }): SlackSaid & { blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
+  const between = input.locale === "ja" ? "" : " ";
+  const web = consoleLink(
+    SLACK_PROMPT_MESSAGES[input.locale].link,
+    input.linkUrl,
+  );
   const own = input.answered
-    ? { said: copy.answeredUnsaved, note: copy.answeredUnsavedNote }
+    ? {
+        said: copy.answeredUnsaved,
+        note: [
+          ...(input.answered === "on_web" && web.length > 0
+            ? [copy.answeredOnWeb]
+            : []),
+          copy.answeredUnsavedNote,
+        ].join(between),
+      }
     : slackCutOffWords(input.locale, input.reason);
   const gaveUp = input.gaveUp && !input.answered;
   const value: SlackInteractionValue = {
@@ -457,21 +471,22 @@ export function slackOwnershipLostNotice(input: {
   };
   const elements = [
     button(
-      copy.ownershipLostContinue,
+      input.answered ? copy.answeredUnsavedAgain : copy.ownershipLostContinue,
       SLACK_INTERACTION_ACTIONS.turnContinue,
       JSON.stringify(value),
-      "primary",
+      input.answered ? undefined : "primary",
     ),
-    ...consoleLink(SLACK_PROMPT_MESSAGES[input.locale].link, input.linkUrl),
+    ...web,
   ];
   const said = gaveUp ? copy.cutTurnGaveUp : (own?.said ?? copy.ownershipLost);
   const left = gaveUp ? copy.workerGoneNote : (own?.note ?? "");
+  const outside = SLACK_CUT_TURN_OUTSIDE[input.locale];
   const note = !input.reachedOutside
     ? left
     : left === ""
-      ? SLACK_CUT_TURN_OUTSIDE[input.locale].alone
-      : [left, SLACK_CUT_TURN_OUTSIDE[input.locale].afterNote].join(
-          input.locale === "ja" ? "" : " ",
+      ? outside.alone
+      : [left, input.answered ? outside.afterAgain : outside.afterNote].join(
+          between,
         );
   const tells = input.answered
     ? "answeredUnsaved"

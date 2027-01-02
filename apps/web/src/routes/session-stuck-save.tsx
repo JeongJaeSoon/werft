@@ -38,26 +38,47 @@ export function SessionStuckSave({
     session.controllable !== false &&
     session.available_actions?.includes("terminate") === true;
   const cause = session.durability.checkpoint_pending_cause?.kind;
+  const storage = cause === undefined || STORAGE.has(cause);
+  // Nothing of a run whose record lost a part can be saved any more, and a
+  // workspace too large to save is not tried again.
+  const retries = attention.reason !== "mirror_error" && cause !== "too_large";
+  const now = closes
+    ? ends
+      ? t("session.stuck.end", { action: t("session.control.terminate") })
+      : null
+    : stops
+      ? t("session.stuck.stop", { action: t("session.estop.action") })
+      : null;
+  // At most three sentences: people stop reading a longer band.
   const said = [
     t(closes ? "session.stuck.close" : "session.stuck.pause"),
-    cause === "program_running" ? t("session.stuck.program") : null,
-    // Nothing of a run whose record lost a part can be saved any more, and a
-    // workspace too large to save is not tried again.
-    attention.reason === "mirror_error" || cause === "too_large"
-      ? null
-      : t("session.stuck.retrying"),
-    !stops
-      ? t("session.stuck.tellOwner")
-      : cause === undefined || STORAGE.has(cause)
-        ? t("session.stuck.storage")
-        : null,
-    closes
-      ? ends
-        ? t("session.stuck.end", { action: t("session.control.terminate") })
-        : null
-      : stops
-        ? t("session.stuck.stop", { action: t("session.estop.action") })
-        : null,
+    ...(!retries
+      ? [
+          !stops
+            ? t("session.stuck.tellOwner")
+            : storage
+              ? t("session.stuck.storage")
+              : null,
+        ]
+      : cause === "program_running"
+        ? [
+            t(
+              closes
+                ? "session.stuck.closeProgram"
+                : "session.stuck.pauseProgram",
+            ),
+            stops || now !== null ? null : t("session.stuck.tellOwner"),
+          ]
+        : [
+            t(
+              !stops
+                ? "session.stuck.retryingTellOwner"
+                : storage
+                  ? "session.stuck.retryingStorage"
+                  : "session.stuck.retrying",
+            ),
+          ]),
+    now,
   ];
   return (
     <Alert variant="amber" role="status" data-status="session-stuck-save">

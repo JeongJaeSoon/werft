@@ -75,25 +75,24 @@ async function said(
 describe("저장하지 못해 끝나지 않는 일시 정지와 닫기", () => {
   test("일시 정지: 오너에게는 저장 공간을 보라고 하고, 긴급 정지하면 무엇이 남지 않는지 말한다", async () => {
     expect(await said(pausing())).toBe(
-      "작업을 저장하지 못해 일시 정지가 끝나지 않고 있습니다. 저장은 계속 다시 시도합니다. 서버의 저장 공간을 확인해 보세요. 기다릴 수 없으면 [긴급 정지]로 바로 멈출 수 있습니다. 그러면 마지막으로 저장한 뒤에 바꾼 파일과 나눈 이야기는 에이전트에게 남지 않습니다.",
+      "작업을 저장하지 못해 일시 정지가 끝나지 않고 있습니다. 저장은 계속 다시 시도하니, 서버의 저장 공간을 확인해 보세요. 기다릴 수 없으면 [긴급 정지]로 바로 멈출 수 있지만, 마지막으로 저장한 뒤에 바뀐 파일과 대화는 에이전트에게 남지 않습니다.",
     );
   });
 
   test("일시 정지: 긴급 정지할 수 없는 사람에게는 권하지 않고 오너에게 알리라고 한다", async () => {
     expect(await said(pausing(), memberMe())).toBe(
-      "작업을 저장하지 못해 일시 정지가 끝나지 않고 있습니다. 저장은 계속 다시 시도합니다. 계속 이러면 오너에게 알려 주세요.",
+      "작업을 저장하지 못해 일시 정지가 끝나지 않고 있습니다. 저장은 계속 다시 시도하지만, 오래 걸리면 오너에게 알려 주세요.",
     );
   });
 
   test("닫기: 메뉴에 있는 [세션 종료]를 말하고, 없는 [긴급 정지]는 오너에게도 말하지 않는다", async () => {
     const close = "작업을 저장하지 못해 세션을 닫지 못하고 있습니다.";
     const end =
-      "기다릴 수 없으면 [세션 종료]로 바로 닫을 수 있습니다. 그러면 마지막으로 저장한 뒤에 바꾼 파일은 남지 않을 수 있습니다.";
-    const retrying = "저장은 계속 다시 시도합니다.";
+      "기다릴 수 없으면 [세션 종료]로 바로 닫을 수 있지만, 마지막으로 저장한 뒤에 바뀐 파일은 남지 않을 수 있습니다.";
     expect(await said(closing())).toBe(
-      `${close} ${retrying} 서버의 저장 공간을 확인해 보세요. ${end}`,
+      `${close} 저장은 계속 다시 시도하니, 서버의 저장 공간을 확인해 보세요. ${end}`,
     );
-    const member = `${close} ${retrying} 계속 이러면 오너에게 알려 주세요.`;
+    const member = `${close} 저장은 계속 다시 시도하지만, 오래 걸리면 오너에게 알려 주세요.`;
     expect(await said(closing(), memberMe())).toBe(`${member} ${end}`);
     // Who may not end it is told of no button.
     expect(await said(closing({ controllable: false }), memberMe())).toBe(
@@ -119,14 +118,32 @@ describe("저장하지 못해 끝나지 않는 일시 정지와 닫기", () => {
 
   test("켜 둔 프로그램 때문이면 그렇다고 하고, 저장 공간을 보라고 하지 않는다", async () => {
     const program =
-      "작업을 저장하지 못해 일시 정지가 끝나지 않고 있습니다. 에이전트가 켜 둔 프로그램이 아직 돌고 있습니다. 그 프로그램이 끝나야 저장됩니다. 저장은 계속 다시 시도합니다.";
+      "작업을 저장하지 못해 일시 정지가 끝나지 않고 있습니다. 에이전트가 켜 둔 프로그램이 끝나면 저장되고 멈춥니다.";
     const session = pausing(held("program_running"));
     expect(await said(session)).toBe(
-      `${program} 기다릴 수 없으면 [긴급 정지]로 바로 멈출 수 있습니다. 그러면 마지막으로 저장한 뒤에 바꾼 파일과 나눈 이야기는 에이전트에게 남지 않습니다.`,
+      `${program} 기다릴 수 없으면 [긴급 정지]로 바로 멈출 수 있지만, 마지막으로 저장한 뒤에 바뀐 파일과 대화는 에이전트에게 남지 않습니다.`,
     );
     expect(await said(session, memberMe())).toBe(
       `${program} 계속 이러면 오너에게 알려 주세요.`,
     );
+  });
+
+  test("켜 둔 프로그램 때문에 닫지 못할 때도 같고, 닫을 수 없는 사람만 오너에게 알리라고 한다", async () => {
+    const program =
+      "작업을 저장하지 못해 세션을 닫지 못하고 있습니다. 에이전트가 켜 둔 프로그램이 끝나면 저장되고 닫힙니다.";
+    const session = closing(held("program_running"));
+    expect(await said(session, memberMe())).toBe(
+      `${program} 기다릴 수 없으면 [세션 종료]로 바로 닫을 수 있지만, 마지막으로 저장한 뒤에 바뀐 파일은 남지 않을 수 있습니다.`,
+    );
+    expect(await said({ ...session, available_actions: [] }, memberMe())).toBe(
+      `${program} 계속 이러면 오너에게 알려 주세요.`,
+    );
+  });
+
+  test("잃은 기록이 있으면, 켜 둔 프로그램이 끝나도 저장된다고 하지 않는다", async () => {
+    expect(
+      await said(pausing(held("program_running"), "mirror_error")),
+    ).not.toContain("저장되고");
   });
 
   test("저장 공간은 까닭이 거기 있거나 모를 때만 말한다", async () => {
@@ -143,7 +160,7 @@ describe("저장하지 못해 끝나지 않는 일시 정지와 닫기", () => {
 
   test("일본어는 문장 사이를 띄우지 않는다", async () => {
     expect(await said(pausing(), memberMe(), "ja")).toBe(
-      "作業を保存できず、一時停止が完了していません。保存は引き続き再試行します。続くようならオーナーに知らせてください。",
+      "作業を保存できず、一時停止が完了していません。保存は引き続き再試行しますが、続くようならオーナーに知らせてください。",
     );
   });
 

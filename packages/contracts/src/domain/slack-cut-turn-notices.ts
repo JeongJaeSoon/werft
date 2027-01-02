@@ -31,7 +31,11 @@ const ko = {
   // The button under it runs the request again.
   answeredUnsaved: "답은 나왔지만 작업 기록을 저장하지 못했습니다.",
   answeredUnsavedNote:
-    "이 답에서 말한 파일이나 바뀐 파일은 남지 않았을 수 있습니다. 이어서 하면 이 요청을 처음부터 다시 합니다.",
+    "이 답에서 말한 파일이나 바뀐 파일은 남지 않았을 수 있습니다. 다시 하면 이 요청을 처음부터 다시 합니다.",
+  // Before the note where the thread does not get the answer itself, by the
+  // button that opens the session.
+  answeredOnWeb: "답은 웹에서 볼 수 있습니다.",
+  answeredUnsavedAgain: "처음부터 다시 하기",
   // Whose routine's run was cut off, after the routine's name.
   cutRoutineOfGuest: "게스트가 마지막으로 저장한 루틴의 작업이에요",
   cutRoutineUnconfirmed:
@@ -78,7 +82,9 @@ export const SLACK_CUT_TURN_NOTICES: Record<
       "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
     answeredUnsaved: "回答は出ましたが、作業の記録を保存できませんでした。",
     answeredUnsavedNote:
-      "この回答で触れたファイルや変更したファイルは残っていない場合があります。続けると、この依頼を最初からやり直します。",
+      "この回答で触れたファイルや変更したファイルは残っていない場合があります。やり直すと、この依頼を最初から実行します。",
+    answeredOnWeb: "回答はウェブで確認できます。",
+    answeredUnsavedAgain: "最初からやり直す",
     cutRoutineOfGuest: "ゲストが最後に保存したルーティンの作業です",
     cutRoutineUnconfirmed:
       "メンバーと確認できていない人が最後に保存したルーティンの作業です",
@@ -115,7 +121,9 @@ export const SLACK_CUT_TURN_NOTICES: Record<
       "The turn was cut off, and trying again did not get it going.",
     answeredUnsaved: "The answer came, but the work behind it wasn't saved.",
     answeredUnsavedNote:
-      "Files it names or changed may not have been kept. Continuing runs this request again from the start.",
+      "Files it names or changed may not have been kept. Running it again starts this request from the beginning.",
+    answeredOnWeb: "You can read the answer on the web.",
+    answeredUnsavedAgain: "Run again",
     cutRoutineOfGuest: "Work of a routine a guest last saved",
     cutRoutineUnconfirmed:
       "Work of a routine last saved by someone not confirmed to be a member",

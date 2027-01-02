@@ -4206,8 +4206,8 @@ describe("a turn its worker's lost lease cut off", () => {
   };
 
   /** The card over the message box, whose one answer goes on with the work. */
-  const card = async () =>
-    (await screen.findByRole("button", CONTINUE)).closest(
+  const card = async (name = CONTINUE.name) =>
+    (await screen.findByRole("button", { name })).closest(
       "[data-slot='request-notice']",
     ) as HTMLElement;
 
@@ -4256,11 +4256,13 @@ describe("a turn its worker's lost lease cut off", () => {
     const said = "답은 나왔지만 작업 기록을 저장하지 못했습니다.";
     const files =
       "이 답에서 말한 파일이나 바뀐 파일은 남지 않았을 수 있습니다.";
-    const again = "이어서 하면 이 요청을 처음부터 다시 합니다.";
+    const again = "다시 하면 이 요청을 처음부터 다시 합니다.";
     for (const terminal_reason of ["worker_gone", "storage_unavailable"]) {
       const cut = { ...lost, terminal_reason, answer_not_saved: true };
       render(() => [cut], undefined, cutSession);
-      const asks = await card();
+      const asks = await card("처음부터 다시 하기");
+      expect(screen.queryByRole("button", CONTINUE)).toBeNull();
+      screen.getByText("이 단계 처음부터 다시 하기");
       expect(within(asks).getByText(said)).toBeTruthy();
       expect(within(asks).getByText(`${files} ${again}`)).toBeTruthy();
       expect(asks.textContent).not.toContain(GONE);

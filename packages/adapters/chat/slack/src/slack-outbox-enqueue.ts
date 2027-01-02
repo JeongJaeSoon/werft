@@ -852,7 +852,9 @@ export async function enqueueSlackTurnAnswers(deps: {
               turnId: turn.turnId,
               reason: turn.terminalReason,
               ...(turn.cutTurnRetry === "gave_up" ? { gaveUp: true } : {}),
-              ...(answered ? { answered: true } : {}),
+              ...(answered
+                ? { answered: lateAnswer === "" ? "on_web" : "above" }
+                : {}),
               ...(turn.reachedOutside ? { reachedOutside: true } : {}),
               ...(link_url === undefined ? {} : { linkUrl: link_url }),
             }),

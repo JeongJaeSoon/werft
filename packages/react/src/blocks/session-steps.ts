@@ -68,7 +68,11 @@ export function cutTurnNotes(
       ? ["session.event.answeredUnsavedAgain" as const]
       : []),
     ...(turn.may_have_reached_outside && goesOn
-      ? ["session.event.cutTurnOutsideNote" as const]
+      ? [
+          answered
+            ? ("session.event.answeredUnsavedOutside" as const)
+            : ("session.event.cutTurnOutsideNote" as const),
+        ]
       : []),
   ];
   return notes.map((note) => t(note)).join(locale === "ja" ? "" : " ");

@@ -7,14 +7,20 @@ export const sessionEmergencyStopKo = {
     "작업을 저장하지 못해 일시 정지가 끝나지 않고 있습니다.",
   "session.stuck.close": "작업을 저장하지 못해 세션을 닫지 못하고 있습니다.",
   "session.stuck.retrying": "저장은 계속 다시 시도합니다.",
-  "session.stuck.program":
-    "에이전트가 켜 둔 프로그램이 아직 돌고 있습니다. 그 프로그램이 끝나야 저장됩니다.",
+  "session.stuck.retryingStorage":
+    "저장은 계속 다시 시도하니, 서버의 저장 공간을 확인해 보세요.",
+  "session.stuck.retryingTellOwner":
+    "저장은 계속 다시 시도하지만, 오래 걸리면 오너에게 알려 주세요.",
+  "session.stuck.pauseProgram":
+    "에이전트가 켜 둔 프로그램이 끝나면 저장되고 멈춥니다.",
+  "session.stuck.closeProgram":
+    "에이전트가 켜 둔 프로그램이 끝나면 저장되고 닫힙니다.",
   "session.stuck.storage": "서버의 저장 공간을 확인해 보세요.",
   "session.stuck.tellOwner": "계속 이러면 오너에게 알려 주세요.",
   "session.stuck.stop":
-    "기다릴 수 없으면 [{action}]로 바로 멈출 수 있습니다. 그러면 마지막으로 저장한 뒤에 바꾼 파일과 나눈 이야기는 에이전트에게 남지 않습니다.",
+    "기다릴 수 없으면 [{action}]로 바로 멈출 수 있지만, 마지막으로 저장한 뒤에 바뀐 파일과 대화는 에이전트에게 남지 않습니다.",
   "session.stuck.end":
-    "기다릴 수 없으면 [{action}]로 바로 닫을 수 있습니다. 그러면 마지막으로 저장한 뒤에 바꾼 파일은 남지 않을 수 있습니다.",
+    "기다릴 수 없으면 [{action}]로 바로 닫을 수 있지만, 마지막으로 저장한 뒤에 바뀐 파일은 남지 않을 수 있습니다.",
   "session.estop.action": "긴급 정지",
   "session.estop.title": "이 세션 긴급 정지: {name}",
   "session.estop.what":
@@ -76,14 +82,20 @@ export const sessionEmergencyStopEn: Record<
   "session.stuck.close":
     "The session is not closing because the work could not be saved.",
   "session.stuck.retrying": "Saving keeps being tried again.",
-  "session.stuck.program":
-    "A program the agent started is still running. The work is saved only once that program ends.",
+  "session.stuck.retryingStorage":
+    "Saving keeps being tried again, so check the storage space on the server.",
+  "session.stuck.retryingTellOwner":
+    "Saving keeps being tried again; if this goes on, tell an owner.",
+  "session.stuck.pauseProgram":
+    "It is saved and pauses once the program the agent left running ends.",
+  "session.stuck.closeProgram":
+    "It is saved and closes once the program the agent left running ends.",
   "session.stuck.storage": "Check the storage space on the server.",
   "session.stuck.tellOwner": "If this goes on, tell an owner.",
   "session.stuck.stop":
-    "If you cannot wait, [{action}] stops it at once. The agent then keeps none of the files changed or words exchanged after the last save.",
+    "If you cannot wait, [{action}] stops it at once, but the agent will not have the files changed or the conversation since the last save.",
   "session.stuck.end":
-    "If you cannot wait, [{action}] closes it at once. Files changed after the last save may then be gone.",
+    "If you cannot wait, [{action}] closes it at once, but files changed since the last save may be gone.",
   "session.estop.action": "Emergency stop",
   "session.estop.title": "Emergency-stop this session: {name}",
   "session.estop.what":
@@ -148,14 +160,20 @@ export const sessionEmergencyStopJa: Record<
   "session.stuck.pause": "作業を保存できず、一時停止が完了していません。",
   "session.stuck.close": "作業を保存できず、セッションを閉じられていません。",
   "session.stuck.retrying": "保存は引き続き再試行します。",
-  "session.stuck.program":
-    "エージェントが起動したプログラムがまだ動いています。そのプログラムが終わるまで保存できません。",
+  "session.stuck.retryingStorage":
+    "保存は引き続き再試行しますので、サーバーの保存容量を確認してみてください。",
+  "session.stuck.retryingTellOwner":
+    "保存は引き続き再試行しますが、続くようならオーナーに知らせてください。",
+  "session.stuck.pauseProgram":
+    "エージェントが起動したプログラムが終わると、保存されて一時停止します。",
+  "session.stuck.closeProgram":
+    "エージェントが起動したプログラムが終わると、保存されて閉じます。",
   "session.stuck.storage": "サーバーの保存容量を確認してみてください。",
   "session.stuck.tellOwner": "続くようならオーナーに知らせてください。",
   "session.stuck.stop":
-    "待てない場合は [{action}] ですぐに止められます。その場合、最後に保存した後に変更したファイルとやり取りはエージェントに残りません。",
+    "待てない場合は [{action}] ですぐに止められますが、最後に保存した後に変わったファイルと会話はエージェントに残りません。",
   "session.stuck.end":
-    "待てない場合は [{action}] ですぐに閉じられます。その場合、最後に保存した後に変更したファイルは残らないことがあります。",
+    "待てない場合は [{action}] ですぐに閉じられますが、最後に保存した後に変わったファイルは残らないことがあります。",
   "session.estop.action": "緊急停止",
   "session.estop.title": "このセッションを緊急停止: {name}",
   "session.estop.what":

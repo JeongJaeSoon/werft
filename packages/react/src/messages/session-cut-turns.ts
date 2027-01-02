@@ -16,7 +16,9 @@ export const sessionCutTurnsKo = {
   "session.event.answeredUnsavedNote":
     "이 답에서 말한 파일이나 바뀐 파일은 남지 않았을 수 있습니다.",
   "session.event.answeredUnsavedAgain":
-    "이어서 하면 이 요청을 처음부터 다시 합니다.",
+    "다시 하면 이 요청을 처음부터 다시 합니다.",
+  "session.event.answeredUnsavedOutside":
+    "그때 push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인하라고 에이전트에게 알립니다.",
 } as const;
 
 export const sessionCutTurnsEn: Record<keyof typeof sessionCutTurnsKo, string> =
@@ -38,7 +40,9 @@ export const sessionCutTurnsEn: Record<keyof typeof sessionCutTurnsKo, string> =
     "session.event.answeredUnsavedNote":
       "Files it names or changed may not have been kept.",
     "session.event.answeredUnsavedAgain":
-      "Continuing runs this request again from the start.",
+      "Running it again starts this request from the beginning.",
+    "session.event.answeredUnsavedOutside":
+      "The agent is then told to check first for anything it already did outside, such as a push or a comment.",
   };
 
 export const sessionCutTurnsJa: Record<keyof typeof sessionCutTurnsKo, string> =
@@ -61,5 +65,7 @@ export const sessionCutTurnsJa: Record<keyof typeof sessionCutTurnsKo, string> =
     "session.event.answeredUnsavedNote":
       "この回答で触れたファイルや変更したファイルは残っていない場合があります。",
     "session.event.answeredUnsavedAgain":
-      "続けると、この依頼を最初からやり直します。",
+      "やり直すと、この依頼を最初から実行します。",
+    "session.event.answeredUnsavedOutside":
+      "その際、push やコメントなど、外部ですでに行ったことがないか先に確認するよう、エージェントに伝えます。",
   };

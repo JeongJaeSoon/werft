@@ -103,6 +103,8 @@ export const SLACK_NOTICE_KINDS = {
   cutTurnGaveUp: turn("stopped"),
   answeredUnsaved: turn("stopped"),
   answeredUnsavedNote: part,
+  answeredOnWeb: part,
+  answeredUnsavedAgain: part,
   cutRoutineOfGuest: turn("stopped"),
   cutRoutineUnconfirmed: turn("stopped"),
   startFresh: turn("stopped"),
