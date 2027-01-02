@@ -273,7 +273,15 @@ test("each name a notice had before is in exactly one definition", () => {
   const inDm = Object.entries(SLACK_NOTICE_KINDS)
     .filter(([, kind]) => "to" in kind && kind.to === "dm")
     .map(([name]) => name)
-    // A line of the talk it is posted in, not a notice to a person.
-    .filter((name) => name !== "routineDraftsDeleted");
+    // A line of the talk it is posted in, or what came of a press in it, not
+    // a notice to a person.
+    .filter(
+      (name) =>
+        ![
+          "routineDraftsDeleted",
+          "account.checking",
+          "account.not_posted",
+        ].includes(name),
+    );
   expect(inDm.filter((name) => !old.includes(name))).toEqual([]);
 });

@@ -21,7 +21,7 @@ export const personalMcpKo = {
   "personalMcp.connectTitle": "{name}에 내 계정 연결",
   "personalMcp.connectIntro": "연결하기 전에 읽어 주세요.",
   "personalMcp.consent.use":
-    "내 계정은 DM과 나만 보기 세션에서 쓰고, 채널에서는 나에게 먼저 물은 뒤에만 씁니다. 채널의 답은 내가 올리기를 눌러야 스레드에 올라갑니다.",
+    "내 계정은 DM과 나만 보기 세션에서 씁니다. 채널과 다른 사람도 보는 세션에서는 나에게 먼저 물은 뒤에만 쓰고, 답은 내가 올리기를 눌러야 그곳에 올라갑니다.",
   "personalMcp.consent.audit":
     "프라이머리 오너는 사유를 적고 감사 보기로 이 세션들의 대화를 읽을 수 있습니다.",
   "personalMcp.consent.results":
@@ -74,7 +74,7 @@ export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.connectTitle": "Connect your account to {name}",
   "personalMcp.connectIntro": "Read this before you connect.",
   "personalMcp.consent.use":
-    "Your account is used in DMs and in “Only me” sessions. In a channel, it is used only after you are asked. An answer there is posted to the thread only when you choose to post it.",
+    "Your account is used in DMs and in “Only me” sessions. In a channel, or a session others can see, it is used only after you are asked, and the answer is posted there only when you choose to post it.",
   "personalMcp.consent.audit":
     "The primary owner can read the conversations of these sessions in Audit view after giving a reason.",
   "personalMcp.consent.results":
@@ -127,7 +127,7 @@ export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.connectTitle": "{name} に自分のアカウントを接続",
   "personalMcp.connectIntro": "接続する前にお読みください。",
   "personalMcp.consent.use":
-    "自分のアカウントは、DM と「自分だけ」のセッションで使います。チャンネルでは、先に自分に確認してから使います。チャンネルでの回答は、自分が投稿を選ぶまでスレッドに投稿されません。",
+    "自分のアカウントは、DM と「自分だけ」のセッションで使います。チャンネルや、ほかの人も見るセッションでは、先に自分に確認してから使い、回答は自分が投稿を選ぶまでそこに投稿されません。",
   "personalMcp.consent.audit":
     "プライマリーオーナーは、理由を書いて監査閲覧でこれらのセッションの会話を読めます。",
   "personalMcp.consent.results":

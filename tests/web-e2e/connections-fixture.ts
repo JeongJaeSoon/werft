@@ -12,6 +12,7 @@ import {
 const AT = "2026-12-01T01:00:00.000Z";
 const id = (last: number) =>
   `00000000-0000-4000-8000-0012${String(last).padStart(8, "0")}`;
+export const HELPDESK = id(1);
 export const DRIVE = id(2);
 const BRAND = { kind: "brand", brand: "google_drive" } as const;
 const PERSON = { user_id: id(90), display_name: "정서윤" };
@@ -53,11 +54,9 @@ const server = (over: Partial<Server>): Server => ({
     granted_scope: null,
     access_expires_at: null,
   },
-  tool_default: "allow_all",
   tools: [],
   tools_skipped: 0,
   tools_read_at: AT,
-  default_install: true,
   agents: [],
   created_by: PERSON,
   created_at: AT,
@@ -194,7 +193,6 @@ const forAgent: AgentWorkspaceMcpServerList = {
       state: "active",
       connected_by: PERSON,
       tool_count: 0,
-      tool_default: "allow_all",
       tools: [],
       agent_connection: {
         allowed: true,

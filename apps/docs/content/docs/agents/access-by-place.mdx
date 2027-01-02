@@ -18,6 +18,7 @@ description: "부탁한 자리에 따라 에이전트가 쓰는 MCP 연결과 �
 <AccessTable name="places" />
 
 - **에이전트 계정**은 웹 세션과 DM에서 시작한 사람과 지금 실행에 말을 보탠 사람이 모두 안쪽 사람일 때만 쓴다. 한 사람이라도 아니면 워크스페이스 연결을 쓴다. 채널에서는 [채널마다 켠 스위치](/agents/mcp-servers#workspace-mcp-agent-account)를 따른다.
+- **API 키로 시킨 일과 GitHub 댓글로 시작한 일**은 채널에서도 사람을 본다. 키를 만든 사람이나 댓글을 쓴 사람이 안쪽 사람일 때만 에이전트 계정을 쓰고, 아니면 워크스페이스 연결을 쓴다. 댓글을 쓴 사람은 [Werft에 연결한 GitHub 계정](/my-account#github)으로 알아보고, 연결하지 않았으면 안쪽 사람으로 보지 않는다. PR을 고치거나 묻거나 멈추는 일은 [저장소 쓰기 권한](/integrations/github-work#who-may-call)만 본다. 바깥 사람(게스트와 다른 조직 사람)의 API 키로 시킨 일에는 연결한 서비스의 이름을 적지 않는다.
 - **내 계정**은 나만 보는 세션에서 지금 실행에 말한 사람이 나뿐일 때 쓴다. 그 밖의 조건은 [내 계정](/agents/mcp-servers#workspace-mcp-personal-account)에 있다. 채널 스레드에서는 [먼저 묻는다](/agents/mcp-servers#slack-account-card).
 - **채널에 올라간 답**은 Slack에서 그 채널의 사람이 모두 본다. 게스트와 다른 조직 사람도 본다. 표의 마지막 칸은 Werft 웹에서 보는 사람이다.
 - **게스트나 다른 조직이 있는 비공개 채널**의 세션은 멤버만 있는 비공개 채널처럼 지금 그 채널에 있는 사람만 Werft에서 본다.

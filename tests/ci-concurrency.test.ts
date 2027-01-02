@@ -47,6 +47,7 @@ const RELEASE_BY_NAME = new Set([
   "ci-kind-node.yml",
   "package-advisories.yml",
   "tool-versions.yml",
+  "fetched-files.yml",
   "worker-compat.yml",
 ]);
 const isRelease = (file: string, workflow: Workflow) =>
@@ -69,6 +70,8 @@ const LATEST_WINS: Record<string, string> = {
     "a main push's plan takes in what the dropped ones before it changed; release, scheduled and manual runs keep a group each (below)",
   "tool-versions-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}":
     "every main run adds all that is new to the list published last",
+  "fetched-files-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}":
+    "every main run installs and adds all that the list published last lacks",
   "release-latest":
     "every run marks the highest stable of all published releases Latest",
   "pages-${{ (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main') && 'deploy' || github.run_id }}":

@@ -4,7 +4,7 @@ import {
   MEMORY_INDEX_LOADED_MAX_LINES,
   memoryShownPath,
 } from "@werft-ai/contracts";
-import type { MemoryFolderDirectory } from "./memory-folders.ts";
+import type { MemoryFolderDirectory } from "./ports/memory-folders.ts";
 
 type IndexedFolder = {
   directory: MemoryFolderDirectory;

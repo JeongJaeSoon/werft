@@ -22,6 +22,7 @@ import type {
   PrivateUpstreamGate,
   PublicUpstreamGate,
 } from "../private-upstream.ts";
+import type { DocumentGate } from "./document-places.ts";
 import { createWorkspaceMcpEgress } from "./workspace-mcp-egress.ts";
 
 const SERVER_ID = "6f9a2d4e-1b3c-4d5e-8f70-123456789abc";
@@ -39,6 +40,7 @@ const state: WorkspaceMcpSessionState = {
   personConnection: null,
   place: null,
   askedBy: null,
+  askedFromOutside: null,
   network: null,
   tools: ["mcp__docs__search"],
   toolBlocks: {},
@@ -74,6 +76,7 @@ function egress(
     full?: boolean;
     // Why the session's channels keep it from connected tools.
     toolsRefused?: SharedToolsRefusal;
+    documents?: DocumentGate;
   } = {},
 ) {
   const recorded: Parameters<WorkspaceMcpEgressStore["recordRefusal"]>[0][] =
@@ -124,6 +127,7 @@ function egress(
   const decide = createWorkspaceMcpEgress({
     store,
     connections,
+    ...(options.documents && { documents: options.documents }),
     ...(options.gate === undefined ? {} : { privateUpstream: options.gate }),
     ...(options.publicGate === undefined
       ? {}
@@ -194,6 +198,72 @@ describe("createWorkspaceMcpEgress", () => {
         },
       },
     ]);
+  });
+
+  test("a call that makes a file in Google Drive goes out only where the gate lets it, and is told why not", async () => {
+    const google = {
+      url: GOOGLE_DRIVE_MCP.url,
+      tools: ["create_file", "copy_file", "update_doc"].map(
+        (tool) => `mcp__docs__${tool}`,
+      ),
+    };
+    const asked: unknown[] = [];
+    const documents = async (at: unknown, folder: string | null) => {
+      asked.push([at, folder]);
+      return folder === "f1" ? null : "it is not the folder";
+    };
+    const made = (tool: string, toolFolder?: string | null) => ({
+      ...call(tool),
+      ...(toolFolder === undefined ? {} : { toolFolder }),
+    });
+    for (const tool of ["create_file", "copy_file"]) {
+      const { decide, recorded, calls, credentialCalls } = egress(google, {
+        documents,
+      });
+      expect(await decide(fenced, made(tool, "f1"))).toMatchObject({
+        kind: "granted",
+      });
+      expect(calls).toHaveLength(1);
+      for (const folder of ["f2", null]) {
+        expect(await decide(fenced, made(tool, folder))).toMatchObject({
+          kind: "refused",
+          code: "FORBIDDEN",
+          agent: {
+            code: "mcp_file_not_sent",
+            message: "Werft did not send this call: it is not the folder.",
+          },
+        });
+      }
+      // One from before it says which folder is refused, and says so.
+      expect(await decide(fenced, made(tool))).toMatchObject({
+        kind: "refused",
+      });
+      expect(recorded.map(({ result }) => result.reason)).toEqual([
+        "document_place",
+        "document_place",
+        "egress_proxy_outdated",
+      ]);
+      expect([calls.length, credentialCalls.length]).toEqual([1, 1]);
+      expect(
+        await decide(fenced, { ...made(tool, "f2"), regrant: true }),
+      ).toMatchObject({ kind: "granted" });
+    }
+    expect(asked).toHaveLength(6);
+    expect(asked[0]).toEqual([fenced, "f1"]);
+
+    const edit = egress(google, { documents });
+    expect(await edit.decide(fenced, made("update_doc"))).toMatchObject({
+      kind: "granted",
+    });
+    const elsewhere = egress({ tools: google.tools }, { documents });
+    expect(await elsewhere.decide(fenced, made("create_file"))).toMatchObject({
+      kind: "granted",
+    });
+    expect(asked).toHaveLength(6);
+    const unwired = egress(google);
+    expect(
+      await unwired.decide(fenced, made("create_file", "f1")),
+    ).toMatchObject({ kind: "refused" });
   });
 
   test("a part goes to its own address on the one credential, judged there; a part the registered address has not is refused", async () => {

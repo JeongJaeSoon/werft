@@ -502,14 +502,14 @@ test("CI's two smoke jobs run every step of smoke.sh between them, and install i
   const given = (text: string | undefined, k8s: string, k8s_levels: string) =>
     new Function(
       "needs",
-      "github",
+      "inputs",
       "fromJSON",
       "contains",
       "cancelled",
       `return ${text?.replace(/^\$\{\{|\}\}$/g, "")}`,
     )(
       { changes: { outputs: { k8s, k8s_levels } } },
-      { event: { inputs: {} } },
+      {},
       JSON.parse,
       (list: string[], one: string) => list.includes(one),
       () => false,

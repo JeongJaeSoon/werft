@@ -100,7 +100,14 @@ describe("test-files.ts", () => {
     expect(tests).not.toEqual([]);
     expect(
       tests.filter(
-        (path) => !commands.some((run) => run.trim() === `bun test ./${path}`),
+        (path) =>
+          !commands.some((run) => {
+            const command = run.trim();
+            return (
+              command.startsWith("bun test ") &&
+              command.split(" ").includes(`./${path}`)
+            );
+          }),
       ),
     ).toEqual([]);
   });

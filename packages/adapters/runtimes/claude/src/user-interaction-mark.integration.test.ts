@@ -166,6 +166,18 @@ describe("a relayed tool marked requiresUserInteraction, against the actual SDK"
     ).toEqual({ asked: [], ran: 1 });
   }, 90_000);
 
+  test("default: unmarked, a tool that no rule allows goes to a person", async () => {
+    expect(
+      await turn({ permissionMode: "default", served: false, marked: false }),
+    ).toEqual({ asked: [{ tool: TOOL, held: false }], ran: 0 });
+  }, 90_000);
+
+  test("default: unmarked, an exact allow rule lets the call run unasked", async () => {
+    expect(
+      await turn({ permissionMode: "default", served: true, marked: false }),
+    ).toEqual({ asked: [], ran: 1 });
+  }, 90_000);
+
   test("auto: marked, the same call goes to a person, held for their own answer, and does not run when refused", async () => {
     expect(
       await turn({ permissionMode: "auto", served: false, marked: true }),

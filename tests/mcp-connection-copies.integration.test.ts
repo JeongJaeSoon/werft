@@ -10,6 +10,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
+  ASSISTANT_CONNECTIONS,
   CONNECTIONS_BY_ASKER,
   type Connection,
 } from "../apps/docs/src/lib/access-by-place.ts";
@@ -27,6 +28,10 @@ import {
   routineInput,
   routineWorld,
 } from "../packages/db/src/testing/routines.ts";
+import {
+  makeFixtureRelease,
+  releaseAgent,
+} from "../packages/db/src/testing/spec-pins.ts";
 
 // Two places read whose connection a channel uses in SQL, over many rows at
 // once: what a change of a connection would touch, and the work that goes on
@@ -52,6 +57,7 @@ const CHANNELS: Record<string, Binding> = {
     agentAccount: true,
   },
 };
+const LEFT: Binding = { status: "revoked", revokedAt: new Date() };
 const expectedIn = (place: string) =>
   CONNECTIONS_BY_ASKER[place]?.outside ?? [];
 
@@ -74,6 +80,10 @@ integration("the SQL that reads whose MCP connection a channel uses", () => {
       .update(schema.agents)
       .set({ managingTeamId: await fixtureTeam(db, workspaceId) })
       .where(eq(schema.agents.id, agentId));
+    await db
+      .update(schema.workspaces)
+      .set({ settings: { shared_channel_tools: true } as never })
+      .where(eq(schema.workspaces.id, workspaceId));
     people = {
       inside: await teamPerson(db, workspaceId),
       other: await teamPerson(db, workspaceId),
@@ -143,6 +153,8 @@ integration("the SQL that reads whose MCP connection a channel uses", () => {
         agentAccountGuestPausedAt: null,
         externalShared: false,
         sharedTools: false,
+        status: "ready",
+        revokedAt: null,
         ...set,
       })
       .where(eq(schema.surfaceBindings.agentId, world.agentId));
@@ -204,9 +216,87 @@ integration("the SQL that reads whose MCP connection a channel uses", () => {
     await setState("active");
   });
 
-  test.each(
-    Object.entries(CHANNELS).filter(([, set]) => set.externalShared !== true),
-  )(
+  test("a routine whose channel the agent left loses nothing", async () => {
+    await setChannel(LEFT);
+    expect(await countedFor()).toEqual({ channels: [], routines: [] });
+  });
+
+  test("a routine in a direct message with the assistant is counted where it uses the connection", async () => {
+    const { workspaceId } = world;
+    const userId = people.other;
+    const release = await makeFixtureRelease(db, {
+      workspaceId,
+      assistant: true,
+    });
+    const { agentId } = await releaseAgent(db, release);
+    await db.insert(schema.personRoutines).values({
+      id: randomUUID(),
+      workspaceId,
+      agentId,
+      userId,
+      name: "mine",
+      instructions: "look",
+      askedOn: { method: "web_session", web_session_id: randomUUID() } as never,
+      schedule: { kind: "daily", time: "09:00" } as never,
+      timeZone: "Asia/Seoul" as never,
+      state: "on",
+    });
+    await setChannel(LEFT);
+    const impact = createPostgresMcpImpactStore(db);
+    const workspaces = async () => {
+      const of = await impact.impactOf(workspaceId, serverId, {
+        kind: "workspace",
+      });
+      return { agents: of?.agents, routines: of?.routines };
+    };
+    const setServer = (authKind: "oauth" | "none") =>
+      db
+        .update(schema.workspaceMcpServers)
+        .set({ authKind, acceptedAuthKinds: null })
+        .where(eq(schema.workspaceMcpServers.id, serverId));
+    const uses = (connections: readonly Connection[]) =>
+      connections.includes("workspace") ? 1 : 0;
+    const { takes_account, takes_none } = ASSISTANT_CONNECTIONS;
+
+    const others = (await workspaces()).agents ?? 0;
+    expect(await workspaces()).toEqual({
+      agents: others,
+      routines: uses(takes_account),
+    });
+    await setServer("none");
+    expect(await workspaces()).toEqual({
+      agents: others + uses(takes_none),
+      routines: uses(takes_none),
+    });
+    expect(
+      await impact.impactOf(workspaceId, serverId, {
+        kind: "agent",
+        agentId: parseAgentId(agentId),
+      }),
+    ).toMatchObject({ channels: 0, routines: 0 });
+
+    // Their own account goes first.
+    await db.insert(schema.workspaceMcpConnections).values({
+      serverId,
+      subject: `user:${userId}`,
+      authKind: "bearer",
+      state: "active",
+      generation: 1,
+      connectedAt: new Date(),
+    });
+    expect((await workspaces()).routines).toBe(0);
+    await db
+      .update(schema.personRoutines)
+      .set({ state: "paused", pausedReason: "person" })
+      .where(eq(schema.personRoutines.agentId, agentId));
+    await db
+      .delete(schema.workspaceMcpConnections)
+      .where(eq(schema.workspaceMcpConnections.subject, `user:${userId}`));
+    expect((await workspaces()).routines).toBe(0);
+    await setServer("oauth");
+  });
+
+  test.each(Object.entries(CHANNELS))(
     "%s: work that waits goes on with the connections a call there uses",
     async (place, set) => {
       await setChannel(set);
@@ -214,10 +304,14 @@ integration("the SQL that reads whose MCP connection a channel uses", () => {
     },
   );
 
-  // Its own rule, narrower than a call's: nothing goes on by itself there.
-  test("no waiting work goes on by itself where another organization reads", async () => {
-    await setChannel(CHANNELS["shared_channel.tools_on"] ?? {});
-    expect(await goesOnWith()).toEqual([]);
+  test("no work goes on, and no connection is counted, in a shared channel whose connected tools are off", async () => {
+    await setChannel({ externalShared: true, agentAccount: true });
+    const none = expectedIn("shared_channel.tools_off");
+    expect(await goesOnWith()).toEqual([...none]);
+    expect(await countedFor()).toEqual({
+      channels: [...none],
+      routines: [...none],
+    });
   });
 
   test.each([

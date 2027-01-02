@@ -85,7 +85,7 @@ export async function threadHandoffs(w: WokenTurnWorld) {
         people: createTurnPeople({ store: turns, door }),
       }),
     ],
-    handing: schema.createPostgresConversationHandingStore(db),
+    handing: schema.createPostgresConversationHandingStore(db, w.secretKey),
     handoffs: storeOf(db),
     agents: createAgentService({
       authorization: databasePolicy(db),

@@ -162,7 +162,7 @@ describe("the order servers ride in, as the database reads it", () => {
     await called(workspaceId, agentId, oldest, day(1), "failed");
     await called(workspaceId, randomUUID(), oldest, day(1));
 
-    const start = await captureWorkspaceMcpStart(db, releaseId, null);
+    const start = await captureWorkspaceMcpStart(db, releaseId);
     expect(start?.servers.map((entry) => entry.name)).toEqual([
       "own",
       "recent",
@@ -174,7 +174,7 @@ describe("the order servers ride in, as the database reads it", () => {
       { id: oldest, name: "oldest", tools: 9_000, reason: "session_full" },
       { id: small, name: "small", tools: 1, reason: "session_full" },
     ]);
-    expect(await captureWorkspaceMcpStart(db, releaseId, null)).toEqual(start);
+    expect(await captureWorkspaceMcpStart(db, releaseId)).toEqual(start);
 
     const tab = await createPostgresAgentWorkspaceMcpStore(db).list(
       workspaceId,

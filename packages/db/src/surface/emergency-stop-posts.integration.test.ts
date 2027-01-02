@@ -153,10 +153,12 @@ integration("[보안] an emergency stop beside sends on PostgreSQL", () => {
         workspaceId: at.workspaceId,
         agentId: at.agentId,
         requesterUserId: requester,
-        requesterSlackUserId: "U0ASKER",
-        teamId: "T1",
-        channelId: at.channelId,
-        threadTs: "100.1",
+        slack: {
+          requesterSlackUserId: "U0ASKER",
+          teamId: "T1",
+          channelId: at.channelId,
+          threadTs: "100.1",
+        },
       },
     );
     const [ask] = await db.select().from(schema.mcpAccountAsks);

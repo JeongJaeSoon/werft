@@ -11,11 +11,13 @@ import {
   type Database,
   readByMembersOnly,
   slackThreadPlace,
+  threadPosterToAsk,
 } from "@werft-ai/db";
 import {
   channelSharingNow,
   createChannelReadGate,
   createChannelReads,
+  type PostFact,
   type SecretBox,
   searchPasses,
   turnChannelSharingNow,
@@ -130,6 +132,18 @@ export function wireOutboxReadChecks(
   };
   const wired = { ...bounded, access: wireAuthorization(bounded) };
   return {
+    /** Of a post made from a person's own session (`posterInChannel`). */
+    posterInChannel: async (
+      row: Parameters<typeof threadPosterToAsk>[1],
+    ): Promise<PostFact> => {
+      const asked = await threadPosterToAsk(deps.db, row);
+      if (asked === null) return "yes";
+      if (asked === "no_session") return "no";
+      const answer = await wired.access.channelMembers.membershipNow(asked);
+      return { member: "yes", not_member: "no", unconfirmed: "unknown" }[
+        answer
+      ] as PostFact;
+    },
     mayReadFinished: createSlackFinishReader({
       slack: createSlackBotApi(slackApiOptions(bounded)),
       members: wireSlackChannelMembers({

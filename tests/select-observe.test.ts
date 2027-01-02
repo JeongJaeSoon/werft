@@ -156,6 +156,7 @@ describe("newList", () => {
       "tests/integration-jobs.test.ts",
       "tests/kata-docker-check.test.ts",
       "tests/local-sh.test.ts",
+      "tests/main-rehearsal.test.ts",
       "tests/seat-load.test.ts",
       "tests/select-observe.test.ts",
       "tests/shell-early-close.test.ts",

@@ -1,6 +1,12 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { UsingAgent } from "@werft-ai/contracts";
-import { Link, SettingRow, SettingsSection } from "@werft-ai/ui";
+import {
+  Link,
+  RowLink,
+  RowListItem,
+  SettingRow,
+  SettingsSection,
+} from "@werft-ai/ui";
 import { Fragment } from "react";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 
@@ -56,30 +62,50 @@ export function AgentNames({
 export function UsingAgentsSection({
   agents,
   all = false,
-  titleAs,
 }: {
   readonly agents: readonly UsingAgent[] | undefined;
-  readonly titleAs?: "h3";
   /** Every agent uses it, whatever `agents` names. */
   readonly all?: boolean;
 }) {
   const { t } = useI18n();
-  const named = all ? [] : agents;
-  if (named === undefined) return null;
+  if (!all && agents === undefined) return null;
   return (
     <SettingsSection
-      titleAs={titleAs}
       title={t("usingAgents.title")}
       rows={
-        named.length === 0 ? (
-          <SettingRow title={t(all ? "usingAgents.all" : "usingAgents.none")} />
+        all || agents === undefined ? (
+          <SettingRow title={t("usingAgents.all")} />
         ) : (
-          named.map((agent) => (
-            <SettingRow key={agent.id} title={<AgentLink agent={agent} />} />
-          ))
+          <UsingAgentRows agents={agents} />
         )
       }
     />
+  );
+}
+
+/** Its rows, for a page with sections of its own kind. */
+export function UsingAgentRows({
+  agents,
+}: {
+  readonly agents: readonly UsingAgent[];
+}) {
+  const { t } = useI18n();
+  return agents.length === 0 ? (
+    <SettingRow title={t("usingAgents.none")} />
+  ) : (
+    agents.map((agent) => (
+      <RowListItem key={agent.id} opens>
+        <RowLink inset>
+          <RouterLink
+            to="/agents/$id"
+            params={{ id: agent.id }}
+            className="min-w-0 text-control text-foreground leading-5 no-underline wrap-anywhere"
+          >
+            {agent.name}
+          </RouterLink>
+        </RowLink>
+      </RowListItem>
+    ))
   );
 }
 

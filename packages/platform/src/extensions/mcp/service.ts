@@ -13,14 +13,12 @@ import {
   type PersonalMcpConnection,
   type PersonalMcpConnectionList,
   type PutMcpServiceAccountRequest,
+  type PutMcpToolPermissionsRequest,
   type PutWorkspaceMcpAcceptedAuthKindsRequest,
   type PutWorkspaceMcpAcceptedAuthKindsResponse,
   type PutWorkspaceMcpBearerTokenRequest,
   type PutWorkspaceMcpConnectionLayersRequest,
-  type PutWorkspaceMcpDefaultInstallRequest,
-  type PutWorkspaceMcpDefaultInstallResponse,
   type PutWorkspaceMcpOAuthClientRequest,
-  type PutWorkspaceMcpToolsRequest,
   type PutWorkspaceMcpToolsResponse,
   type StartWorkspaceMcpOAuthResponse,
   type TurnOnPersonalMcpToolsRequest,
@@ -359,11 +357,13 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   /**
    * Reads the tool list with the subject's stored credential, for that
    * subject's list; a failure, or a connection that changed meanwhile,
-   * leaves the list as it was.
+   * leaves the list as it was. With `mustSignIn`, a server that refuses the
+   * credential is a failure of the caller's own.
    */
   async function readTools(
     record: WorkspaceMcpServerRecord,
     { check, subject }: { check: ManagerCheck | null } & Omit<Writer, "check">,
+    mustSignIn = false,
   ): Promise<WorkspaceMcpServerRecord> {
     let credential: WorkspaceMcpCredential | null;
     try {
@@ -387,25 +387,34 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       });
       return saved.outcome === "saved" ? saved.record : record;
     } catch (error) {
-      if (error instanceof WorkspaceMcpRemoteError) return record;
+      if (
+        error instanceof WorkspaceMcpRemoteError &&
+        !(mustSignIn && error.reason === "unauthorized")
+      ) {
+        return record;
+      }
       throw error;
     }
   }
 
   /**
    * The first read of a new server's tools. A failure that is not the
-   * server's own would leave it connected and never read, so the
-   * registration is undone before the failure goes on.
+   * server's own would leave it connected and never read, and one that
+   * refuses the credential is not connected at all, so the registration is
+   * undone before the failure goes on.
    */
   async function readNewServer(
     record: WorkspaceMcpServerRecord,
     check: ManagerCheck,
   ): Promise<WorkspaceMcpServerRecord> {
     try {
-      return await readTools(record, {
-        check,
-        subject: WORKSPACE_MCP_WORKSPACE,
-      });
+      return await remoteCall(() =>
+        readTools(
+          record,
+          { check, subject: WORKSPACE_MCP_WORKSPACE },
+          record.authKind === "bearer",
+        ),
+      );
     } catch (error) {
       await store
         .delete({
@@ -1050,48 +1059,24 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
 
     revokeDue,
 
-    /**
-     * Sets what the server's tools a tool no owner chose for gets, and the
-     * owner's word by tool. Every named tool must be in the list last read.
-     */
+    /** Every named tool must be in the list last read. */
     async putTools(
       caller: Caller,
       serverId: string,
-      request: PutWorkspaceMcpToolsRequest,
+      request: PutMcpToolPermissionsRequest,
     ): Promise<PutWorkspaceMcpToolsResponse> {
       const check = await manager(caller);
       // A save before the first read would drop the choices imported with it.
       await refuseUnchecked(caller, serverId);
-      const saved = await store.setToolRules({
+      const saved = await store.setToolPermissions({
         ...check,
         workspaceId: caller.ownerId,
         serverId,
-        toolDefault: request.tool_default,
-        choices: request.tool_choices,
-        expected: {
-          toolDefault: request.expected_tool_default,
-          choices: request.expected_tool_choices,
-        },
+        permissions: request.permissions,
+        expected: request.expected_permissions,
       });
       if (saved.outcome === "stale") throw SAVED_SINCE();
-      if ("tool" in saved) throw toolRefused("tool_choices", saved);
-      if (saved.outcome !== "saved") throw notDone(saved.outcome);
-      return { server: view(saved.record), receipt_id: saved.receiptId };
-    },
-
-    /** Whether an agent created from now on starts with the server on. */
-    async putDefaultInstall(
-      caller: Caller,
-      serverId: string,
-      request: PutWorkspaceMcpDefaultInstallRequest,
-    ): Promise<PutWorkspaceMcpDefaultInstallResponse> {
-      const check = await manager(caller);
-      const saved = await store.setDefaultInstall({
-        ...check,
-        workspaceId: caller.ownerId,
-        serverId,
-        defaultInstall: request.default_install,
-      });
+      if ("tool" in saved) throw toolRefused("permissions", saved);
       if (saved.outcome !== "saved") throw notDone(saved.outcome);
       return { server: view(saved.record), receipt_id: saved.receiptId };
     },

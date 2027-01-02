@@ -11,6 +11,7 @@ import {
   draftFromCard,
   EMPTY_DRAFT,
   modelOptions,
+  toApiCard,
 } from "./agent-card-form.tsx";
 
 const connection = (id: string, models: string[]): ConnectionOption => ({
@@ -43,15 +44,23 @@ describe("카드 폼 변환", () => {
     expect(card.model).toBe("m");
   });
 
-  test("편집기가 없는 MCP 정책은 원래 카드의 것을 그대로 싣는다", () => {
+  test("도구 권한은 카드에 싣지 않는다: 읽은 뒤에 바뀐 값을 되돌리지 않는다", () => {
+    const capabilities = { mcp: [{ server: "fake" }] };
     const base: AgentCard = {
       ...CARD,
       capabilities: {
-        mcp: [{ server: "fake" }],
-        tool_policy: { per_tool: { mcp__fake__search: "allow" } },
+        ...capabilities,
+        tool_policy: {
+          per_tool: { mcp__fake__search: "allow" },
+          builtin: { shell: "block" },
+        },
       },
     };
-    expect<unknown>(cardFromDraft(draftFromCard(base), base)).toEqual(base);
+    for (const sent of [
+      toApiCard(base),
+      cardFromDraft(draftFromCard(base), base),
+    ])
+      expect<unknown>(sent).toEqual({ ...CARD, capabilities });
   });
 
   test("판단 모델은 고르면 카드에 실리고, 비우면 카드에서 빠진다", () => {
@@ -116,7 +125,6 @@ describe("카드 폼 변환", () => {
       capabilities: {
         ...CARD.capabilities,
         mcp: [{ server: "fake" }],
-        tool_policy: { per_tool: { mcp__fake__search: "ask" } },
       },
       agents_md: "너는 결제 담당이다.\n표로 답한다.",
     };
@@ -128,10 +136,14 @@ describe("카드 폼 변환", () => {
   });
 
   test("편집기의 칸은 모두 바꾼 값으로 저장된다", () => {
-    const tool_policy = { per_tool: { mcp__fake__write: "ask" as const } };
+    // The tools have screens of their own, so a save of the card says nothing
+    // of them.
     const base: AgentCard = {
       ...CARD,
-      capabilities: { mcp: null, tool_policy },
+      capabilities: {
+        mcp: null,
+        tool_policy: { per_tool: { mcp__fake__write: "ask" } },
+      },
     };
     const card = cardFromDraft(
       {
@@ -146,7 +158,7 @@ describe("카드 폼 변환", () => {
       instructions: CARD.instructions,
       language: "en",
       model: "claude-haiku-5",
-      capabilities: { mcp: null, tool_policy },
+      capabilities: { mcp: null },
     });
   });
 

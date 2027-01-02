@@ -15,14 +15,12 @@ import {
   putMcpDefaultFolderRequestSchema,
   putMcpDefaultFolderResponseSchema,
   putMcpServiceAccountRequestSchema,
+  putMcpToolPermissionsRequestSchema,
   putWorkspaceMcpAcceptedAuthKindsRequestSchema,
   putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
   putWorkspaceMcpConnectionLayersRequestSchema,
-  putWorkspaceMcpDefaultInstallRequestSchema,
-  putWorkspaceMcpDefaultInstallResponseSchema,
   putWorkspaceMcpOAuthClientRequestSchema,
-  putWorkspaceMcpToolsRequestSchema,
   putWorkspaceMcpToolsResponseSchema,
   startWorkspaceMcpOAuthResponseSchema,
   workspaceMcpServerListSchema,
@@ -240,7 +238,7 @@ export function registerWorkspaceMcpServerRoutes(
     const params = requireParams(context, workspaceMcpServerParamsSchema);
     const body = await parseJsonBody(
       context,
-      putWorkspaceMcpToolsRequestSchema,
+      putMcpToolPermissionsRequestSchema,
     );
     const saved = await service.putTools(
       context.get("caller"),
@@ -248,24 +246,6 @@ export function registerWorkspaceMcpServerRoutes(
       body,
     );
     return jsonWithSchema(context, putWorkspaceMcpToolsResponseSchema, saved);
-  });
-
-  apiRoute(router, "putWorkspaceMcpDefaultInstall", async (context) => {
-    const params = requireParams(context, workspaceMcpServerParamsSchema);
-    const body = await parseJsonBody(
-      context,
-      putWorkspaceMcpDefaultInstallRequestSchema,
-    );
-    const saved = await service.putDefaultInstall(
-      context.get("caller"),
-      params.id,
-      body,
-    );
-    return jsonWithSchema(
-      context,
-      putWorkspaceMcpDefaultInstallResponseSchema,
-      saved,
-    );
   });
 
   apiRoute(router, "putWorkspaceMcpConnectionLayers", async (context) => {

@@ -104,6 +104,7 @@ export async function sessionAudiences(
     person_user_id: string | null;
     open: boolean;
     cleaned_up: boolean;
+    posts: boolean;
   }>(
     await db.execute(sql`
       SELECT ${readScope(sql`${sessions}`)} AS scope,
@@ -111,7 +112,9 @@ export async function sessionAudiences(
         parent.kind AS parent_kind, parent.team_id AS parent_team,
         parent.channel_id AS parent_channel, parent.person_user_id,
         ${openToWorkspace} AS open,
-        ${sessionCleanupHid(sessions.id)} AS cleaned_up
+        ${sessionCleanupHid(sessions.id)} AS cleaned_up,
+        EXISTS (SELECT 1 FROM session_own_work w
+          WHERE w.session_id = sessions.id) AS posts
       FROM ${sessions}
       LEFT JOIN conversations parent
         ON parent.id = sessions.parent_conversation_id
@@ -141,7 +144,12 @@ export async function sessionAudiences(
   }
   const web = await sharedAudience(scopeOf(row.scope));
   return {
-    audiences: web === null ? slack : [web, ...slack],
+    audiences: [
+      ...(web === null ? [] : [web]),
+      // What its person posts from it is read in the session it is of.
+      ...(row.posts ? [{ kind: "members" } as const] : []),
+      ...slack,
+    ],
     inSlack: slack,
     personUserId,
   };

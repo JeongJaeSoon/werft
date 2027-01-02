@@ -137,35 +137,21 @@ describe("the agent workspace MCP service", () => {
     expect(puts).toHaveLength(0);
   });
 
-  test("an agent manager may block tools but not allow one: allow is 400 before the store", async () => {
+  test("tool permissions are saved from a signed-in console session alone", async () => {
     const { service, toolPuts } = serviceWith({
       outcome: "saved",
       receiptId: null,
     });
+    const permissions = { search_issues: "ask", close_issue: "block" } as const;
+    const expected = { search_issues: "allow", close_issue: "ask" } as const;
+    const request = { permissions, expected_permissions: expected };
     expect(
-      await refusal(
-        service.putTools(owner("web"), AGENT, SERVER, {
-          tool_choices: { search_issues: "block", close_issue: "allow" },
-          expected_tool_choices: {},
-        }),
-      ),
-    ).toBe("BAD_REQUEST:agent_cannot_allow:tool_choices.close_issue");
-    expect(toolPuts).toHaveLength(0);
-    expect(
-      await refusal(
-        service.putTools(owner("api"), AGENT, SERVER, {
-          tool_choices: { close_issue: "block" },
-          expected_tool_choices: {},
-        }),
-      ),
+      await refusal(service.putTools(owner("api"), AGENT, SERVER, request)),
     ).toBe("FORBIDDEN:web_session_required:");
     expect(toolPuts).toHaveLength(0);
     expect(
       await refusal(
-        service.putTools(owner("web"), AGENT, SERVER.toUpperCase(), {
-          tool_choices: { search_issues: "block", close_issue: "block" },
-          expected_tool_choices: { search_issues: "block" },
-        }),
+        service.putTools(owner("web"), AGENT, SERVER.toUpperCase(), request),
       ),
     ).toBe("saved");
     expect(toolPuts).toEqual([
@@ -173,8 +159,8 @@ describe("the agent workspace MCP service", () => {
         workspaceId: WORKSPACE,
         agentId: AGENT,
         serverId: SERVER,
-        blocked: ["close_issue", "search_issues"],
-        expectedBlocked: ["search_issues"],
+        permissions,
+        expected,
         userId: USER,
       }),
     ]);
@@ -184,7 +170,11 @@ describe("the agent workspace MCP service", () => {
     const cases: [PutAgentWorkspaceMcpToolsResult, string][] = [
       [
         { outcome: "tool_unknown", tool: "gone" },
-        "BAD_REQUEST:tool_unknown:tool_choices.gone",
+        "BAD_REQUEST:tool_unknown:permissions.gone",
+      ],
+      [
+        { outcome: "too_loose", tool: "gone" },
+        "BAD_REQUEST:agent_cannot_allow:permissions.gone",
       ],
       [{ outcome: "stale" }, "VERSION_MISMATCH::"],
       [{ outcome: "server_unknown" }, "NOT_FOUND::"],
@@ -200,8 +190,8 @@ describe("the agent workspace MCP service", () => {
       expect(
         await refusal(
           service.putTools(owner("web"), AGENT, SERVER, {
-            tool_choices: { gone: "block" },
-            expected_tool_choices: {},
+            permissions: { gone: "block" },
+            expected_permissions: { gone: "block" },
           }),
         ),
       ).toBe(expected);
@@ -284,8 +274,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     [{ outcome: "saved", receiptId: null }, saved(null)],
     [
       { outcome: "tool_unknown", tool: "gone" },
-      error("BAD_REQUEST", "tool_choices.gone: tool_unknown", 400, {
-        field: "tool_choices.gone",
+      error("BAD_REQUEST", "permissions.gone: tool_unknown", 400, {
+        field: "permissions.gone",
         reason_code: "tool_unknown",
       }),
     ],
@@ -307,8 +297,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       expect(
         await seen(
           service.putTools(owner("web"), AGENT, SERVER, {
-            tool_choices: { gone: "block" },
-            expected_tool_choices: {},
+            permissions: { gone: "block" },
+            expected_permissions: { gone: "block" },
           }),
         ),
       ).toEqual(expected);

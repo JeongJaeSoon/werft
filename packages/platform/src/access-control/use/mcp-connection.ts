@@ -78,7 +78,13 @@ export function createMcpConnectionChoice(deps: McpConnectionChoiceDeps) {
     const { connection, agentConnection, personConnection, place } = facts;
     const choose = (guests: McpSituation["guests"]) =>
       chosenMcpConnection(
-        { place, askedBy: facts.askedBy, guests, shared },
+        {
+          place,
+          askedBy: facts.askedBy,
+          askedFromOutside: facts.askedFromOutside,
+          guests,
+          shared,
+        },
         {
           user: personConnection !== null,
           agent: agentConnection !== null,
@@ -249,13 +255,9 @@ export function createMcpConnections<Facts extends McpConnectionFacts>(
     // the server answers, the call is not sent again on another's.
     const used = await chosen(facts, tools.shared);
     if (used === null) {
-      const { place } = facts;
       const todo =
-        !tools.shared &&
-        facts.agentConnection !== null &&
-        place !== null &&
-        "todo" in place
-          ? (place.todo ?? null)
+        !tools.shared && facts.agentConnection !== null
+          ? (facts.place?.todo ?? null)
           : null;
       return { outcome: "none", todo };
     }

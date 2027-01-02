@@ -63,6 +63,8 @@ describe("permissionPolicyDigest", () => {
       { ...BASE, permission_mode: "default" },
       { ...BASE, tools: ["Bash"] },
       { ...BASE, disallowed_tools: ["Write"] },
+      { ...BASE, builtin_tools: { ask: ["Write"], block: [] } },
+      { ...BASE, builtin_tools: { ask: [], block: ["Write"] } },
       { ...BASE, engine_settings: { permissions: { deny: ["Bash(rm:*)"] } } },
       { ...BASE, mcp_servers: [github] },
       {

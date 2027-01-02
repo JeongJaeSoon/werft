@@ -107,6 +107,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       classifier_park: true,
       platform_tool_trust: true,
       permission_rules: true,
+      builtin_tool_values: true,
       response_language: true,
       follow_user_language: true,
       web_fetch_preflight: true,
@@ -161,6 +162,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         classifier_park: true,
         platform_tool_trust: true,
         permission_rules: true,
+        builtin_tool_values: true,
         response_language: true,
         follow_user_language: true,
         web_fetch_preflight: true,
@@ -203,6 +205,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         grant_policy: true,
         classifier_park: true,
         permission_rules: true,
+        builtin_tool_values: true,
         response_language: true,
         follow_user_language: true,
         web_fetch_preflight: true,
@@ -269,6 +272,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         classifier_park: true,
         platform_tool_trust: true,
         permission_rules: true,
+        builtin_tool_values: true,
         response_language: true,
         follow_user_language: true,
         web_fetch_preflight: true,
@@ -311,6 +315,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         grant_policy: true,
         classifier_park: true,
         permission_rules: true,
+        builtin_tool_values: true,
         response_language: true,
         follow_user_language: true,
         web_fetch_preflight: true,
@@ -353,6 +358,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         grant_policy: true,
         classifier_park: true,
         permission_rules: true,
+        builtin_tool_values: true,
         response_language: true,
         follow_user_language: true,
         web_fetch_preflight: true,
@@ -506,6 +512,7 @@ describe("claim against a control-host older than a key the worker announces", (
         classifier_park: true,
         platform_tool_trust: true,
         permission_rules: true,
+        builtin_tool_values: true,
         response_language: true,
         follow_user_language: true,
         web_fetch_preflight: true,
@@ -549,6 +556,7 @@ describe("claim against a control-host older than a key the worker announces", (
         classifier_park: true,
         platform_tool_trust: true,
         permission_rules: true,
+        builtin_tool_values: true,
         follow_user_language: true,
         web_fetch_preflight: true,
         answer_surface: true,
@@ -614,10 +622,11 @@ describe("claim against a control-host older than a key the worker announces", (
     "grant_folder",
     "classifier_blocked",
     "contents_on_demand",
+    "builtin_tool_values",
   ] as const;
 
-  test("the table of keys refused alone has twenty-six rows", () => {
-    expect(REFUSED_ALONE).toHaveLength(26);
+  test("the table of keys refused alone has twenty-seven rows", () => {
+    expect(REFUSED_ALONE).toHaveLength(27);
   });
 
   test("a control-host that knows neither agent_memory_folders nor grant_folder is claimed again without both", async () => {

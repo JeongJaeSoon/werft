@@ -6,7 +6,7 @@ description: "エージェントが決まった時刻に行う仕事を作り、
 ルーティンは、毎朝の報告や毎週の問い合わせの整理のように、繰り返す仕事を決まった時刻に行います。結果はそのルーティンの Slack チャンネルに届きます。後で一度だけ見てもらうには[後で見直す](/autonomy/waiting-and-handoffs#look-back)を使います。
 
 <Callout type="warn" title="ルーティンは承認を求めません">
-  承認や回答が必要な呼び出しは[すぐに拒否し](/agents/permissions#routine-asks-no-one)、残りの作業を続けます。いつも必要なツールは前もって許可しておきます。
+  承認や回答が必要な呼び出しは[すぐに拒否し](/agents/permissions#routine-asks-no-one)、残りの作業を続けます。いつも必要なツールは前もって許可しておきます。Claude 以外のモデルでは、許可した MCP ツールも実行しません。MCP ツールが必要なルーティンには、Claude モデルを使うエージェントをおすすめします。
 </Callout>
 
 ## 自分だけで受け取る仕事 [#own-tasks]

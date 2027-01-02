@@ -31,7 +31,7 @@ import {
   deletionRecordNotWritten,
   recordDeletion,
 } from "../deletion-records.ts";
-import { forgetHandoffsOfTurns } from "../handoffs/index.ts";
+import { emptyAsksOfTurns, forgetHandoffsOfTurns } from "../handoffs/index.ts";
 import { deletionsReplayed, forgetUntakenOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { deleteRoutineProposalsOf } from "../routines/index.ts";
@@ -283,6 +283,7 @@ async function deleteAround(
     DELETE FROM routine_cards WHERE turn_id IN (${emptied})`);
   await deleteWaitsArmedBy(tx, emptied);
   await emptyTurns(tx, emptied);
+  await emptyAsksOfTurns(tx, emptied);
   for (const spot of await spotsOf(tx, place)) {
     const { teamId, channelId, threadTs } = spot;
     await dropSummaryLinesOfHidden(

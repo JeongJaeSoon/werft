@@ -608,8 +608,10 @@ describe("the workflows", () => {
 
   test("the job runs on every pull request and every push to main, and nothing in it may fail unseen", () => {
     const job = ci.jobs["migration-order"];
+    // `only` is set by a workflow that calls this one for some of its jobs; a
+    // push of its own has no inputs.
     expect(job?.if).toBe(
-      "github.event_name == 'pull_request' || github.event_name == 'push'",
+      "github.event_name == 'pull_request' || github.event_name == 'push' && !inputs.only",
     );
     expect(job?.needs).toBeUndefined();
     const some = "env.MIGRATION_ORDER_MAIN != ''";

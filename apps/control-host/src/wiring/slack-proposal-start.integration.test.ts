@@ -39,7 +39,17 @@ integration("two presses of one proposal's [Start] on PostgreSQL", () => {
     db = drizzle(pool, { schema }) as unknown as Database;
   }, 60_000);
 
+  const presses: ReturnType<typeof wiredProposalPresses>[] = [];
+  const wiredTo = (
+    stage: Awaited<ReturnType<typeof proposalPressStage>>,
+  ): ReturnType<typeof wiredProposalPresses> => {
+    const wired = wiredProposalPresses(db, stage);
+    presses.push(wired);
+    return wired;
+  };
+
   afterAll(async () => {
+    for (const { postsDone } of presses) await postsDone();
     await pool.end();
     await database.drop();
   }, 60_000);
@@ -48,7 +58,7 @@ integration("two presses of one proposal's [Start] on PostgreSQL", () => {
     const stage = await proposalPressStage(db);
     const first = await stage.member();
     const second = await stage.member();
-    const wired = wiredProposalPresses(db, stage);
+    const wired = wiredTo(stage);
 
     await Promise.all([
       wired.press(first.slackUserId),
@@ -96,7 +106,7 @@ integration("two presses of one proposal's [Start] on PostgreSQL", () => {
     const stage = await proposalPressStage(db);
     const web = await stage.member();
     const slack = await stage.member();
-    const wired = wiredProposalPresses(db, stage);
+    const wired = wiredTo(stage);
 
     const [answered] = await Promise.all([
       wired.web(web.userId),

@@ -40,6 +40,9 @@ const PLACES: Record<string, string[]> = {
   "packages/platform/src/surface/own-account-work.ts": [
     "a person's own session has no thread to move",
   ],
+  "packages/platform/src/surface/web-own-account.ts": [
+    "a person's own session has no thread to move",
+  ],
   "packages/platform/src/surface/connection-wait-work.ts": [JUDGED],
   "apps/control-host/src/api/routes/sessions/sessions.ts": [
     "a person or a key writes to the session it may see",

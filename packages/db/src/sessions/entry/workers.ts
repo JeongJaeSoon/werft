@@ -1,11 +1,13 @@
 export { requestAttemptRelaunch } from "../attempt-relaunch.ts";
 export {
   askedInsideAgent,
+  askerOf,
   attemptRequestersOf,
   carryingOnNeedsPerson,
   creditedRequesterKindOf,
   outsideRoutineOfTurn,
   outsiderBefore,
+  outsidersKeysAmong,
   requestAskedOnlyBy,
   requesterSlackKindOf,
   runningTurnAskedInPersonBy,
@@ -33,6 +35,7 @@ export {
 } from "../lost-checkpoints.ts";
 export {
   attemptEndedTurn,
+  keySpoke,
   newTurnQueue,
   personSpoke,
   personWaitsOnTurn,
@@ -81,6 +84,7 @@ export {
   turnYieldStore,
 } from "../slot-room.ts";
 export { startFailure } from "../start-failures.ts";
+export { callersInside } from "../turn-callers.ts";
 export {
   assignWarm,
   countSeats,

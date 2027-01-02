@@ -292,7 +292,6 @@ async function startNow(ofAttempt?: string) {
   return captureWorkspaceMcpStart(
     db,
     session.agentReleaseId,
-    null,
     false,
     nextMcpTurn(db, slackSessionPlaceParticipation, session, ofAttempt),
   );

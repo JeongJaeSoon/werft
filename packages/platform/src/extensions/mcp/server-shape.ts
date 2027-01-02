@@ -1,9 +1,24 @@
 import { isIP } from "node:net";
 import {
+  isGoogleDriveMcp,
   isStorableIdentifier,
   type McpServerFile,
   WORKSPACE_MCP_RESERVED_NAMES,
 } from "@werft-ai/contracts";
+
+/**
+ * What a new server's tools start with: those that say they only read are
+ * allowed. Google Drive's all are, since none of them says what it does.
+ */
+export const startingToolDefault = (url: string): "allow_all" | "read_only" =>
+  isGoogleDriveMcp(url) ? "allow_all" : "read_only";
+
+/** The same for a server a settings file adds, which may only narrow it. */
+export const fileToolDefault = ({
+  url,
+  tool_default,
+}: Pick<McpServerFile, "url" | "tool_default">) =>
+  tool_default === "read_only" ? tool_default : startingToolDefault(url);
 
 /** Why the URL's text itself is refused, or null. */
 export function workspaceMcpUrlTextProblem(url: string): string | null {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TOOL_PERMISSIONS } from "../domain/tool-permission.ts";
 import {
   agentsMdSchema,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
@@ -6,6 +7,7 @@ import {
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../shared/agent-card.ts";
 import { isRecord } from "../shared/record.ts";
+import { builtinToolPermissionsSchema } from "./builtin-tools.ts";
 import { forbiddenIssue } from "./card-forbidden.ts";
 import { cardEnvDeclarationSchema } from "./env-variables.ts";
 
@@ -38,7 +40,7 @@ export const credentialRefSchema = z
     "must be a lowercase credential name, not a value",
   );
 
-/** What happens when the agent calls a tool. The session runtime evaluates it per call. */
+/** What a release pins for a tool. */
 export const TOOL_POLICY_VALUES = ["allow", "ask", "deny"] as const;
 export const toolPolicySchema = z.enum(TOOL_POLICY_VALUES);
 
@@ -61,12 +63,31 @@ export const mcpPrefixedToolNameSchema = toolNameSchema.refine(
 );
 
 /**
- * A card's say over the MCP tools it calls. Built-in tools are the runtime's
- * and have no entry here.
+ * The agent's tool permissions as its settings screens hold them, written in
+ * its card. They are the agent's own and no version's: a save sets them, a
+ * part it leaves out stays, and a read answers them as they are now.
  */
 export const cardToolPolicySchema = z
-  .object({ per_tool: z.record(mcpPrefixedToolNameSchema, toolPolicySchema) })
+  .object({
+    per_tool: z
+      .record(
+        mcpPrefixedToolNameSchema,
+        z.enum([...TOOL_PERMISSIONS, "deny"]).meta({
+          description: "`deny` is read as `block` and never answered.",
+        }),
+      )
+      .optional()
+      .meta({
+        description:
+          "The MCP tools the agent has another permission for than its workspace, as `mcp__<server>__<tool>`. In a save that holds this, a tool it leaves out counts as written with the workspace's. None may be looser than the workspace's (400 `agent_cannot_allow`), nor than the agent's own is now (409 `REVISION_CONFLICT`, `tool_permission_looser`): loosen a tool with the agent's tool permissions.",
+      }),
+    builtin: builtinToolPermissionsSchema.partial().optional().meta({
+      description:
+        "The engine's own tools by group. A save leaves the groups it does not name as they are, and none may be looser than it is now (409 `REVISION_CONFLICT`, `tool_permission_looser`).",
+    }),
+  })
   .strict();
+export type CardToolPolicy = z.infer<typeof cardToolPolicySchema>;
 
 export const agentRuleSchema = z
   .object({
@@ -149,10 +170,7 @@ export const agentCapabilitiesSchema = z
      * Null for none, so a card written before it keeps its content hash.
      */
     mcp: z.array(cardMcpServerSchema).min(1).max(1).nullable(),
-    /**
-     * Optional, with no default, so a card written before it existed keeps
-     * its content hash. Changing it makes a new version, hence a new release.
-     */
+    /** Never stored with the card; a version's stored one is left out. */
     tool_policy: cardToolPolicySchema.optional(),
     /**
      * Retired user variables: the names a saved card declared. Nothing acts on
@@ -238,16 +256,15 @@ function withoutRetiredToolFields(capabilities: unknown): unknown {
 function withoutRetiredPolicy(policy: unknown): { tool_policy?: unknown } {
   if (!isRecord(policy)) return { tool_policy: policy };
   const { default: _default, per_tool: perTool, ...others } = policy;
-  const mcp = isRecord(perTool)
-    ? Object.fromEntries(
-        Object.entries(perTool).filter(([tool]) => isMcpTool(tool)),
-      )
-    : perTool;
+  const named = isRecord(perTool) ? Object.entries(perTool) : [];
+  const mcp = named.filter(([tool]) => isMcpTool(tool));
   const kept = {
     ...others,
-    ...(mcp === undefined || (isRecord(mcp) && Object.keys(mcp).length === 0)
+    // One that names none of them says none differs; one that named built-in
+    // tools alone said nothing of them.
+    ...(perTool === undefined || (named.length > 0 && mcp.length === 0)
       ? {}
-      : { per_tool: mcp }),
+      : { per_tool: isRecord(perTool) ? Object.fromEntries(mcp) : perTool }),
   };
   return Object.keys(kept).length === 0 ? {} : { tool_policy: kept };
 }
@@ -296,7 +313,8 @@ export const agentCardRequestSchema = z.preprocess(
 /**
  * A card as stored. Cards written before `tone` was dropped still
  * hold it, and cards from before the built-in tool fields were dropped
- * hold those; they are accepted and left out of what is read. The version's
+ * hold those; they are accepted and left out of what is read, as is the tool
+ * policy, which is the agent's own now. The version's
  * `content_sha256` and its releases' `card_sha256` keep hashing the stored
  * card, so nothing re-hashes what this returns.
  */
@@ -305,7 +323,19 @@ export const storedAgentCardSchema = z
     withoutRetiredCardFields,
     agentCardSchema.extend({ tone: z.string().optional() }),
   )
-  .transform(({ tone: _dropped, ...card }): AgentCard => card);
+  .transform(({ tone: _dropped, ...card }) => withToolPolicy(card));
+
+/** The card with this tool policy in place of its own, or with none. */
+export function withToolPolicy(
+  { capabilities, ...card }: AgentCard,
+  policy?: CardToolPolicy,
+): AgentCard {
+  const { tool_policy: _own, ...others } = capabilities;
+  return {
+    ...card,
+    capabilities: { ...others, ...(policy && { tool_policy: policy }) },
+  };
+}
 
 export type AgentCard = z.infer<typeof agentCardSchema>;
 export type AgentCardRequest = z.infer<typeof agentCardRequestSchema>;

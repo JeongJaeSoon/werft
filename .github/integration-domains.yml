@@ -513,6 +513,7 @@ domains:
       - tests/e2e/compose.
       - tests/fixtures/settings/
       - tests/fixtures/test-ops-release-manifest.json
+      - tests/test-ops-runtime/upgrade.sh
     reads_tree:
       - tests/images.test.ts
     weights:
@@ -643,6 +644,7 @@ domains:
       - tests/integration-jobs.test.ts
       - tests/kata-docker-check.test.ts
       - tests/local-sh.test.ts
+      - tests/main-rehearsal.test.ts
       - tests/seat-load.test.ts
       - tests/select-observe.test.ts
       - tests/shell-early-close.test.ts
@@ -701,6 +703,7 @@ domains:
       - tests/main-rehearsal.
       - tests/gitleaks-rules.
       - tests/integration-jobs.
+      - tests/routine-asks-nobody.
       - tests/seat-load.
       - tests/kata-docker-check.
       - tests/eks-probe.

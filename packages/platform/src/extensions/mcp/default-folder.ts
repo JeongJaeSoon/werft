@@ -229,5 +229,16 @@ export function createFolderMethods(deps: Deps) {
       const record = await store.get(workspaceId, serverId, subject);
       return record === null ? null : described(record, subject);
     },
+
+    /** The same as it is kept, with Google asked nothing. */
+    async keptFolderOf(
+      workspaceId: string,
+      serverId: string,
+      subject: WorkspaceMcpSubject,
+    ): Promise<DefaultFolderNow | null> {
+      const record = await store.get(workspaceId, serverId, subject);
+      const kept = record?.connection.defaultFolder ?? null;
+      return kept && unread(kept);
+    },
   };
 }

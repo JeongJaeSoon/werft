@@ -31,6 +31,7 @@ import {
   turns,
 } from "../schema.ts";
 import { addressRequestsIn } from "./address-requests.ts";
+import { onTurnOfOutsidersKey } from "./attempt-requesters.ts";
 import { placedFor } from "./egress-bundle-match.ts";
 import { sourceKept } from "./pending-requests.ts";
 import { answerable, takesAnswers } from "./pending-status.ts";
@@ -227,6 +228,8 @@ export const sessionStatusReads = (
   ) => addressRequestsIn(db, sessionId, agent),
   openApprovals: (sessionId: string) => openApprovals(db, sources, sessionId),
   standing: (sessionId: string) => standingNow(db, sessionId),
+  outsidersKey: (agent: { workspaceId: string }, sessionId: string) =>
+    onTurnOfOutsidersKey(db, agent, sessionId),
   /** Every address placed for the agent, or for its whole workspace. */
   addresses: (agent: { workspaceId: string; agentId: string }) =>
     placedAddresses(db, agent),
