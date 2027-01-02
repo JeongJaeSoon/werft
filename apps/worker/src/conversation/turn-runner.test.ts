@@ -1325,10 +1325,11 @@ describe("a turn a person waits on that stays quiet", () => {
   });
 
   test("a remark beside a thanks is asked once more, and may stay quiet then", async () => {
-    const { decisions } = await played(
+    const { decisions, answers } = await played(
       ["They only say thanks.", quiet(THANKS), quiet(THANKS)],
       true,
     );
+    expect(answers.map(({ isError }) => isError)).toEqual([true, false]);
     expect(decisions).toEqual([{ tool: "no_reply", reason: THANKS }]);
   });
 
