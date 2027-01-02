@@ -268,6 +268,14 @@ export type WorkerHostOptions = {
       scope: WorkerScope,
       files: readonly TurnFile[] | undefined,
     ): Promise<string | undefined>;
+    /** `take` for a turn's input, once what it says is erased is gone. */
+    ofInput(
+      scope: WorkerScope,
+      input: {
+        files?: readonly TurnFile[] | undefined;
+        erased_files?: readonly string[] | undefined;
+      },
+    ): Promise<string | undefined>;
   };
   /**
    * Checks the files a completed turn's agent picked to send against the

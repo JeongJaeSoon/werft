@@ -25,16 +25,23 @@ function recorded(
     refuse?: { step: "rows" | "finish"; sessionId: string };
     endedElsewhere?: string;
     waiting?: number;
+    /** Purged sessions not marked as gone over to their end. */
+    earlier?: string[];
   } = {},
 ) {
   const calls: string[] = [];
   const finished: unknown[] = [];
   const refused = (step: string, sessionId: string) =>
     options.refuse?.step === step && options.refuse.sessionId === sessionId;
+  const batches = [claimed];
   const steps: SessionPurge = {
     async claim() {
       calls.push("claim");
-      return { claimed, waiting: options.waiting ?? 0 };
+      return { claimed: batches.shift() ?? [], waiting: options.waiting ?? 0 };
+    },
+    purgedBefore: async () => options.earlier ?? [],
+    async cleared(sessionId) {
+      calls.push(`cleared ${sessionId}`);
     },
     async rows(sessionId) {
       calls.push(`rows ${sessionId}`);
@@ -83,6 +90,7 @@ describe("a run of the purge", () => {
       "objects b",
       "rows b",
       "finish b",
+      "claim",
     ]);
     expect(finished).toEqual([
       {
@@ -109,6 +117,9 @@ describe("a run of the purge", () => {
       archiveObjects: 2,
       objectsNotCounted: 0,
       uploads: 5,
+      earlier: 0,
+      earlierRows: 0,
+      earlierObjects: 0,
     });
   });
 
@@ -140,6 +151,7 @@ describe("a run of the purge", () => {
       "objects b",
       "rows b",
       "finish b",
+      "claim",
     ]);
     expect(heard).toEqual(["Error: objects refused"]);
     expect(run).toMatchObject({ purged: 1, failed: 1, objects: 4, events: 7 });
@@ -157,7 +169,7 @@ describe("a run of the purge", () => {
 
       const run = await purgeDeletedSessions({ objects: store(calls), steps });
 
-      expect(calls).toEqual([...expected]);
+      expect(calls).toEqual([...expected, "claim"]);
       expect(run).toMatchObject({ purged: 0, failed: 1, events: 0 });
     },
   );
@@ -188,6 +200,7 @@ describe("a run of the purge", () => {
         "claim",
         "rows a",
         "finish a",
+        "claim",
       ]);
       expect(finished).toEqual([
         {
@@ -207,6 +220,41 @@ describe("a run of the purge", () => {
       });
     },
   );
+
+  test("takes batch after batch until none is ready", async () => {
+    const { calls, steps } = recorded([]);
+    const batches = [[claimOf("a")], [claimOf("b")]];
+    const run = await purgeDeletedSessions({
+      objects: store(calls),
+      steps: {
+        ...steps,
+        claim: async () => ({ claimed: batches.shift() ?? [], waiting: 0 }),
+      },
+    });
+    expect(run).toMatchObject({ purged: 2, failed: 0 });
+  });
+
+  test("a purged session not marked as gone over to its end is gone over once, objects first, and one that fails is left for the next run", async () => {
+    const { calls, steps } = recorded([], { earlier: ["a", "b"] });
+    const run = await purgeDeletedSessions({
+      objects: store(calls, "a"),
+      steps,
+    });
+    expect(calls).toEqual([
+      "claim",
+      "objects a",
+      "objects b",
+      "rows b",
+      "cleared b",
+    ]);
+    expect(run).toMatchObject({
+      purged: 0,
+      failed: 1,
+      earlier: 1,
+      earlierRows: 17,
+      earlierObjects: 5,
+    });
+  });
 
   test("a session another run ended first is counted by neither", async () => {
     const { calls, steps } = recorded([claimOf("a", true)], {
@@ -232,6 +280,8 @@ describe("a run of the purge", () => {
       },
       rows: async () => ROWS,
       finish: async () => true,
+      purgedBefore: async () => [],
+      cleared: async () => {},
     };
 
     const run = await purgeDeletedSessions({

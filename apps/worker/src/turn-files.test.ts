@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionFileAnswer, WorkerScope } from "@werft-ai/contracts";
@@ -27,11 +36,13 @@ function stage(
   openWaitMs?: number,
 ) {
   const home = mkdtempSync(join(tmpdir(), "turn-files-"));
-  homes.push(home);
+  const workspace = mkdtempSync(join(tmpdir(), "turn-files-workspace-"));
+  homes.push(home, workspace);
   const asked: string[] = [];
   const warned: string[] = [];
   const files = sessionTurnFiles({
     home,
+    workspace,
     gateway: {
       async sessionFile({ file_id }) {
         asked.push(file_id);
@@ -55,7 +66,13 @@ function stage(
     warn: (message) => warned.push(message),
     ...(openWaitMs !== undefined && { openWaitMs }),
   });
-  return { files, asked, warned, directory: turnFilesDirectory(home) };
+  return {
+    files,
+    asked,
+    warned,
+    workspace,
+    directory: turnFilesDirectory(home),
+  };
 }
 
 const stored = (key: string, kind: "txt" | "png" = "txt") =>
@@ -303,4 +320,194 @@ test("a file no message has any more is taken out", async () => {
   ]);
   await files.take(SCOPE, [{ id: "F2", name: "b" }]);
   expect(readdirSync(directory)).toEqual(["F2"]);
+});
+
+const sha256 = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
+test("[보안] a file of a thread deleted since is taken out of the workspace wherever it was copied, and one that was changed stays", async () => {
+  const { files, workspace, warned } = stage({});
+  const at = (...path: string[]) => join(workspace, ...path);
+  const theirs = `form ${randomUUID()}`;
+  mkdirSync(at("out", "deep"), { recursive: true });
+  const outside = mkdtempSync(join(tmpdir(), "turn-files-outside-"));
+  homes.push(outside);
+  writeFileSync(join(outside, "form.md"), theirs);
+  symlinkSync(outside, at("linked"));
+  const copies = [at("form.md"), at("out", "deep", "다른 이름.md")];
+  for (const copy of copies) writeFileSync(copy, theirs);
+  const kept = [at("out", "filled.md"), at("empty")];
+  writeFileSync(at("out", "filled.md"), `${theirs}, filled in`);
+  writeFileSync(at("empty"), "");
+
+  await files.erase([]);
+  expect(copies.map((path) => existsSync(path))).toEqual([true, true]);
+  await files.erase([sha256(theirs), sha256("")]);
+  expect(copies.map((path) => existsSync(path))).toEqual([false, false]);
+  expect(kept.map((path) => existsSync(path))).toEqual([true, true]);
+  expect(existsSync(join(outside, "form.md"))).toBe(true);
+
+  // Another thread deleted while the same worker runs on.
+  const another = `second ${randomUUID()}`;
+  writeFileSync(at("second.md"), another);
+  await files.ofInput(SCOPE, {
+    erased_files: [sha256(theirs), sha256(another)],
+  });
+  expect(existsSync(at("second.md"))).toBe(false);
+  expect(warned).toEqual([]);
+});
+
+/** Git in the folder, as the worker and the agent's commands leave it. */
+function gitIn(cwd: string) {
+  mkdirSync(cwd, { recursive: true });
+  const git = (...args: string[]) => {
+    const run = Bun.spawnSync(
+      [
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "core.hooksPath=/dev/null",
+        ...args,
+      ],
+      { cwd },
+    );
+    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+    return run.stdout.toString();
+  };
+  git("init", "-q");
+  return {
+    git,
+    commit(files: Record<string, string>) {
+      for (const [name, text] of Object.entries(files)) {
+        writeFileSync(join(cwd, name), text);
+      }
+      git("add", ".");
+      git("commit", "-q", "--allow-empty", "-m", "one");
+    },
+    /** HEAD as what was fetched of origin. */
+    fetched() {
+      git("remote", "add", "origin", "https://example.invalid/app.git");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+    },
+  };
+}
+
+test("a file of the repository stays in its checkout, moved by the agent too, and a copy the agent committed there goes", async () => {
+  const { files, workspace, warned } = stage({});
+  const settings = `retries: ${randomUUID()}\n`;
+  const form = `form ${randomUUID()}`;
+  const image = `image ${randomUUID()}`;
+  const repo = join(workspace, "app");
+  const { git, commit, fetched } = gitIn(repo);
+  const drawing = `drawing ${randomUUID()}`;
+  const pointer = (text: string, extension = "") =>
+    `version https://git-lfs.github.com/spec/v1\n${extension}oid sha256:${sha256(text)}\nsize ${text.length}\n`;
+  commit({
+    "settings.yml": settings,
+    "logo.png": pointer(image),
+    "extended.png": pointer(drawing, `ext-0-case sha256:${sha256("")}\n`),
+  });
+  fetched();
+  commit({ "form.md": form });
+  git("mv", "logo.png", "moved.png");
+  git("mv", "settings.yml", "moved.yml");
+  writeFileSync(join(repo, "moved.png"), image);
+  writeFileSync(join(repo, "extended.png"), drawing);
+  writeFileSync(join(workspace, "settings.yml"), settings);
+  await files.erase([settings, form, image, drawing].map(sha256));
+  expect(readdirSync(repo).sort()).toEqual([
+    ".git",
+    "extended.png",
+    "moved.png",
+    "moved.yml",
+  ]);
+  // Outside the checkout it is a copy as any other.
+  expect(readdirSync(workspace)).toEqual(["app"]);
+  expect(warned).toEqual([]);
+});
+
+test("a file git checks out otherwise than it has it stays, and a copy beside it goes", async () => {
+  const { files, workspace, warned } = stage({});
+  const repo = join(workspace, "app");
+  const { git, commit, fetched } = gitIn(repo);
+  const word = randomUUID();
+  // As git has them.
+  const kept = {
+    "run.bat": `echo ${word}\necho two\n`,
+    "moved.bat": `move ${word}\necho two\n`,
+    "mixed.bat": `mixed ${word}\r\necho two\n`,
+    "named.c": `// $Id$ ${word}\n`,
+    "wide.txt": `wide ${word}\n`,
+    "page.tpl": `closed ${word}\n`,
+  };
+  commit({ ".gitattributes": "", ...kept });
+  writeFileSync(
+    join(repo, ".gitattributes"),
+    `*.bat text eol=crlf
+*.c ident
+wide.txt text working-tree-encoding=UTF-16LE
+*.tpl filter=opens
+*.png filter=lfs
+`,
+  );
+  git("config", "filter.opens.smudge", "sed s/closed/open/");
+  git("config", "filter.opens.clean", "touch ../ran; sed s/open/closed/");
+  // Alone: to add the mixed text again would make its line endings one kind.
+  git("commit", "-q", "-m", "attributes", ".gitattributes");
+  fetched();
+  for (const name of Object.keys(kept)) rmSync(join(repo, name));
+  git("checkout", "--", ...Object.keys(kept));
+  git("mv", "moved.bat", "renamed.bat");
+  const onDisk = readdirSync(repo).filter((name) => name !== ".git");
+  const contents = onDisk.map((name) => readFileSync(join(repo, name)));
+  expect(contents.filter((one) => one.includes("\r\n"))).toHaveLength(3);
+  const copies = {
+    "form.bat": `form ${word}\r\n`,
+    "form.md": `form ${word}\n`,
+    "form.png": `image ${word}`,
+  };
+  for (const [name, text] of Object.entries(copies)) {
+    writeFileSync(join(repo, name), text);
+  }
+  rmSync(join(workspace, "ran"), { force: true });
+  await files.erase([
+    ...contents.map((one) => createHash("sha256").update(one).digest("hex")),
+    ...Object.values(copies).map(sha256),
+  ]);
+  expect(readdirSync(repo).sort()).toEqual([".git", ...onDisk].sort());
+  // Nothing of the repository ran to tell.
+  expect(readdirSync(workspace)).toEqual(["app"]);
+  expect(warned).toEqual([]);
+});
+
+test("a repository of which nothing is known to be fetched keeps what it has committed, and the workspace of a session without one what it began with", async () => {
+  const text = `form ${randomUUID()}`;
+  const restored = stage({});
+  const checkout = gitIn(restored.workspace);
+  checkout.commit({ "form.md": text });
+  checkout.git("remote", "add", "origin", "https://example.invalid/app.git");
+  await restored.files.erase([sha256(text)]);
+  expect(existsSync(join(restored.workspace, "form.md"))).toBe(true);
+
+  const local = stage({});
+  const own = gitIn(local.workspace);
+  own.commit({ "began.md": text });
+  own.commit({ "copy.md": `second ${text}` });
+  await local.files.erase([sha256(text), sha256(`second ${text}`)]);
+  expect(readdirSync(local.workspace).sort()).toEqual([".git", "began.md"]);
+});
+
+test("a workspace that could not be gone through is at the next turn", async () => {
+  const { files, workspace, warned } = stage({});
+  const text = `form ${randomUUID()}`;
+  rmSync(workspace, { recursive: true });
+  await files.erase([sha256(text)]);
+  expect(warned).toEqual(["worker.erased_files.left"]);
+  mkdirSync(workspace);
+  writeFileSync(join(workspace, "form.md"), text);
+  await files.erase([sha256(text)]);
+  expect(readdirSync(workspace)).toEqual([]);
 });

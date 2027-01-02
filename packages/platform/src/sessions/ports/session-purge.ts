@@ -11,6 +11,9 @@ export const SESSION_PURGE_CLAIM_MS = 15 * 60 * 1000;
 /** A session a run claimed; `takenOver` from a run that stopped part way. */
 export type SessionPurgeClaim = { sessionId: string; takenOver: boolean };
 
+/** The most of `purgedBefore` one run goes over. */
+export const SESSIONS_CLEARED_AGAIN_PER_RUN = 1_000;
+
 /**
  * The rows one call deleted or emptied: events, turns emptied to their
  * skeleton, checkpoints, and every other table together.
@@ -51,7 +54,8 @@ export interface SessionPurge {
   ): Promise<{ claimed: SessionPurgeClaim[]; waiting: number }>;
   /**
    * Deletes the content rows of a session being purged and empties the rows
-   * that stay as a skeleton. Refused for a session not being purged.
+   * that stay as a skeleton. Refused for a session that is not being purged,
+   * nor one of `purgedBefore`.
    */
   rows(sessionId: string): Promise<SessionPurgeRows>;
   /**
@@ -62,4 +66,8 @@ export interface SessionPurge {
     claim: SessionPurgeClaim,
     done: { rows: SessionPurgeRows; objects: SessionPurgeObjects },
   ): Promise<boolean>;
+  /** The purged sessions not marked as gone over to their end. */
+  purgedBefore(): Promise<string[]>;
+  /** Marks one of them so. */
+  cleared(sessionId: string): Promise<void>;
 }

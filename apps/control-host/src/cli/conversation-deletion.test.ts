@@ -79,7 +79,7 @@ test("[보안] a copy left out of the deletion withholds the file of a message d
     [mine.sessionId, beside.sessionId],
     [mine, beside],
   );
-  await carriedOut(db, "disabled", () =>
+  await carriedOut(() =>
     purged(createMemoryCheckpointObjectStore({ versioned: true })),
   );
   expect(await both()).toEqual([null, null]);
@@ -100,7 +100,7 @@ test("[보안] seven days after an owner deleted them, no row, object or upload 
   expect(moved).toHaveLength(1);
 
   await bookedByAnOwner(db, world, "disabled", marked.delete);
-  await carriedOut(db, "disabled", () => purged(objects));
+  await carriedOut(() => purged(objects));
 
   expect(await holding(db, objects, marked.word)).toEqual({
     rows: {},

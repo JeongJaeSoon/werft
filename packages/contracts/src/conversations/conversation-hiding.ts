@@ -136,8 +136,8 @@ export const hiddenConversationSchema = z
     delete_after: timestampSchema.nullable(),
     deleted_at: timestampSchema.nullable(),
     /**
-     * When its booked deletion was let go, as after a restore from a backup;
-     * null once it is booked again.
+     * When an earlier release let its booked deletion go after a restore from a
+     * backup; null once it is booked again.
      */
     deletion_released_at: timestampSchema.nullable(),
     /** The id it goes by: of its session, or of its topic with none. */
@@ -157,6 +157,11 @@ export const hiddenConversationSchema = z
      * does not leave it hidden; absent from an older server.
      */
     returns_when_cancelled: z.boolean().optional(),
+    /**
+     * One session alone, whose record and files are to be deleted as nobody
+     * used it for long; what was said stays. Absent from an older server.
+     */
+    unused: z.boolean().optional(),
     /** Null for one the caller may not see. */
     conversation: hidingConversationSchema.nullable(),
   })
@@ -185,6 +190,8 @@ export const conversationHidingResponseSchema = z
         delete_after: timestampSchema.nullable(),
         /** As in the list of hidden ones; absent from an older server. */
         returns_when_cancelled: z.boolean().optional(),
+        /** As in the list of hidden ones; absent from an older server. */
+        unused: z.boolean().optional(),
         /** Its content is being deleted, or is; nothing brings it back. */
         deletion: z.enum(CONVERSATION_DELETION_VALUES).nullable(),
         /** Its messages in Slack are still there. */

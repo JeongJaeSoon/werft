@@ -69,18 +69,17 @@ import {
   holdsExecutionSlot,
   idleSince,
   idleWorkerCondition,
-  keptWithoutClaim,
   launchRefusal,
   readLineFacts,
   recordQueueSample,
   recordRoomWait,
   recordSchedulerPass,
   replacementLeavesUnasked,
+  restedAt,
   returnSlotAfterRoomWait,
   seatHandoverStore,
   seatsHandedOver,
   sessionUncovered,
-  setAsideReclaimable,
   slotOnItsWayBack,
   turnYieldStore,
   type WorkerSources,
@@ -984,9 +983,9 @@ export function createPostgresSchedulerStore(
             or(
               sql`${sessions.workspaceRetainedUntil} > ${DB_NOW}`,
               // The workspace of a session that may come back is kept: one
-              // that is `stopped`, `paused`, set aside or active with no
-              // worker only until its time is up, then only via
-              // `claimWorkspaceReclaim`, which resume and launch wait for.
+              // that is `stopped`, `paused` or active with no worker only
+              // until its time is up, then only via `claimWorkspaceReclaim`,
+              // which resume and launch wait for.
               // It resumes from its checkpoint, restored over whatever the
               // volume held, so past that point the volume is a cache, not
               // the session's work.
@@ -995,12 +994,12 @@ export function createPostgresSchedulerStore(
                   ...FINAL_ADMISSION_STATES,
                 ]),
                 or(
-                  keptWithoutClaim(),
+                  notInArray(sessions.admissionState, ["stopped", "paused"]),
                   and(
                     sql`${sessions.admissionState} = 'stopped'`,
                     options.stoppedTtlMs === undefined
                       ? sql`true`
-                      : sql`${sessions.updatedAt} > ${fromDbNow(-options.stoppedTtlMs)}`,
+                      : sql`${restedAt()} > ${fromDbNow(-options.stoppedTtlMs)}`,
                   ),
                   and(
                     sql`${sessions.admissionState} = 'paused'`,
@@ -1067,6 +1066,7 @@ export function createPostgresSchedulerStore(
             pausedAt: sessions.pausedAt,
             pendingClaim: sessions.workspaceReclaimId,
             podId: sessions.podId,
+            restedAt: sessions.restedAt,
             retainedUntil: sessions.workspaceRetainedUntil,
             updatedAt: sessions.updatedAt,
           })
@@ -1096,7 +1096,8 @@ export function createPostgresSchedulerStore(
         if (session.admissionState === "stopped") {
           if (
             stoppedTtlMs === undefined ||
-            session.updatedAt.getTime() > now.getTime() - stoppedTtlMs
+            (session.restedAt ?? session.updatedAt).getTime() >
+              now.getTime() - stoppedTtlMs
           ) {
             return { kind: "retained" };
           }
@@ -1121,7 +1122,6 @@ export function createPostgresSchedulerStore(
             return { kind: "retained" };
           }
         } else if (
-          !(await setAsideReclaimable(tx, sessionId)) &&
           !(await detachedReclaimable(tx, sessionId, now, detachedTtlMs))
         ) {
           return { kind: "retained" };
@@ -1140,8 +1140,8 @@ export function createPostgresSchedulerStore(
     },
 
     async finishWorkspaceReclaim({ sessionId, claimId: claim, outcome }) {
-      // `updated_at` is left alone: it is the stop's clock, and a released
-      // claim must not restart the TTL it was judged by.
+      // `updated_at` is left alone: it is the clock of one that came to rest
+      // before `rested_at`, and a released claim must not restart its TTL.
       await db
         .update(sessions)
         .set({

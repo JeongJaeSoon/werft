@@ -62,6 +62,8 @@ integration.each(["a 1:1", "a Slack thread"])("two at once on %s", (kind) => {
       hideFirst: () => hiddenBy(db, world, hider, sessionId),
       bookFirst: () => deletedBy(db, world, world.admin, sessionId),
       hide: (at: Database) => on(at).hide({ ...actIn(world, hider), ref }),
+      hideByAnother: (at: Database) =>
+        on(at).hide({ ...actIn(world, world.primaryOwner), ref }),
       book: (at: Database) =>
         on(at).scheduleDeletion({
           ...actIn(world, world.admin),
@@ -70,6 +72,11 @@ integration.each(["a 1:1", "a Slack thread"])("two at once on %s", (kind) => {
         }),
       cancel: (hiddenId: string) => (at: Database) =>
         on(at).cancelDeletion({ ...actIn(world, world.admin), hiddenId }),
+      cancelByAnother: (hiddenId: string) => (at: Database) =>
+        on(at).cancelDeletion({
+          ...actIn(world, world.primaryOwner),
+          hiddenId,
+        }),
       hiddenId: () => sessionHidingOf(db, sessionId),
       receipts: async (operation: string) =>
         rowsOf(
@@ -112,16 +119,44 @@ integration.each(["a 1:1", "a Slack thread"])("two at once on %s", (kind) => {
     return [first, await (waiting as Promise<B>)];
   }
 
-  test("hide and hide: hidden once, and the later is told it is", async () => {
+  test("hide and hide: hidden once, and one who pressed twice is told nothing else", async () => {
     const at = await scene();
     const [first, second] = await atOnce(at.hide, at.hide);
     expect(first).toEqual({
       outcome: "hidden",
       hiddenId: expect.any(String),
     });
-    expect(second).toEqual({ outcome: "wrong_state", state: "hidden" });
+    expect(second).toEqual(first);
     expect(await at.receipts("hide_conversation")).toBe(1);
   }, 30_000);
+
+  // A 1:1 is hidden by its person alone.
+  if (kind !== "a 1:1")
+    test("hide and another's hide: hidden once, and the other is told it is", async () => {
+      const at = await scene();
+      const [, second] = await atOnce(at.hide, at.hideByAnother);
+      expect(second).toEqual({ outcome: "wrong_state", state: "hidden" });
+      expect(await at.receipts("hide_conversation")).toBe(1);
+    }, 30_000);
+
+  test.each(["in sight", "hidden"])(
+    "call off and another's call off: told once, and the other what it is now, of one that was %s before",
+    async (before) => {
+      const at = await scene();
+      if (before === "hidden") await at.hideFirst();
+      const hiddenId = await at.bookFirst();
+      const [, second] = await atOnce(
+        at.cancel(hiddenId),
+        at.cancelByAnother(hiddenId),
+      );
+      expect(second).toEqual({
+        outcome: "wrong_state",
+        state: before === "hidden" ? "hidden" : "shown",
+      });
+      expect(await at.receipts("cancel_conversation_deletion")).toBe(1);
+    },
+    30_000,
+  );
 
   test("hide and delete: one hiding, booked, whichever came first", async () => {
     const hidden = await scene();

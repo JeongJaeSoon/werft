@@ -58,7 +58,7 @@ const allowed: Record<string, { count: number; why: string }> = {
     why: `${IN_PLACE}; ${STATE}`,
   },
   "apps/web/src/routes/hidden-conversation-detail.tsx": {
-    count: 2,
+    count: 1,
     why: STATE,
   },
   "apps/web/src/routes/inbox.tsx": { count: 1, why: READ },
@@ -139,7 +139,6 @@ const aside: Record<string, { count: number; why: string }> = {
   "apps/web/src/routes/members.tsx": { count: 1, why: CONFIRMED },
   "apps/web/src/routes/ownerless-agents.tsx": { count: 1, why: MOVED },
   "apps/web/src/routes/teams.tsx": { count: 1, why: CONFIRMED },
-  "apps/web/src/routes/unused-sessions.tsx": { count: 1, why: MOVED },
 };
 
 /**

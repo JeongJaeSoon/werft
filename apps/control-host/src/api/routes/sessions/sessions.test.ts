@@ -8,6 +8,7 @@ import {
   type RoutineLocalTime,
   requestBodyInvalidDetailsSchema,
   TIME_ZONE_HEADER,
+  type TurnSummary,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
@@ -1237,6 +1238,36 @@ describe("GET /v1/sessions/{id}/turns validation", () => {
     }).request(`/v1/sessions/${sessionId}/turns?cursor=nope`, { headers });
     expect(badCursor.status).toBe(400);
   });
+
+  for (const stored of ["a_reason_of_a_later_build", ""]) {
+    test(`lists a turn whose stored terminal reason is ${JSON.stringify(stored)} as it is stored`, async () => {
+      const turn = {
+        turn_id: "1",
+        session_id: sessionId,
+        status: "failed",
+        message: "Check the release",
+        channel: "web",
+        created_by: null,
+        slack_permalink: null,
+        slack_channel: null,
+        terminal_reason: stored,
+        error_code: null,
+        checkpoint_revision: null,
+        created_at: "2026-10-11T08:00:00Z",
+        started_at: null,
+        ended_at: null,
+      } as unknown as TurnSummary;
+      const listed = await app({
+        listTurns: async () => ({
+          items: [turn, { ...turn, turn_id: "2", terminal_reason: null }],
+          next_cursor: null,
+        }),
+      }).request(`/v1/sessions/${sessionId}/turns`, { headers });
+      expect(listed.status).toBe(200);
+      const { items } = (await listed.json()) as { items: TurnSummary[] };
+      expect(items.map((item) => item.terminal_reason)).toEqual([stored, null]);
+    });
+  }
 
   test("answers 404 for a turn the reader does not return", async () => {
     expect(

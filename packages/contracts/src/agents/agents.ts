@@ -176,7 +176,8 @@ export const agentSchema = z
           "Set while the agent's monthly budget is 0: up to two workspace owners to ask, and how many more there are.",
       }),
     /** The saved settings the agent runs, or null before any activation. */
-    active_settings_id: agentReleaseIdSchema.nullable(),
+    // As stored, like the id of settings this build cannot read.
+    active_settings_id: z.string().nullable(),
     activation_revision: activationRevisionSchema,
     /**
      * Whether the agent's sessions reach the public package registries (npm,

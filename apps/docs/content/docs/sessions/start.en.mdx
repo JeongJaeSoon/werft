@@ -41,7 +41,7 @@ To stop only the current work, press **Stop this work** in the message box. The 
   Commits and pushes, Slack messages and calls to outside tools stay.
 </Callout>
 
-The workspace of a resting session is saved, and writing again picks it up. When [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) is on, a notice shows above the conversation from 7 days before the session is hidden. Writing in the session or its Slack thread before then keeps it.
+The workspace of a resting session is saved, and writing again picks it up. When [Delete unused sessions](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) is on, a session nobody used for long is [scheduled for deletion](/hidden-conversations#unused). Writing in its thread within 7 days cancels that.
 
 ## Share scope [#공유-범위]
 
@@ -88,7 +88,7 @@ Use this to take up a session you can only view, or to try something without cha
 
 - Only the conversation carries over. The working folder, outputs, repositories and waiting approvals do not, so say in the first message where a file is if you need it.
 - A private channel's session, a preview session and a session of work another agent handed over cannot be continued.
-- The words carried over belong to the new session. They stay when the original is no longer shared or is deleted by the cleanup. When the original conversation is hidden, [only those of the same kind](/hidden-conversations#together) are hidden with it. When it is deleted, all of them are deleted with it.
+- The words carried over belong to the new session. They stay when the original is no longer shared or is deleted for [not being used](/hidden-conversations#unused). When the original conversation is hidden, [only those of the same kind](/hidden-conversations#together) are hidden with it. When it is deleted, all of them are deleted with it.
 
 ## Emergency-stop one session [#session-emergency-stop]
 

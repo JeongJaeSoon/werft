@@ -2,18 +2,18 @@ import { randomUUID } from "node:crypto";
 import {
   cleanupNoticeSaid,
   DEFAULT_USER_LOCALE,
-  slackNoticeSaid,
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import { surfaceOutboxSaid } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { hastenLinesOfSession } from "../handoffs/index.ts";
 import { slackOutbox } from "../schema.ts";
 import type { SessionCleanupNotices } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
+import { unusedDeletions } from "./unused-deletions.ts";
+import { unusedHeard } from "./unused-heard.ts";
 
 const SESSION_CLEANUP_NOTICE_KEY_PREFIX = "session_cleanup_notice:";
 
@@ -28,21 +28,13 @@ const cleanupNoticeKey = (noticeId: SQL) =>
   sql`(${SESSION_CLEANUP_NOTICE_KEY_PREFIX} || (${noticeId})::uuid::text)`;
 
 /**
- * The outbox key of the line telling a thread its session's cleanup was put
- * off: the notice's key and a suffix, so a muted thread takes it too and a
- * deletion is put off with one line.
- */
-const cleanupDeferredKey = (noticeId: SQL) =>
-  sql`(${cleanupNoticeKey(noticeId)} || ':deferred')`;
-
-/**
  * Whether outbox row `row` is that line. A muted thread, and one told of no
  * turns, still takes it: the session is deleted whether or not its thread
  * hears of its work, and nobody there would learn of it otherwise. No other
  * row of its kind is one. The prefix is compared as it is spelled: in a LIKE
- * its underscores would each stand for any character. The line a hidden
- * session's thread is told of its posts (adapters slack-hidden-work.ts) is
- * one too, by its key.
+ * its underscores would each stand for any character. The line the thread of a
+ * session being deleted is told of a post there (adapters
+ * slack-hidden-work.ts) is one too, by its key.
  */
 export const cleanupNoticeRow = (row: SQL) => sql`(
   ${row}.kind = 'failure_notice'
@@ -59,37 +51,7 @@ export const slackSessionCleanupNotices: SessionCleanupNotices = {
     (await emergencyStopHolds(tx, sessionId)) &&
     (await sessionNoticeThread(tx, sessionId, "any")) !== undefined,
 
-  async deferred(tx, notice) {
-    const link = await sessionNoticeThread(tx, notice.sessionId, "any");
-    if (!link) return false;
-    const locale = link.locale ?? DEFAULT_USER_LOCALE;
-    await tx.insert(slackOutbox).values({
-      id: randomUUID(),
-      workspaceId: link.workspaceId,
-      agentId: link.agentId,
-      slackAppId: link.slackAppId,
-      installationId: link.installationId,
-      ...surfaceOutboxSaid({
-        kind: "failure_notice",
-        body: {
-          ...slackNoticeSaid(locale, {
-            message: notice.task
-              ? "cleanupDeferredTask"
-              : "cleanupDeferredSession",
-          }),
-          locale,
-        },
-      }),
-      channelId: link.channelId,
-      threadTs: link.threadTs,
-      slackUserId: null,
-      sessionId: notice.sessionId,
-      sessionLinkId: link.id,
-      dedupeKey: cleanupDeferredKey(sql`${notice.noticeId}`),
-    });
-    await wakeSlack(tx, "outbox");
-    return true;
-  },
+  heard: unusedHeard,
 
   async tell(tx, notice) {
     const link = await sessionNoticeThread(tx, notice.sessionId, "any");
@@ -105,7 +67,7 @@ export const slackSessionCleanupNotices: SessionCleanupNotices = {
         kind: "failure_notice",
         body: {
           ...cleanupNoticeSaid(locale, {
-            task: notice.task,
+            own: link.channelId.startsWith("D"),
             idleDays: notice.idleDays,
             deleteAfter: notice.deleteAfter,
           }),
@@ -123,7 +85,8 @@ export const slackSessionCleanupNotices: SessionCleanupNotices = {
     return true;
   },
 
-  deleted: hastenLinesOfSession,
+  booked: (tx, sessionId) => unusedDeletions.booked(tx, sessionId),
+  letGo: (tx, sessionId) => unusedDeletions.letGo(tx, sessionId),
 
   outcome(noticeId) {
     return sql`(SELECT CASE

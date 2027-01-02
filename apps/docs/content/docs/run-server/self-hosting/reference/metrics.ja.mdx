@@ -29,7 +29,7 @@ outcome: "メトリクス名、label、集計基準を確認します"
 | 名前 | 型 | label | 意味 |
 |---|---|---|---|
 | `werft_sessions` | gauge | `state`、`status`、`admission` | セッション数。`state` は下の状態表に従う。`status` は API が示す状態、`admission` は `sessions.admission_state` |
-| `werft_sessions_open` | gauge | `agent`、`holding` | 閉じていないセッション数。`holding` はセッションが持つもの: `seat`（worker の枠）、`paused`（一時停止）、`checkpoint`（タスクの時間ルールが休止）、`volume`（worker なしで作業領域だけ）。`agent="_none"` はエージェントのないセッション、`agent="_unknown"` はエージェントを読めないセッション |
+| `werft_sessions_open` | gauge | `agent`、`holding` | 閉じていないセッション数。`holding` はセッションが持つもの: `seat`（worker の枠）、`paused`（一時停止）、`checkpoint`（作業領域を回収し、保存データだけ）、`volume`（worker なしで作業領域だけ）。`agent="_none"` はエージェントのないセッション、`agent="_unknown"` はエージェントを読めないセッション |
 | `werft_sessions_by_worker_image` | gauge | `image` | `ended` ではないセッション数を、最後に使った worker イメージ別に。起動したことのないセッションは数えない |
 | `werft_turns_total` | counter | `status` | `completed`・`failed`・`interrupted`・`cancelled` で終了した turn 数 |
 | `werft_turns_failed_total` | counter | `code` | 失敗したターン数を API の `error_code` 別に。モデル側の失敗は `PROVIDER_BUSY`（混雑）、`PROVIDER_FAILED`（モデルのエラー）、`PROVIDER_INTERRUPTED`（回答が途中で切れた）、`PROVIDER_REFUSED`（key・権限・支払いで拒否）、`PROVIDER_UNREACHED`（接続できない）。`code="none"` はコードのない失敗 |

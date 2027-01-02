@@ -215,6 +215,7 @@ export function createWorkerHost(
     kind === runtime.descriptor.kind ? runtime.eventCodec : undefined;
   const turnFiles = sessionTurnFiles({
     home: config.runtime.home,
+    workspace: config.runtime.cwd,
     gateway,
     objects,
     warn: (message, fields) => logger.warn(message, fields),

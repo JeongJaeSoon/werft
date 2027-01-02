@@ -38,7 +38,6 @@ export * from "../sessions/ports/overview-store.ts";
 export * from "../sessions/ports/pending-requests.ts";
 export * from "../sessions/ports/repository-attachments.ts";
 export * from "../sessions/ports/session-cleanup.ts";
-export * from "../sessions/ports/session-cleanup-admin.ts";
 export * from "../sessions/ports/session-control.ts";
 export * from "../sessions/ports/session-endings.ts";
 export * from "../sessions/ports/session-fleet.ts";
@@ -65,7 +64,6 @@ export {
 export * from "../sessions/repository-attachment-service.ts";
 export * from "../sessions/repository-configs.ts";
 export * from "../sessions/requests-waiting-on.ts";
-export * from "../sessions/session-cleanup-admin.ts";
 export * from "../sessions/session-ending-reads.ts";
 export * from "../sessions/session-forks.ts";
 export * from "../sessions/session-outcome-service.ts";

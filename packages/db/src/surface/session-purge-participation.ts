@@ -6,6 +6,8 @@ import type { SessionPurgeParticipation } from "../sessions/index.ts";
 import { keepFileOrigins } from "./file-origins.ts";
 import { bookPostRemovals } from "./post-removals.ts";
 import { routineRowsOf } from "./routine-digest-rows.ts";
+import { unusedDeletions } from "./unused-deletions.ts";
+import { unusedHeard } from "./unused-heard.ts";
 
 /**
  * Slack's part in the purge of a session. First, what the sessions that go on
@@ -18,7 +20,12 @@ import { routineRowsOf } from "./routine-digest-rows.ts";
  * over handed work, is emptied. Its links stay, which hold no text.
  */
 export const slackSessionPurgeParticipation: SessionPurgeParticipation = {
-  begin: keepFileOrigins,
+  heard: unusedHeard,
+  async begin(tx, sessionId) {
+    await unusedDeletions.begun(tx, sessionId);
+    await keepFileOrigins(tx, sessionId);
+  },
+  purged: (tx, sessionId) => unusedDeletions.purged(tx, sessionId),
   async clear(tx, session) {
     const ofRuns = sql`ANY(${`{${(await routineRowsOf(tx, session.sessionId)).join(",")}}`}::uuid[])`;
     await bookPostRemovals(

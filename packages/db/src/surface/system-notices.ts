@@ -226,6 +226,23 @@ export async function settleDeletionNotices(
     );
 }
 
+/** Has the notices of these booked deletions say when each is carried out now. */
+export async function retimeDeletionNotices(
+  tx: Database,
+  hiddenIds: readonly string[],
+): Promise<void> {
+  if (hiddenIds.length === 0) return;
+  await tx.execute(sql`
+    UPDATE system_notices n
+    SET facts = n.facts || jsonb_build_object('at', to_json(h.delete_after))
+    FROM hidden_conversations h
+    WHERE h.id = ANY(${`{${hiddenIds.join(",")}}`}::uuid[])
+      AND h.delete_after IS NOT NULL AND n.workspace_id = h.workspace_id
+      AND n.kind IN ('conversation_deletion', 'your_conversation_deletion')
+      AND split_part(n.source_key, ':', 2) = h.id::text
+      AND n.facts ->> 'state' = 'booked'`);
+}
+
 const rowOf = {
   id: systemNotices.id,
   kind: systemNotices.kind,

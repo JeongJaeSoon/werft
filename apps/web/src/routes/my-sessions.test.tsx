@@ -705,7 +705,7 @@ describe("my sessions (/my-sessions)", () => {
     [
       "booked for deletion",
       "2027-01-08T05:20:00.000Z",
-      /^이미 삭제가 예약된 대화입니다\. .*1월 8일.*에 글을 삭제합니다\.$/,
+      /^이미 삭제 예정인 대화입니다\. .*1월 8일.*까지 취소할 수 있습니다\.$/,
     ],
   ])(
     "the menu of a row %s since the list was read says so, not that it is not allowed, and reads the list again",

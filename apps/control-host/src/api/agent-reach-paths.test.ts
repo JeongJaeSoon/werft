@@ -297,6 +297,7 @@ function dmService() {
     drafts: schema.createPostgresWebTaskDrafts(db, null),
     turns: { start: async () => ({ outcome: "duplicate" }) },
     moves: {} as never,
+    useAgain: async () => {},
   });
 }
 

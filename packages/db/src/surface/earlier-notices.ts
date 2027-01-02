@@ -1,6 +1,6 @@
 // Notices an earlier image put up name nothing (`body.tells`), so no rule finds
 // them. Their keys say what they are: named by it here, they come down as any.
-import type { SlackStandingName } from "@werft-ai/contracts";
+import type { SlackNoticeName, SlackStandingName } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -46,12 +46,29 @@ const NAME_OF_KEY = [
   ["^repository-docker:", "repository.docker_on"],
 ] as const satisfies readonly (readonly [string, SlackStandingName])[];
 
-const named = (name: SlackStandingName) => sqlLiterals([name]);
+const named = (name: SlackNoticeName) => sqlLiterals([name]);
+
+/** Notices no longer said, each by the name of the one it is taken down as. */
+const NAME_NOW = [
+  ["cleanupNoticeTask", "cleanupNoticeSession"],
+  ["cleanupDeferredTask", "cleanupNoticeSession"],
+  ["cleanupDeferredSession", "cleanupNoticeSession"],
+  ["cleanupHiddenTask", "writeInNewThread"],
+  ["cleanupHiddenSession", "writeInNewThread"],
+] as const satisfies readonly (readonly [string, SlackNoticeName])[];
+const noLongerSaid = sql`o.body ->> 'tells' IN (${sqlLiterals(NAME_NOW.map(([before]) => before))})`;
 
 // A cut-off turn's line is under the key of any turn's that failed: the one
 // with something to press is the one that can go on. A paused routine's with
 // nothing to press may say already when it was turned back on.
 const nameOfRow = sql`CASE
+  ${sql.join(
+    NAME_NOW.map(
+      ([before, now]) =>
+        sql`WHEN o.body ->> 'tells' = ${sqlLiterals([before])} THEN ${named(now)}`,
+    ),
+    sql` `,
+  )}
   WHEN o.dedupe_key LIKE 'failure:%' THEN CASE
     WHEN o.body ? 'progress_only' THEN ${named("cutTurnRetrying")}
     WHEN o.body -> 'blocks' @> '[{"type":"actions"}]' THEN ${named("ownershipLost")}
@@ -87,13 +104,14 @@ export async function nameEarlierNotices(
         FROM slack_outbox o JOIN page USING (id)
         WHERE o.created_at > now() - make_interval(days => ${EARLIER_DAYS})
           AND o.status IN ('pending', 'sending', 'sent') AND o.kind <> 'notice'
-          AND NOT o.body ? 'tells' AND o.body ->> 'text' <> ''
+          AND (NOT o.body ? 'tells' OR ${noLongerSaid})
+          AND o.body ->> 'text' <> ''
       ), written AS (
         UPDATE slack_outbox o
         SET body = o.body || jsonb_build_object('tells', named.tells)
         FROM named
         WHERE o.id = named.id AND named.tells IS NOT NULL
-          AND NOT o.body ? 'tells'
+          AND (NOT o.body ? 'tells' OR ${noLongerSaid})
       )
       SELECT id AS last FROM page ORDER BY id DESC LIMIT 1`),
   );

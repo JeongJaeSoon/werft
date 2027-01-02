@@ -897,6 +897,24 @@ test("the newest page is found behind any number of hidden calls", async () => {
   expect(await listed(it, "recent")).toEqual([old]);
 });
 
+test("[보안] the busy hours of a text looked for leave out the calls of places the reader may not see", async () => {
+  const it = await world();
+  await it.call({ sessionId: it.open, endedAs: "busy" });
+  const spell = { model: "model-a", connectionIds: ["conn-a"], ...PERIOD };
+  const read = () =>
+    createPostgresModelCallStore(db).busy(
+      it.reader,
+      [spell],
+      { text: "MODEL" },
+      PERIOD.until,
+    );
+  const before = await read();
+  expect(before).toMatchObject([{ calls: 1, failed: 1 }]);
+  await it.call({ sessionId: it.hidden, endedAs: "busy" });
+  await it.call({ conversationId: it.othersDm, endedAs: "busy" });
+  expect(await read()).toEqual(before);
+});
+
 test("pages in every order hold each call once, those of the same time too", async () => {
   const it = await world();
   // Each of the four counts decides a place among them.

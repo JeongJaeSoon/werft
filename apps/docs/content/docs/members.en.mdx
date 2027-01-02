@@ -74,7 +74,7 @@ Open **Manage** on the member's row, click **Disable**, and confirm. You cannot 
   Disconnect or reconnect with another account any workspace or agent connection made with that person's account. For agent keys they knew, [issue new ones and revoke the old](/api-keys).
 </Callout>
 
-- Their "Only me" sessions are frozen, and nobody can take them over. Owners end them or close their open pull requests from [frozen sessions](/audit#outside-share-scope). For one hidden by the cleanup, show it again in [**Hidden conversations**](/hidden-conversations) first.
+- Their "Only me" sessions are frozen, and nobody can take them over. Owners end them or close their open pull requests from [frozen sessions](/audit#outside-share-scope). For one going to be deleted for not being used, cancel that in [**Hidden conversations**](/hidden-conversations#unused) first.
 - After 90 days, memory kept only for them, their view marks and their profile photo are deleted. Re-enable them before then and it all stays.
 - To undo it, click **Re-enable**. The role, teams and frozen sessions come back. The person signs in again and redoes personal keys and Slack, GitHub and personal MCP connections, and invites have to be made again.
 
@@ -131,7 +131,7 @@ The key's owner sees that an owner revoked it, and why. Who did it is kept only 
 
 ## Primary owner [#primary-owner]
 
-There is one per workspace. Only they use [Audit view](/audit#audit-view) and change the audit log's shown period, the session cleanup period and the sign-in methods ([full list](/roles-and-permissions#primary-owner)). Before other owners can disable them or make them a member, the role has to be transferred.
+There is one per workspace. Only they use [Audit view](/audit#audit-view) and change the audit log's shown period, the period after which unused sessions are deleted and the sign-in methods ([full list](/roles-and-permissions#primary-owner)). Before other owners can disable them or make them a member, the role has to be transferred.
 
 1. The current primary owner clicks **Transfer primary owner** under **Workspace settings > Basics > General**.
 2. Choose the owner who will receive it and enter your own password. If you sign in only with SSO, sign in again at the login service.

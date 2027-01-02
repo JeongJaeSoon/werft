@@ -27,7 +27,7 @@ outcome: "지표 이름과 라벨과 집계 기준을 확인한다"
 | 이름 | 타입 | 라벨 | 뜻 |
 |---|---|---|---|
 | `werft_sessions` | gauge | `state`, `status`, `admission` | 세션 수. `state`는 아래 상태표를 따른다. `status`는 API가 보여 주는 상태, `admission`은 `sessions.admission_state`다 |
-| `werft_sessions_open` | gauge | `agent`, `holding` | 닫히지 않은 세션 수. `holding`은 세션이 쥔 것이다: `seat`(worker 자리), `paused`(일시 정지), `checkpoint`(작업의 시간 규칙이 내려 둠), `volume`(worker 없이 작업 공간만). `agent="_none"`은 에이전트가 없는 세션, `agent="_unknown"`은 에이전트를 읽지 못한 세션 |
+| `werft_sessions_open` | gauge | `agent`, `holding` | 닫히지 않은 세션 수. `holding`은 세션이 쥔 것이다: `seat`(worker 자리), `paused`(일시 정지), `checkpoint`(작업 공간을 돌려받아 저장본만 남음), `volume`(worker 없이 작업 공간만). `agent="_none"`은 에이전트가 없는 세션, `agent="_unknown"`은 에이전트를 읽지 못한 세션 |
 | `werft_sessions_by_worker_image` | gauge | `image` | `ended`가 아닌 세션 수를 마지막에 쓴 worker 이미지별로. 띄운 적이 없는 세션은 세지 않는다 |
 | `werft_turns_total` | counter | `status` | `completed`·`failed`·`interrupted`·`cancelled`로 끝난 turn 수 |
 | `werft_turns_failed_total` | counter | `code` | 실패한 턴 수를 API의 `error_code`별로. 모델 쪽 실패는 `PROVIDER_BUSY`(붐빔), `PROVIDER_FAILED`(모델의 오류), `PROVIDER_INTERRUPTED`(답이 도중에 끊김), `PROVIDER_REFUSED`(key·권한·결제로 거절), `PROVIDER_UNREACHED`(닿지 못함)이다. `code="none"`은 코드가 없는 실패 |

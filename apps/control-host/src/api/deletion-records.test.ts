@@ -250,6 +250,45 @@ describe("the deletion records when the api starts", () => {
     }
   };
 
+  test("a session alone is booked as its cleanup says once the api is up, whatever its row said", async () => {
+    const [back, booked] = [randomUUID(), randomUUID()];
+    await client.exec("SET session_replication_role = replica");
+    for (const [id, state] of [
+      [back, "restored"],
+      [booked, "deleted"],
+    ]) {
+      await client.query(
+        `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode)
+         VALUES ($1::uuid, $1::uuid::text, $1::uuid, 'none')`,
+        [id],
+      );
+      await client.query(
+        `INSERT INTO session_cleanups (session_id, workspace_id, state,
+           notice_id, period_days, last_used_at, notified_at, slack_notice,
+           deleted_at, purge_after, restored_at)
+         VALUES ($1, $1, $2, gen_random_uuid(), 30, now(), now(), 'sent',
+           now(), now() + interval '5 days', now())`,
+        [id, state],
+      );
+    }
+    await client.query(
+      `INSERT INTO hidden_conversations (id, workspace_id, only_session_id,
+         state, reason, hider_saw, hidden_at, deletion_hid)
+       VALUES (gen_random_uuid(), $1, $1, 'delete_scheduled', 'other', false,
+         now(), true)`,
+      [back],
+    );
+    await client.exec("SET session_replication_role = origin");
+    await start(await bucket(), logged());
+    const { rows } = await client.query(
+      "SELECT only_session_id AS id, state FROM hidden_conversations",
+    );
+    expect(rows).toEqual([{ id: booked, state: "delete_scheduled" }]);
+    await client.exec(
+      "DELETE FROM hidden_conversations; DELETE FROM session_cleanups",
+    );
+  });
+
   test.each([
     ["with records in the store", async () => bucket()],
     ["with the object store disabled", async () => undefined],
@@ -259,7 +298,7 @@ describe("the deletion records when the api starts", () => {
     expect(await schema.deletionsReplayed(db)).toBe(true);
   });
 
-  test("the start on a restored database says how many booked deletions it let go", async () => {
+  test("the start on a restored database says of how many booked deletions it counted the days anew", async () => {
     await client.exec(`
       WITH w AS (INSERT INTO workspaces (id, slug, name)
         VALUES (gen_random_uuid(), 'restored', 'ws') RETURNING id)
@@ -274,10 +313,10 @@ describe("the deletion records when the api starts", () => {
     expect(log.lines()).toEqual([
       [
         "warn",
-        "Booked deletions of hidden conversations were let go, as this database may have been restored from an older backup; the conversations are as they were before, and their workspaces' primary owners are told",
+        "The seven days of booked deletions are counted from now, as this database may have been restored from an older backup; their workspaces' primary owners are told",
       ],
     ]);
-    expect(log.text()).toContain('"conversations":1');
+    expect(log.text()).toContain('"deletions":1');
   });
 
   /** Two records, and a store and database that fail where they are told to. */
