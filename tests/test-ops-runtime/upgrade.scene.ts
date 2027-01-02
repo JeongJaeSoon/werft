@@ -7,14 +7,15 @@ import { type Channel, chatIn, setUpChannel } from "./chat.ts";
  * One point of the upgrade upgrade.sh takes an installation through, named by
  * UPGRADE_STAGE; what it learned for the next is kept in UPGRADE_STATE.
  *
- *   saved     on the release: three sessions are checkpointed, one of them
- *             with an output file. Two are paused, one just rests
+ *   saved     on the release: four sessions are checkpointed, of an agent with
+ *             GitHub on and of one with it off, and one holds an output file.
+ *             One just rests, the others are paused
  *   first     the new control host is up and nobody waited: the resting
  *             session goes on with its next message
  *   upgraded  the whole target is up: the output file downloads, its session
  *             goes on and still has it, and a mention and a new session are
  *             answered
- *   back      the release again: the session the target never ran goes on,
+ *   back      the release again: the sessions the target never ran go on,
  *             the output file still downloads, and a mention is answered
  */
 const stages = ["saved", "first", "upgraded", "back"] as const;
@@ -30,7 +31,10 @@ if (!stage || !statePath || !slackUrl)
 type Kept = { id: string; scripts: string[] };
 type State = {
   channel: Channel;
-  sessions: Record<"report" | "resting" | "untouched", Kept>;
+  sessions: Record<"report" | "resting", Kept> & {
+    /** One of each agent: the target never runs them. */
+    untouched: Kept[];
+  };
 };
 const FILE = "out/report.md";
 const TEXT = "written before the upgrade";
@@ -49,6 +53,38 @@ const state = JSON.parse(readFileSync(statePath, "utf8")) as State;
 const env = await e2eStack({ recover: false });
 const api = new Api(env);
 const { mention, answered } = chatIn(slackUrl, () => state.channel);
+/** By whether GitHub is on. */
+const agents = { on: env.agentId, off: env.noRepositoryAgentId };
+
+/** As the agent's GitHub tab saves it, for no repository yet. */
+async function setGitHub() {
+  const put = async (agent: string | undefined, what: string, body: object) => {
+    const response = await fetch(
+      `${env.apiUrl}/v1/agents/${agent}/github/${what}`,
+      {
+        method: "PUT",
+        headers: {
+          "content-type": "application/json",
+          cookie: env.approveCookie ?? "",
+          "x-requested-with": "werft-web",
+        },
+        body: JSON.stringify(body),
+      },
+    );
+    expect(response.status).toBe(200);
+  };
+  await put(agents.off, "enabled", { enabled: false });
+  await put(agents.on, "enabled", { enabled: true });
+  const off = { workflows: false, actions: false, checks: false };
+  await put(agents.on, "settings", {
+    expected_revision: null,
+    settings: {
+      repositories: [],
+      actions_allow: [],
+      features: { ...off, review: false },
+    },
+  });
+}
 
 async function completed(id: string, turnId: string) {
   expect((await api.settleAllowing(id, turnId)).status).toBe("completed");
@@ -60,12 +96,17 @@ async function completed(id: string, turnId: string) {
 }
 
 /** A new session whose first turn is done and checkpointed. */
-async function newSession(name: string, steps: ReturnType<typeof bash>[] = []) {
+async function newSession(
+  name: string,
+  github: keyof typeof agents,
+  steps: ReturnType<typeof bash>[] = [],
+) {
   const script = `upgrade-${name}-1`;
   const created = await api.createSession(
     scripted(script, steps, "done"),
     undefined,
     null,
+    { agent_id: agents[github] },
   );
   expect(created.status).toBe(201);
   const id = created.body.session_id;
@@ -126,14 +167,18 @@ if (stage === "saved")
   test(
     "sessions are saved on the release, one with an output file",
     async () => {
-      const report = await newSession("report", [
+      await setGitHub();
+      const report = await newSession("report", "on", [
         write(`/workspace/${FILE}`, TEXT),
       ]);
       await expectReport(report.id);
-      const untouched = await newSession("untouched");
-      for (const { id } of [report, untouched])
+      const untouched = [
+        await newSession("untouched-on", "on"),
+        await newSession("untouched-off", "off"),
+      ];
+      for (const { id } of [report, ...untouched])
         await control(id, "pause", "paused");
-      const resting = await newSession("resting");
+      const resting = await newSession("resting", "off");
       await expectAnswered("before");
       state.sessions = { report, resting, untouched };
     },
@@ -171,7 +216,7 @@ if (stage === "upgraded") {
   test(
     "a new session and a mention are answered",
     async () => {
-      await newSession("new");
+      await newSession("new", "on");
       await expectAnswered("upgraded");
     },
     TIMEOUT,
@@ -180,11 +225,13 @@ if (stage === "upgraded") {
 
 if (stage === "back")
   test(
-    "after the rollback a saved session goes on, and the file and a mention are there",
+    "after the rollback the saved sessions go on, and the file and a mention are there",
     async () => {
       const { report, untouched } = state.sessions;
-      await control(untouched.id, "resume", "active");
-      await goesOn(untouched, "untouched");
+      for (const [at, session] of untouched.entries()) {
+        await control(session.id, "resume", "active");
+        await goesOn(session, `untouched-${at}`);
+      }
       await expectReport(report.id);
       await expectAnswered("back");
     },

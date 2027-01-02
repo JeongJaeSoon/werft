@@ -115,7 +115,8 @@ fake() {
 }
 fake mock-slack -p 127.0.0.1::4020 -e MOCK_SLACK_PUBLIC_URL=http://mock-slack:4020 \
   "$control_host" run /app/packages/testkit/src/fakes/slack-oidc-main.ts
-fake fake-messages -p 127.0.0.1::4010 "$control_host" run /app/packages/testkit/src/fakes/anthropic-main.ts
+# 4011 is its control port, which says what the model was sent.
+fake fake-messages -p 127.0.0.1::4011 "$control_host" run /app/packages/testkit/src/fakes/anthropic-main.ts
 published() { docker port "$project-$1" "$2/tcp" | sed -n '1s|.*:|http://127.0.0.1:|p'; }
 
 # shellcheck source=../../scripts/lib/setup-link-token.sh
@@ -124,7 +125,7 @@ export UPGRADE_SETUP_LINK="$work/setup.json"
 "$current" setup-link --email "$E2E_OWNER_EMAIL" --out "$UPGRADE_SETUP_LINK" >/dev/null
 E2E_OWNER_SECRET="$(openssl rand -hex 24)"
 E2E_SLACK_URL="$(published mock-slack 4020)"
-E2E_MESSAGES_URL="$(published fake-messages 4010)"
+E2E_MESSAGES_URL="$(published fake-messages 4011)"
 export E2E_OWNER_SECRET E2E_SLACK_URL E2E_MESSAGES_URL
 export E2E_API_URL="http://127.0.0.1:${api_port}"
 export UPGRADE_STATE="$work/scene.json"
@@ -137,6 +138,18 @@ scene saved
 step "backup, from the checkout of $from"
 "$work/from/scripts/test-ops.sh" backup
 
+# asked: how many sessions the gate that just refused wants approved, and why;
+# sets $affected to their list.
+asked() {
+  local lists=("$TEST_OPS_STATE_DIR"/upgrade-*.sessions)
+  affected="${lists[${#lists[@]} - 1]}"
+  echo "the gate asks to approve $(grep -c . "$affected") session(s): $(grep -E 'have checkpoints it cannot restore|upgrade impact:|could not classify' "$out/gate.log" | tail -n 1)"
+}
+# gated <command...>: runs it, and keeps what it said for asked.
+gated() {
+  "$@" 2>&1 | tee "$out/gate.log"
+}
+
 # Nothing of a plain upgrade may ask for an approval: every saved session is
 # one the target resumes.
 "$target/scripts/test-ops.sh" manifest "$work/target/release-manifest.json" "$work/settings.json" >"$work/release-new.json"
@@ -146,7 +159,11 @@ phase() {
     '.images = $old[0].images + (.images | with_entries(select(.key | IN($images | split(" ")[]))))' \
     "$work/release-new.json" >"$work/release-phase.json"
   step "upgrade: $images"
-  "$target/scripts/test-ops.sh" upgrade "$work/release-phase.json"
+  local status=0
+  gated "$target/scripts/test-ops.sh" upgrade "$work/release-phase.json" || status=$?
+  [ "$status" != 3 ] || asked
+  [ "$status" = 0 ] || exit "$status"
+  echo "the gate asked for no approval"
   current="$target/scripts/test-ops.sh"
 }
 phase "control_host"
@@ -160,18 +177,15 @@ scene upgraded
 step "backup --stop --before-rollback, from the target's checkout"
 "$current" backup --stop --before-rollback
 step "upgrade back to $from, from its checkout"
-back() { "$work/from/scripts/test-ops.sh" upgrade "$work/release-old.json" "$@"; }
+back() { gated "$work/from/scripts/test-ops.sh" upgrade "$work/release-old.json" "$@"; }
 status=0
 back || status=$?
 if [ "$status" = 3 ]; then
   # Sessions the target saved may be more than the release can read, which an
   # operator approves (upgrade-compose.mdx). One it never ran may not.
-  lists=("$TEST_OPS_STATE_DIR"/upgrade-*.sessions)
-  affected="${lists[${#lists[@]} - 1]}"
-  untouched="$(jq -r .sessions.untouched.id "$UPGRADE_STATE")"
-  ! grep -qF "$untouched" "$affected" ||
+  asked
+  ! grep -qFf <(jq -r '.sessions.untouched[].id' "$UPGRADE_STATE") "$affected" ||
     { echo "the rollback refuses a session that only $from ever ran" >&2; exit 1; }
-  echo "approved for the rollback: $(grep -c . "$affected") session(s) the target saved"
   cp "$affected" "$work/approved.txt"
   back --approve-sessions "$work/approved.txt"
 elif [ "$status" != 0 ]; then
