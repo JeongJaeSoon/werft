@@ -106,28 +106,16 @@ refused_shared() {
   data compare "shared token" "$R/snap/shared-before" "$R/snap/shared-after" same
   running_release "shared token: where it stopped"
 }
-# "Start v0.10.0 again, unlink and upgrade again."
+# The guide's steps 1 and 2 out of it, its commands to the letter.
 old_again() {
   local rc=0
-  (cd "$W/src-$FROM" && scripts/test-ops.sh start) >"$R/start.log" 2>&1 || rc=$?
-  grep -vE '^ Container ' "$R/start.log" | tail -6 | cut -c1-500
-  echo "SEEN shared token: start in the release before's checkout: exit code $rc"
-  if [ "$rc" != 0 ]; then
-    rc=0
-    (cd "$W/src-$FROM" && scripts/test-ops.sh upgrade "$R/release-$FROM.json") >"$R/start.log" 2>&1 || rc=$?
-    grep -vE '^ Container ' "$R/start.log" | tail -6 | cut -c1-500
-    echo "SEEN shared token: upgrade to the release before: exit code $rc"
-  fi
-  check "shared token: the release before is started again as the guide says" "$rc" 0
-  running_release "shared token: after the guide's step"
-  [ "$rc" != 0 ] || return 0
-  # Not in the guide for this release: the rest of the scene still wants a look.
-  cp "$R/release-$FROM.json" "$TEST_OPS_STATE_DIR/pending.json"
-  rc=0
-  (cd "$W/src-$FROM" && scripts/test-ops.sh upgrade "$R/release-$FROM.json") >"$R/start.log" 2>&1 || rc=$?
-  grep -vE '^ Container ' "$R/start.log" | tail -6 | cut -c1-500
-  echo "SEEN shared token: with pending.json replaced by hand: exit code $rc"
-  running_release "shared token: after that"
+  guide_block bash 2 "$AT_ONCE" >"$R/guide/old-again.sh"
+  check "two agents, one app: the guide has the commands" "$(grep -c 'release-old.json' "$R/guide/old-again.sh")" 2
+  cp "$R/release-$FROM.json" "$W/src-$FROM/release-old.json"
+  (cd "$W/src-$FROM" && bash -e "$R/guide/old-again.sh") >"$R/start.log" 2>&1 || rc=$?
+  grep -vE '^ Container ' "$R/start.log" | tail -8 | cut -c1-500
+  check "two agents, one app: the release before is started again as the guide says" "$rc" 0
+  running_release "two agents, one app: after the guide's commands"
 }
 
 # ---- the database's network ----

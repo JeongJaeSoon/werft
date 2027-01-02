@@ -1,30 +1,30 @@
 {
   "schema": 1,
   "tag": "v0.11.0",
-  "commit": "bb92de78225f540efbc74cfbcdc4b969a411d124",
+  "commit": "e51c037ac93b000b043cb136ff1f50b130c5a0a6",
   "images": {
     "control-host": {
       "image": "ghcr.io/jeongjaesoon/werft-control-host",
-      "digest": "sha256:2756ddbd3abbe301d1782513bcead2b24a7ed14845a5e1c3dc14ecab33f9ae4b",
+      "digest": "sha256:a798b3df3d86ebf3dfc173d1b2ba76d60f5b0729a82d442d22e089ada127895f",
       "platforms": {
-        "amd64": "sha256:7365b99282e579ec6299815e546955cb9ada081e56dcb1c682d5f4f195d8f911",
-        "arm64": "sha256:c688bec975bf3d6f489570bf1a76ebd9084ed2b67c0734161c71c4e57463b1b7"
+        "amd64": "sha256:f8481b24beb347e4b96beb4481c82e83b6273acb92270e86a25c096bbd977329",
+        "arm64": "sha256:c013790648a299f8cd20637719b892675db4ab74323635f5bd345ca20e0dacd3"
       }
     },
     "worker": {
       "image": "ghcr.io/jeongjaesoon/werft-worker",
-      "digest": "sha256:05c4f80d79cdc4c28885d3bb62e212f57f20b771607f15566a6ac2d600d490db",
+      "digest": "sha256:493dc4beee79efeed1626f9fc2df3b04be4d767886216df1cdd63849a616575b",
       "platforms": {
-        "amd64": "sha256:cd3c4dd4b58e99f0dd66491cada156f831ae8fab94d1637b28704c5f10bcf687",
-        "arm64": "sha256:6d5d4b035564a3a029e0ac972edb559d9e4820ead4694743d68e7793fbcb4390"
+        "amd64": "sha256:7e8f38cd76bceb1ed391a562ccd85660cb5ced37267201ab8fec3945109435a1",
+        "arm64": "sha256:306cf5e90d8cf95deb487fc9a7f7371d1789d889c8df8925076df412a24e0f26"
       }
     },
     "egress-proxy": {
       "image": "ghcr.io/jeongjaesoon/werft-egress-proxy",
-      "digest": "sha256:178303c7c0d64f74aa85027577756f6fd8e6c01b24f2248b1b1e781940dab1ff",
+      "digest": "sha256:efec17d65dd306ecbc052c99997f6949d5cbfbaba497407621ae56d06f625c2a",
       "platforms": {
-        "amd64": "sha256:4816dae55498e9e23c1d3ca037ae4b95d88ac9f5bacd29261b84bcf3a3d3ecdf",
-        "arm64": "sha256:e1cfe5f0ae8fbfdf580fa01fc63ec6a0b514710cbf82a15866eb552c0694a629"
+        "amd64": "sha256:5429027a8ef7b14288a6e8deadb836c1da82a10425aaea50edcabbd7987e4fb9",
+        "arm64": "sha256:cef801e7340770ce5db4052732ceac3dac56e0d7625fa85f741fa7d460939b49"
       }
     }
   },
@@ -44,7 +44,7 @@
       }
     ]
   },
-  "workerReleasedAt": "2027-01-02T10:47:07Z",
+  "workerReleasedAt": "2027-01-02T13:15:26Z",
   "chart": {
     "name": "werft",
     "version": "0.11.0",

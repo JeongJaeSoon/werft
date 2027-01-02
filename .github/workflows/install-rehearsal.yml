@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  TARGET: bb92de78225f540efbc74cfbcdc4b969a411d124
+  TARGET: e51c037ac93b000b043cb136ff1f50b130c5a0a6
   BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
 
 jobs:
@@ -336,8 +336,6 @@ jobs:
             before_back "before going back" 1
             quiet
             # One checkout on the host, so LocalStack's definition stays the same.
-            git -C target fetch -q --depth=1 "file://$W/src-$FROM" "refs/tags/$FROM:refs/tags/$FROM"
-            checkout_at "$FROM"
             export BACK_DIR="$W/target"
           fi
           rolled_back "going back"
@@ -491,6 +489,7 @@ jobs:
           quiet
           was="$(pointers)"
           # From a folder of its own LocalStack is made anew, and a file is missed.
+          stop_for_back "going back from another folder"
           rc=0
           (cd "src-$FROM" && scripts/test-ops.sh upgrade "$R/release-$FROM.json") >"$R/rollback.log" 2>&1 || rc=$?
           if [ "$rc" = 3 ] && approval_of "going back from another folder" "$R/rollback.log"; then
@@ -501,8 +500,6 @@ jobs:
           echo "SEEN going back from another folder: exit code $rc"
           running_release "going back from another folder"
           check "going back from another folder: every session's save is as it was" "$(pointers)" "$was"
-          git -C target fetch -q --depth=1 "file://$W/src-$FROM" "refs/tags/$FROM:refs/tags/$FROM"
-          checkout_at "$FROM"
           BACK_DIR="$W/target" rolled_back "going back"
           checkout_at "$TARGET"
           next shut "after going back" outsnew
@@ -790,8 +787,6 @@ jobs:
       - name: Back to v0.8.0
         if: matrix.scene == 'from-v0800'
         run: |
-          git -C target fetch -q --depth=1 "file://$W/src-$FROM" "refs/tags/$FROM:refs/tags/$FROM"
-          checkout_at "$FROM"
           BACK_DIR="$W/target" rolled_back "going back"
           data verify "after going back"
           people state "after going back" back

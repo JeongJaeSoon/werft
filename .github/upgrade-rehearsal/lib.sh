@@ -319,8 +319,25 @@ counts() {
   done
 }
 
-# Back to the release before, as the guide says: its own `upgrade` with its
-# release file, from its checkout. No SQL.
+# The guide's first step back where LocalStack keeps the files, from the
+# checkout of the release that runs. With moved model calls it refuses.
+stop_for_back() { # <label>
+  local rc=0 was
+  was="$(stamps)"
+  (cd "$W/target" && served scripts/test-ops.sh backup --stop --before-rollback) >"$R/stop-back.log" 2>&1 || rc=$?
+  grep -vE '^ Container |"level":"(info|warn)"' "$R/stop-back.log" | cut -c1-500 | tail -12
+  if [ "$(psql_ -c 'SELECT count(*) FROM model_call_archives')" != 0 ]; then
+    check "$1: the backup before it refuses moved calls" "$(grep -c 'nothing was stopped' "$R/stop-back.log")" 1
+    check "$1: and stops nothing" "$([ "$(stamps)" = "$was" ] && echo same || echo changed)" same
+    return 0
+  fi
+  check "$1: the backup before it: exit code" "$rc" 0
+  check "$1: what runs then" "$(running_names)" "$PROJECT-localstack-1 $PROJECT-postgres-1 "
+}
+
+# Back to the release before, as the guide says: that backup, then the older
+# release's own `upgrade` with its release file, from its checkout. No SQL.
+# With BACK_DIR the one checkout on the host moves, so LocalStack stays.
 rolled_back() { # <label>
   local rc=0
   where_at "$1, before"
@@ -328,6 +345,11 @@ rolled_back() { # <label>
   journal >"$R/journal-before"
   measure "$1: before"
   date -u +%Y-%m-%dT%H:%M:%SZ >"$R/since"
+  stop_for_back "$1"
+  if [ "${BACK_DIR:-}" = "$W/target" ]; then
+    git -C "$W/target" fetch -q --depth=1 "file://$W/src-$FROM" "refs/tags/$FROM:refs/tags/$FROM"
+    checkout_at "$FROM"
+  fi
   (cd "${BACK_DIR:-$W/src-$FROM}" && scripts/test-ops.sh upgrade "$R/release-$FROM.json") >"$R/rollback.log" 2>&1 || rc=$?
   if [ "$rc" = 3 ] && approval_of "$1" "$R/rollback.log"; then
     rc=0
