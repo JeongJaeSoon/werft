@@ -42,7 +42,11 @@ import {
   receiverName,
   writtenIn,
 } from "./handoff-returns.ts";
-import { endReasonOf, uncheckedAnswerOf } from "./handoff-rows.ts";
+import {
+  endReasonOf,
+  uncheckedAnswerOf,
+  unsavedResult,
+} from "./handoff-rows.ts";
 import { handoffUnconfirmed } from "./silent-handoffs.ts";
 
 // What the tools of a session read of the turn that calls them.
@@ -272,6 +276,7 @@ export const createHandoffCallStore = (
             answerTries,
             endReason: row.endReason,
           }),
+          unsaved: unsavedResult(word),
           word:
             word === undefined
               ? null

@@ -157,6 +157,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     ownershipLost: "stopped",
     storageUnavailable: "notDone",
     cutTurnGaveUp: "own",
+    answeredUnsaved: "own",
     cutRoutineOfGuest: "stopped",
     cutRoutineUnconfirmed: "stopped",
     startFresh: "stopped",

@@ -4252,6 +4252,36 @@ describe("a turn its worker's lost lease cut off", () => {
     );
   });
 
+  test("a turn cut off once it had answered says that its work was not saved, and what its button does, while it has one", async () => {
+    const said = "답은 나왔지만 작업 기록을 저장하지 못했습니다.";
+    const files =
+      "이 답에서 말한 파일이나 바뀐 파일은 남지 않았을 수 있습니다.";
+    const again = "이어서 하면 이 요청을 처음부터 다시 합니다.";
+    for (const terminal_reason of ["worker_gone", "storage_unavailable"]) {
+      const cut = { ...lost, terminal_reason, answer_not_saved: true };
+      render(() => [cut], undefined, cutSession);
+      const asks = await card();
+      expect(within(asks).getByText(said)).toBeTruthy();
+      expect(within(asks).getByText(`${files} ${again}`)).toBeTruthy();
+      expect(asks.textContent).not.toContain(GONE);
+      expect(asks.textContent?.split(said)).toHaveLength(2);
+      // The step's line says the same by its own button.
+      expect(screen.queryAllByText(`${files} ${again}`)).toHaveLength(2);
+      await waitFor(async () =>
+        expect((await head()).textContent).toContain("상태: 끊김"),
+      );
+      cleanup();
+
+      render(() => [
+        cut,
+        { ...lost, turn_id: "2", status: "completed", terminal_reason: null },
+      ]);
+      expect((await screen.findAllByText(files)).length).toBeGreaterThan(0);
+      expect(document.body.textContent).not.toContain(again);
+      cleanup();
+    }
+  });
+
   test("a turn that may have done something outside says beside its button that this is checked first, and no more once there is no button", async () => {
     const outside =
       "이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인하라고 에이전트에게 알립니다.";

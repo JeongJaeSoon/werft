@@ -15,8 +15,18 @@ import {
 import type { SessionEventFrame } from "../sessions.ts";
 import type { BlockText } from "./text.ts";
 
-/** The words of a cut-off turn whose reason has its own; each view words the rest. */
-export function cutOffReasonWords(reason: string | null | undefined) {
+type CutTurn = Pick<
+  TurnSummary,
+  "terminal_reason" | "answer_not_saved" | "may_have_reached_outside"
+>;
+
+/** The words of a cut-off turn whose end has its own; each view words the rest. */
+export function cutOffReasonWords({
+  terminal_reason: reason,
+  answer_not_saved,
+}: CutTurn) {
+  if (answer_not_saved === true)
+    return "session.event.answeredUnsaved" as const;
   if (reason === TURN_WORKER_GONE_REASON) {
     return "session.event.workerGone" as const;
   }
@@ -34,27 +44,35 @@ export const cutTurnWords = (turn: TurnSummary, t: BlockText): string =>
   t(
     turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON
       ? "session.event.emergencyStopped"
-      : (cutOffReasonWords(turn.terminal_reason) ??
-          "session.event.workerOwnershipLost"),
+      : (cutOffReasonWords(turn) ?? "session.event.workerOwnershipLost"),
   );
 
 /**
  * What to know of a cut-off turn, under it; empty for nothing. `goesOn`: its
  * continue button is there.
  */
-export const cutTurnNotes = (
-  of: {
-    workerGone: boolean | undefined;
-    outside: boolean | undefined;
-    goesOn: boolean;
-  },
+export function cutTurnNotes(
+  turn: CutTurn,
+  goesOn: boolean,
   t: BlockText,
   locale: UserLocale,
-): string =>
-  [
-    ...(of.workerGone ? [t("session.event.workerGoneNote")] : []),
-    ...(of.outside && of.goesOn ? [t("session.event.cutTurnOutsideNote")] : []),
-  ].join(locale === "ja" ? "" : " ");
+): string {
+  const answered = turn.answer_not_saved === true;
+  const notes = [
+    ...(answered
+      ? ["session.event.answeredUnsavedNote" as const]
+      : turn.terminal_reason === TURN_WORKER_GONE_REASON
+        ? ["session.event.workerGoneNote" as const]
+        : []),
+    ...(answered && goesOn
+      ? ["session.event.answeredUnsavedAgain" as const]
+      : []),
+    ...(turn.may_have_reached_outside && goesOn
+      ? ["session.event.cutTurnOutsideNote" as const]
+      : []),
+  ];
+  return notes.map((note) => t(note)).join(locale === "ja" ? "" : " ");
+}
 
 /**
  * Where one turn of the session stands. A turn is a step: the API has no plan,

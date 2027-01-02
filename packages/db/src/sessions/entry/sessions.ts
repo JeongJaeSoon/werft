@@ -175,8 +175,10 @@ export {
 } from "../unconfirmed-authors.ts";
 export {
   lastTurnStatus,
+  personRoutineAnswerNotSaved,
   personRoutineBudgetRefused,
   personRoutineTurnStatuses,
+  routineAnswerNotSaved,
   routineTurnStatuses,
   turnAwaitsInput,
 } from "../usage-record.ts";

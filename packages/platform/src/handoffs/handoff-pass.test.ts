@@ -227,6 +227,20 @@ test("a refusal is told by who refused and the tool, and by neither to one who m
   expect(untold).not.toMatch(/Kim|Bash/);
 });
 
+test("work that gave its answer and was not saved is told as answered, with its files in doubt", () => {
+  const said = handoffEndWords({
+    endReason: "done",
+    cutOff: null,
+    unsaved: true,
+  });
+  expect(said).toContain("It gave its answer");
+  expect(said).toContain("could not be saved");
+  expect(said).toContain("Say so to the person");
+  expect(handoffEndWords({ endReason: "done", cutOff: null })).not.toContain(
+    "saved",
+  );
+});
+
 test("a list of handoffs has another agent's work in it once a call was refused there", () => {
   const given = { word: null, cutOff: null } as unknown as GivenHandoff;
   const denied = { tool: "Bash", by: "Kim" };

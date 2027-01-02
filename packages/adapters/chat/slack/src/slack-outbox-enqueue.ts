@@ -837,6 +837,10 @@ export async function enqueueSlackTurnAnswers(deps: {
     // A cut-off turn the platform runs again by itself says only that, once:
     // there is nothing for a person to press.
     const retrying = ownershipLost && turn.cutTurnRetry === "again";
+    // One that gave its answer before its save was lost is answered as any
+    // other, by a row of its own that the notice follows.
+    const answered = ownershipLost && turn.answeredUnsaved === true;
+    const lateAnswer = answered ? finalReplyText(turn.events) : "";
     // A turn its worker's lost lease ended says so in place of "try again",
     // with the button that goes on from it; the last run of a cut-off turn's
     // input says it was tried.
@@ -849,6 +853,7 @@ export async function enqueueSlackTurnAnswers(deps: {
               turnId: turn.turnId,
               reason: turn.terminalReason,
               ...(turn.cutTurnRetry === "gave_up" ? { gaveUp: true } : {}),
+              ...(answered ? { answered: true } : {}),
               ...(turn.reachedOutside ? { reachedOutside: true } : {}),
               ...(link_url === undefined ? {} : { linkUrl: link_url }),
             }),
@@ -906,7 +911,7 @@ export async function enqueueSlackTurnAnswers(deps: {
                         : notice("failed");
     const text = said?.text ?? answer;
     const facts =
-      card !== null || retrying || alone !== null
+      (card !== null || retrying || alone !== null) && lateAnswer === ""
         ? { under: [], alone: [], links: [] }
         : slackTurnFacts(turn, locale, deps.consoleOrigin);
     const ownLinks = (of: readonly SurfaceOutboxFact[]) => {
@@ -933,16 +938,21 @@ export async function enqueueSlackTurnAnswers(deps: {
       sessionId: turn.sessionId,
       sessionLinkId: turn.sessionLinkId,
     };
+    const under = lateAnswer === "" ? facts.under : [];
     const body = {
-      ...withSlackFacts(`${called}${text}`, facts.under),
-      ...ownLinks(facts.under),
+      ...withSlackFacts(`${called}${text}`, under),
+      ...ownLinks(under),
       locale,
       ...(link_url === undefined ? {} : { link_url }),
       ...(budgetUrl === undefined ? {} : { link_url: budgetUrl }),
       ...(card === null ? {} : { blocks: card.blocks }),
       ...(retrying ? { progress_only: true as const } : {}),
-      // Nothing is asked of whoever asked while the turn runs again.
-      ...(turn.requesterSlackUserId === null || alone !== null || retrying
+      // Nothing is asked of whoever asked while the turn runs again, and the
+      // answer above a notice has called them.
+      ...(turn.requesterSlackUserId === null ||
+      alone !== null ||
+      retrying ||
+      lateAnswer !== ""
         ? {}
         : { mention_user_ids: [turn.requesterSlackUserId] }),
     };
@@ -962,6 +972,29 @@ export async function enqueueSlackTurnAnswers(deps: {
     // Before the turn counts as answered: a pass that fails between the two
     // writes both again.
     if (everyone !== null) await deps.outbox.enqueue(everyone);
+    if (lateAnswer !== "") {
+      await deps.outbox.enqueue({
+        ...place,
+        kind: "reply",
+        body: {
+          ...withSlackFacts(lateAnswer, facts.under),
+          ...ownLinks(facts.under),
+          locale,
+          ...(link_url === undefined ? {} : { link_url }),
+          ...(turn.requesterSlackUserId === null
+            ? {}
+            : { mention_user_ids: [turn.requesterSlackUserId] }),
+        },
+        surfaceUserId: null,
+        dedupeKey: slackTurnDedupeKey(
+          "completed",
+          turn.sessionLinkId,
+          turn.turnId,
+        ),
+        sources: turn.sources,
+        sourcesTurn: turn.turnId,
+      });
+    }
     await deps.outbox.enqueue({
       ...place,
       ...(said === null

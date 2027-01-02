@@ -66,7 +66,12 @@ export type PersonRoutineWords = Pick<
 /** A routine as its person reads it, with its latest run. */
 export type PersonRoutineRead = {
   routine: PersonRoutineRecord;
-  lastRun: PersonRoutineRunRecord | null;
+  lastRun:
+    | (PersonRoutineRunRecord & {
+        /** It ended with its answer, and its work was not saved. */
+        answerNotSaved: boolean;
+      })
+    | null;
 };
 
 /** What the scheduler holds of a routine whose time has come: no words. */

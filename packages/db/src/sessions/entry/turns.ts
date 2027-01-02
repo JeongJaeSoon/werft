@@ -1,4 +1,5 @@
 export { saidAfterTurn } from "../after-turn-said.ts";
+export { answeredUnsaved } from "../answered-cut-turn.ts";
 export { contextCoverage, contextGap } from "../context-gap.ts";
 export {
   givenUpContext,

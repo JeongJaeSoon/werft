@@ -434,6 +434,7 @@ export const consoleLink = (label: string, linkUrl: string | undefined) =>
  * the first line says; what may remain is added whatever the reason.
  * `reachedOutside`: the turn may have done something outside, which whoever
  * goes on from it is told is looked for first.
+ * `answered`: the turn had given its answer, and only its save was lost.
  */
 export function slackOwnershipLostNotice(input: {
   locale: UserLocale;
@@ -443,9 +444,13 @@ export function slackOwnershipLostNotice(input: {
   linkUrl?: string;
   gaveUp?: boolean;
   reachedOutside?: boolean;
+  answered?: boolean;
 }): SlackSaid & { blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
-  const own = slackCutOffWords(input.locale, input.reason);
+  const own = input.answered
+    ? { said: copy.answeredUnsaved, note: copy.answeredUnsavedNote }
+    : slackCutOffWords(input.locale, input.reason);
+  const gaveUp = input.gaveUp && !input.answered;
   const value: SlackInteractionValue = {
     s: input.sessionId,
     r: String(input.turnId),
@@ -459,10 +464,8 @@ export function slackOwnershipLostNotice(input: {
     ),
     ...consoleLink(SLACK_PROMPT_MESSAGES[input.locale].link, input.linkUrl),
   ];
-  const said = input.gaveUp
-    ? copy.cutTurnGaveUp
-    : (own?.said ?? copy.ownershipLost);
-  const left = input.gaveUp ? copy.workerGoneNote : (own?.note ?? "");
+  const said = gaveUp ? copy.cutTurnGaveUp : (own?.said ?? copy.ownershipLost);
+  const left = gaveUp ? copy.workerGoneNote : (own?.note ?? "");
   const note = !input.reachedOutside
     ? left
     : left === ""
@@ -470,13 +473,15 @@ export function slackOwnershipLostNotice(input: {
       : [left, SLACK_CUT_TURN_OUTSIDE[input.locale].afterNote].join(
           input.locale === "ja" ? "" : " ",
         );
-  const tells = input.gaveUp
-    ? "cutTurnGaveUp"
-    : own === undefined
-      ? "ownershipLost"
-      : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
-        ? "storageUnavailable"
-        : "workerGone";
+  const tells = input.answered
+    ? "answeredUnsaved"
+    : gaveUp
+      ? "cutTurnGaveUp"
+      : own === undefined
+        ? "ownershipLost"
+        : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
+          ? "storageUnavailable"
+          : "workerGone";
   return {
     tells,
     text: note === "" ? said : `${said} ${note}`,

@@ -101,6 +101,8 @@ export const SLACK_NOTICE_KINDS = {
   storageUnavailable: turn("stopped"),
   cutTurnRetrying: going("waiting"),
   cutTurnGaveUp: turn("stopped"),
+  answeredUnsaved: turn("stopped"),
+  answeredUnsavedNote: part,
   cutRoutineOfGuest: turn("stopped"),
   cutRoutineUnconfirmed: turn("stopped"),
   startFresh: turn("stopped"),

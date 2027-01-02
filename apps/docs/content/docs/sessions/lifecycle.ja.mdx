@@ -164,6 +164,7 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 
 worker が消えるかストレージが応答しないと、ターンは `failed` で終わり、セッションは最後の checkpoint から続きます。
 
+- **エージェントが最後の回答を出した後に途切れたら**、実行し直しません（`answer_not_saved`）。回答はそのまま表示され、「回答は出ましたが、作業の記録を保存できませんでした。」と一緒に表示されます。回答で触れたファイルや変更したファイルは残っていない場合があります。エージェントには次のターンでこのことを伝えます。**続きから進める**を押すと、同じ依頼を最初からやり直します。
 - **外に届いた作業がなければ**、Werft が同じ依頼を最初を含めて 3 回まで実行し直します。
 - **外に届いた可能性があれば**、自動ではやり直しません（`may_have_reached_outside`）。すでに終わったことを確認し、コンソールか Slack の**続きから進める**（続けられないときは、コンソールに理由が表示され、API では `continue_refused` に入ります）、または [`POST …/turns/{turn_id}/continue`](/reference/http-api/messages-and-turns/continueSessionTurn) で続けます。
 - **push やツール呼び出しの結果が分からなければ**、最大 15 分間 GitHub を読み取って確認し、それでも分からなければ人の次のメッセージを待ちます。その間 `status` は `idle`、`admission_state` は `recovery_required` で、確認できない作業は `continues_from_save.unconfirmed_work` にあります。エージェントキーのメッセージでは続かないので、[復旧判断](#recovery-decision)を送ります。確認できなかったと知らせてから 15 分以内に GitHub のコメント、PR のマージ、ワークフローの実行の結果が確認できると、送信済みのメッセージがその結果に変わります。今そのセッションを見られない人に送ったダイレクトメッセージは変わりません。ワークフローは、実行が開始されたかどうかだけを知らせます。

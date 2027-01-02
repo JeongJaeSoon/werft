@@ -131,6 +131,8 @@ export type HandoffBack = HandoffReturnRef & {
   denied?: DeniedCall | undefined;
   /** The session whose answer could not be checked for secrets; unset: none. */
   unchecked?: UncheckedAnswer | undefined;
+  /** It answered, and its work was lost before it was saved; unset: no. */
+  unsaved?: true | undefined;
   /** Null without a message, and for an emptied one. */
   text: string | null;
   sources: unknown;

@@ -10,7 +10,7 @@ import {
 } from "../test-support/fake-assistant.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const AT = `/dm/${ASSISTANT_ID}?view=routines`;
 const LONG = `${"첫 줄입니다. ".repeat(40)}\n\n\n끝 줄의 https://example.com/x`;
@@ -180,6 +180,28 @@ describe("내 루틴", () => {
     await user.click(within(ask).getByRole("button", { name: "삭제" }));
     await screen.findByText(assistantKo["assistant.routines.changed"]);
     expect(ask.isConnected).toBe(false);
+  });
+
+  test("답을 하고 저장하지 못한 회차는 끝났다고만 하지 않고 그렇게 말한다", async () => {
+    const last = (answer_not_saved?: boolean) => ({
+      scheduled_at: "2026-12-25T00:00:00.000Z",
+      state: "ended" as const,
+      reason: null,
+      missed_count: 0,
+      session_id: null,
+      ...(answer_not_saved === undefined ? {} : { answer_not_saved }),
+    });
+    const said = "답은 나왔지만 작업 기록을 저장하지 못했습니다.";
+    for (const [told, run] of [
+      [1, last(true)],
+      [0, last(false)],
+      [0, last()],
+    ] as const) {
+      open([fakeRoutine({ last_run: run })]);
+      await screen.findByText(/^지난번 /);
+      expect(screen.queryAllByText(new RegExp(said))).toHaveLength(told);
+      cleanup();
+    }
   });
 
   test("루틴이 없으면 대화에서 어떻게 만드는지 말한다", async () => {
