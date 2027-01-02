@@ -26,6 +26,7 @@ import {
   type ToolRan,
 } from "@werft-ai/runtime-core";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
+import { diskFree } from "@werft-ai/system";
 import type { LogForwarder } from "@werft-ai/system/log-forward";
 import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
 import { fetchBranchInstructions } from "./branch-instructions.ts";
@@ -311,6 +312,7 @@ export function createWorkerHost(
     },
     gateway,
     gitTrailers: (claim) => writeGitTrailers(config.runtime.home, claim),
+    homeRoom: () => diskFree(config.runtime.home),
     gitEnvironment: (claim) => gitEnvironmentFor(claim, imageHooks),
     egressTrust: (claim) => writeEgressTrust(config.runtime.home, claim, warn),
     extensionBundles: (claim, signal) =>

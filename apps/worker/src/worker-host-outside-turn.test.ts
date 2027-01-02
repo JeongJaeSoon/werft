@@ -28,6 +28,7 @@ import { isolatedGit } from "@werft-ai/testkit/git";
 import type { CaptureRefusal, WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
+import { HOME_ROOM_BYTES } from "./home-room.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { noWorkspace } from "./testing/no-workspace.ts";
 import { scriptedRuntime, startScripted } from "./testing/scripted-engine.ts";
@@ -186,6 +187,7 @@ function harness(
     everyTime?: CaptureRefusal;
     failures?: CaptureRefusal[];
     gateway?: FakeWorkerGateway;
+    homeRoom?: () => Promise<number>;
     outsideTurnCheckpoint?: Partial<OutsideTurnCheckpoint>;
     port?: (gateway: FakeWorkerGateway) => WorkerCheckpointPort;
     sealRoot?: string;
@@ -243,6 +245,7 @@ function harness(
       ...overrides.outsideTurnCheckpoint,
     },
     ...(overrides.engines === undefined ? {} : { engines: overrides.engines }),
+    ...(overrides.homeRoom && { homeRoom: overrides.homeRoom }),
     ...(overrides.sleep === undefined ? {} : { sleep: overrides.sleep }),
     ...(overrides.sealRoot === undefined
       ? {}
@@ -1819,6 +1822,50 @@ describe("WorkerHost counts how a spent budget's exit left the last turn", () =>
     expect(fieldsOf(entries, "worker.stopped")).toEqual([
       stopCounted("idle", "budget_exceeded"),
     ]);
+  });
+});
+
+describe("WorkerHost whose HOME its turns have filled", () => {
+  test("goes after the turn that filled it, once that is saved, and leaves the next input to another worker", async () => {
+    const work = oneProcess();
+    const { entries, gateway, host } = harness(oneTurn, {
+      engines: work.engines,
+      homeRoom: async () => HOME_ROOM_BYTES - 1,
+      timeouts: { drainTimeoutMs: 5_000 },
+    });
+    gateway.enqueue("fill HOME, and leave a server running");
+    gateway.enqueue("clean it up");
+    const summary = await host.runLoop();
+
+    expect(summary.outcome).toBe("drained");
+    expect(summary.turns.map(({ turnId }) => turnId)).toEqual(["1"]);
+    expect(fieldsOf(entries, "worker.stopped")).toEqual([
+      stopCounted("drain", "home_full"),
+    ]);
+    expect(gateway.checkpointCommits.map((commit) => commit.turn_id)).toEqual([
+      "1",
+    ]);
+    expect(gateway.calls.lastIndexOf("commitCheckpoint")).toBeLessThan(
+      gateway.calls.indexOf("release"),
+    );
+  });
+
+  test.each([
+    ["has just enough room", async () => HOME_ROOM_BYTES],
+    [
+      "cannot be measured",
+      async () => {
+        throw new Error("statfs");
+      },
+    ],
+  ])("stays for the next input while HOME %s", async (_, homeRoom) => {
+    const { gateway, host } = harness(twoTurns, { homeRoom });
+    gateway.enqueue("one");
+    gateway.enqueue("two");
+    const summary = await host.runLoop();
+
+    expect(summary.outcome).toBe("idle");
+    expect(summary.turns.map(({ turnId }) => turnId)).toEqual(["1", "2"]);
   });
 });
 

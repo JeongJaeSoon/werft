@@ -44,6 +44,7 @@ import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { EarlierWork } from "./earlier-work.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
+import { outgrownHome } from "./home-room.ts";
 import { inputWords } from "./input-words.ts";
 import { harvestsTurn, unsaidOf } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
@@ -1067,12 +1068,11 @@ export class WorkerHost {
       // never given would be left for recovery as if it might have run.
       if (!(await this.interruptSettled())) return;
       if (this.mirrorError !== undefined) {
-        // The next turn would run on a transcript that can no longer be
-        // checkpointed; the gateway blocks new turns once the heartbeat
-        // records it, and this stops the one that could slip in before.
-        this.stop({ kind: "drain", reason: this.mirrorError });
-        return;
+        // A turn no checkpoint covers could come before the gateway knows.
+        return this.stop({ kind: "drain", reason: this.mirrorError });
       }
+      const full = await outgrownHome(this.options, this.turns);
+      if (full !== null) return this.stop(full);
       this.owedCapture.oweForOutput();
       // Between turns, the one safe boundary a pause waits for.
       if (this.pauseControl !== undefined) {

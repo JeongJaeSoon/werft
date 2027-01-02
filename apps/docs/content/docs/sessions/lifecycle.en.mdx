@@ -173,7 +173,7 @@ When the worker goes away or storage does not answer, the turn ends as `failed` 
 ### What remains when a session goes on [#what-survives]
 
 <Callout type="warn" title="Files outside the working folder are not kept">
-  Files in the home folder and `/tmp`, running programs, and changes made after the last checkpoint do not come back. Keep files in the working folder, and push important work.
+  Files in the home folder and `/tmp`, running programs, and changes made after the last checkpoint do not come back. A home folder that fills up has the worker replaced once the turn ends, with the same result. Keep files in the working folder, and push important work.
 </Callout>
 
 - **What comes back**: commits and branches the session made, uncommitted changes, stashes and untracked files. Files that `.gitignore` leaves out and untracked symbolic links do not. In a session that attached a repository midway, a file only marked with `git add -N` comes back untracked, with its contents unchanged.

@@ -268,7 +268,7 @@ outcome: "メトリクス名、label、集計基準を確認します"
 
 | `metric` | 記録する側 | 値 | 分けて見るフィールド |
 |---|---|---|---|
-| `worker_stops_total` | worker | attempt が終わるときに `1` | `kind`、`cause`（`drain_signal` は終了シグナル、`drain_requested` はサーバーがこれ以上入力を渡さない場合、`budget_exceeded` は費用・トークンの予算、`unsaved` は最後まで保存できずに止まった場合、それ以外は `kind` と同じ） |
+| `worker_stops_total` | worker | attempt が終わるときに `1` | `kind`、`cause`（`drain_signal` は終了シグナル、`drain_requested` はサーバーがこれ以上入力を渡さない場合、`budget_exceeded` は費用・トークンの予算、`home_full` は worker のホームフォルダがいっぱいの場合、`unsaved` は最後まで保存できずに止まった場合、それ以外は `kind` と同じ） |
 | `unsaved_releases_total` | control-host | 保存できずに止まった worker のセッションを、最後の checkpoint から続けさせるときに `1` | `reason`（`werft_sessions_unsaved` と同じ値） |
 | `drain_capture_owed_seconds` | worker | 終了時に残っていた checkpoint の保存にかかった秒数 | `result`（`captured`、`budget_spent`、`failed`）、`asked_by`（`signal`、`gateway`）、`capture_seconds` |
 | `budget_capture_owed_seconds` | worker | 予算を使い切って終了するときの保存にかかった秒数 | `result`（`captured`、`failed`） |

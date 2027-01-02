@@ -215,6 +215,8 @@ export type WorkerHostOptions = {
   engineTelemetry?: Pick<EngineTelemetryRelay, "open" | "hold">;
   /** Hands the claim's commit author and trailers to the image's git config and hook. */
   gitTrailers?: (claim: BootstrapClaimResponse) => Promise<void>;
+  /** The bytes left where the engine's HOME is. */
+  homeRoom?: () => Promise<number>;
   /**
    * Leaves the platform's instructions in the workspace once it is ready,
    * before the engine starts; the answer is what happened, for the log.
@@ -334,13 +336,14 @@ export type Stop = {
   /** What the gateway answered the heartbeat that lost the lease with. */
   heartbeat?: { status: number; code: string | null };
   /**
-   * A drain asked of this process from outside (`drain`), unlike the ones
-   * it decides itself: a mirror error can end a startup as surely as a
-   * failure does.
+   * A drain that saves the last turn before it goes: one asked of this
+   * process from outside (`drain`), or for a full HOME. The others it decides
+   * itself do not: a mirror error can end a startup as surely as a failure
+   * does.
    */
   requested?: true;
-  /** Why an idle stop is not the idle timeout's, for the stop count. */
-  cause?: "budget_exceeded" | "drain_requested" | "unsaved";
+  /** What the stop count says of a stop beyond its kind. */
+  cause?: "budget_exceeded" | "drain_requested" | "home_full" | "unsaved";
 };
 
 /**
