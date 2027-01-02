@@ -98,6 +98,8 @@ export const teamsKo = {
   "teams.nameManagerHow":
     "지금은 팀 관리자가 없어 이 팀의 에이전트 설정을 오너만 바꿀 수 있습니다.",
   "teams.nameManagerAsk": "지금은 팀 관리자가 없습니다. 오너에게 부탁하세요.",
+  "teams.chooseSeveral": "선택",
+  "teams.changeRoles": "역할 바꾸기",
   "teams.chooseAll": "모두 선택",
   "teams.choose": "{name}님 고르기",
   "teams.chosen": "{count}명 선택",
@@ -243,6 +245,8 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.nameManagerHow":
     "This team has no team manager, so only an owner can change its agents' settings.",
   "teams.nameManagerAsk": "This team has no team manager. Ask an owner.",
+  "teams.chooseSeveral": "Select",
+  "teams.changeRoles": "Change role",
   "teams.chooseAll": "Select all",
   "teams.choose": "Select {name}",
   "teams.chosen": "{count} selected",
@@ -390,6 +394,8 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
     "チーム管理者がいないため、このチームのエージェントの設定はオーナーだけが変更できます。",
   "teams.nameManagerAsk":
     "チーム管理者がいません。オーナーに依頼してください。",
+  "teams.chooseSeveral": "選択",
+  "teams.changeRoles": "役割を変更",
   "teams.chooseAll": "すべて選択",
   "teams.choose": "{name}さんを選択",
   "teams.chosen": "{count}人を選択中",

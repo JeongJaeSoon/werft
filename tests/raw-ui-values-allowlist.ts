@@ -35,7 +35,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/styles.css": { "raw-length": 4 },
   "packages/react/src/blocks/session-detail.tsx": { "raw-length": 1 },
   "packages/react/src/blocks/slack-mark.tsx": { "raw-color": 4 },
-  "packages/react/src/components/list/list-toolbar.tsx": { "raw-length": 1 },
   "packages/react/src/components/operations/placeholders.tsx": {
     "raw-length": 1,
   },

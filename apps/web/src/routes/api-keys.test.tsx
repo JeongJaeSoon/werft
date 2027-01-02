@@ -553,7 +553,7 @@ describe("API key", () => {
       ...keysServer(),
     });
     await screen.findByRole("heading", { level: 1, name: "새 에이전트 키" });
-    const foot = document.querySelector("[data-slot=card-footer]");
+    const foot = document.querySelector("[data-slot=making-foot]");
     expect(foot?.closest("form")).not.toBeNull();
     expect(
       [...(foot?.querySelectorAll("a, button") ?? [])].map(
@@ -595,12 +595,23 @@ describe("API key", () => {
         ]),
       { timeout: 3000 },
     );
+  });
+
+  test("에이전트와 권한을 비우고 누르면 만들지 않고 두 곳을 표시하며, 앞의 것으로 간다", async () => {
+    const { api } = renderAt(NEW_AGENT, { ...memberOk, ...keysServer() });
+    const user = await setupUser();
+    const read = await screen.findByRole("checkbox", { name: /sessions:read/ });
+    await user.click(read);
     const button = screen.getByRole("button", { name: "키 만들기" });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(
-      document.getElementById(button.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe("에이전트를 고르세요");
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    await user.click(button);
+    const picker = screen.getByRole("combobox", { name: "에이전트" });
+    await waitFor(() => expect(document.activeElement === picker).toBe(true));
+    expect(describedBy(picker)).toContain("에이전트를 고르세요");
+    expect(describedBy(read)).toContain("권한을 하나 이상 고르세요.");
+    for (const field of [picker, read])
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(api.calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
   test("에이전트 관리자인 멤버는 자기가 관리하는 에이전트만 고른다", async () => {
@@ -691,9 +702,8 @@ describe("API key", () => {
     expect(describedBy(read)[0]).toContain("영수증·사용량·공유 설정");
   });
 
-  test("에이전트 key 폼은 요청에 답하는 것은 사람이라고 알리고, 권한을 다 빼면 버튼이 이유와 함께 닫힌다", async () => {
+  test("에이전트 key 폼은 요청에 답하는 것은 사람이라고 알린다", async () => {
     renderAt(NEW_AGENT, { ...memberOk, ...keysServer() });
-    const user = await setupUser();
     await screen.findByRole("combobox", { name: "에이전트" });
     expect(
       screen.getByRole("checkbox", { name: "PR 열기 sessions:approve" }),
@@ -701,14 +711,6 @@ describe("API key", () => {
     expect(
       screen.getByText(apiKeysKo["apiKeys.answersByPeople"]),
     ).toBeDefined();
-    await chooseAgent(user, "Billing");
-    await user.click(screen.getByRole("checkbox", { name: /sessions:read/ }));
-    const button = screen.getByRole("button", { name: "키 만들기" });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(
-      document.getElementById(button.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe("권한을 하나 이상 고르세요.");
   });
 
   test("에이전트 key도 PR 열기를 골라 받는다", async () => {

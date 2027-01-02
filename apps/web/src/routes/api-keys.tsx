@@ -20,8 +20,8 @@ import {
   Alert,
   Badge,
   type BadgeProps,
+  Button,
   buttonVariants,
-  CardFooter,
   Checkbox,
   Code,
   Combobox,
@@ -32,6 +32,7 @@ import {
   Field,
   FieldContent,
   FieldDescription,
+  FieldError,
   FieldLabel,
   FieldLegend,
   FieldSet,
@@ -78,6 +79,7 @@ import { API_KEY_NAME_MAX } from "../auth/limits.ts";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { useAgentsAllowing } from "../components/assigned-agents.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { focusFirstInvalid, MakingFoot } from "../components/making-foot.tsx";
 import { SummaryDot } from "../components/member-table.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { SEARCH_MAX, SEARCH_SETTLE_MS } from "../components/search-term.ts";
@@ -749,7 +751,10 @@ function ScopePicker({
   chosen,
   onChange,
   note,
+  error,
 }: {
+  /** Said on the first box: none is picked. */
+  readonly error: string | undefined;
   readonly available: readonly SessionScope[];
   readonly chosen: readonly SessionScope[];
   readonly onChange: (scopes: SessionScope[]) => void;
@@ -762,7 +767,7 @@ function ScopePicker({
       <FieldLegend variant="label" className="mb-0">
         {t("apiKeys.scopes")}
       </FieldLegend>
-      {available.map((scope) => (
+      {available.map((scope, index) => (
         <Field key={scope} orientation="horizontal">
           <Checkbox
             checked={chosen.includes(scope)}
@@ -779,6 +784,7 @@ function ScopePicker({
               {t(SCOPE_NAME[scope])} <code className="font-mono">{scope}</code>
             </FieldLabel>
             <FieldDescription>{t(SCOPE_HINT[scope])}</FieldDescription>
+            <FieldError>{index === 0 ? error : undefined}</FieldError>
           </FieldContent>
         </Field>
       ))}
@@ -885,7 +891,8 @@ function NewKeyScreen({ kind }: { readonly kind: KeyKind }) {
   return (
     <Page
       title={t(screen.newTitle)}
-      description={t(screen.intro)}
+      // An agent key's guide below says all its introduction does.
+      description={kind === "personal" ? t(screen.intro) : undefined}
       breadcrumb={
         <PageBreadcrumb label={t("shell.breadcrumb")}>
           <PageBreadcrumbLink asChild>
@@ -1007,32 +1014,30 @@ const FORM_BODY = "flex flex-col items-start gap-4";
 function FormFoot({
   kind,
   reason,
-  disabled,
+  busy,
 }: {
   readonly kind: KeyKind;
-  readonly reason?: string | undefined;
-  readonly disabled: boolean;
+  readonly reason: string | undefined;
+  readonly busy: boolean;
 }) {
   const { t } = useI18n();
+  const reasonId = useId();
   return (
-    <CardFooter className="flex-wrap items-start justify-end gap-3 px-0">
-      <Link
-        to="/account"
-        hash={SCREEN[kind].section}
-        data-slot="button"
-        className={buttonVariants({ variant: "ghost" })}
-      >
-        {t("common.cancel")}
-      </Link>
-      <ReasonButton
+    <MakingFoot reason={reason} reasonId={reasonId}>
+      <Button asChild variant="outline">
+        <Link to="/account" hash={SCREEN[kind].section}>
+          {t("common.cancel")}
+        </Link>
+      </Button>
+      <Button
         type="submit"
-        className={buttonVariants()}
-        reason={reason}
-        disabled={disabled}
+        disabled={busy}
+        aria-disabled={reason !== undefined || undefined}
+        aria-describedby={reason === undefined ? undefined : reasonId}
       >
         {t("apiKeys.generate")}
-      </ReasonButton>
-    </CardFooter>
+      </Button>
+    </MakingFoot>
   );
 }
 
@@ -1041,11 +1046,19 @@ function PersonalKeyForm({ busy, send }: FormProps) {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<SessionScope[]>(["sessions:read"]);
   const [expires, setExpires] = useState("");
+  const { t } = useI18n();
+  const [tried, setTried] = useState(false);
   const reason = useCreateReason("personal");
   const granted = scopes.filter((scope) => held.includes(scope));
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (reason !== undefined) return;
+    if (granted.length === 0) {
+      setTried(true);
+      focusFirstInvalid(event.currentTarget);
+      return;
+    }
     const expiresAt = expiryOf(expires);
     send({
       kind: "personal",
@@ -1065,14 +1078,15 @@ function PersonalKeyForm({ busy, send }: FormProps) {
             chosen={scopes}
             onChange={setScopes}
             note="apiKeys.answersByPeople"
+            error={
+              tried && granted.length === 0
+                ? t("apiKeys.agentNeedsScope")
+                : undefined
+            }
           />
           <ExpiryField value={expires} onChange={setExpires} />
         </div>
-        <FormFoot
-          kind="personal"
-          reason={reason}
-          disabled={busy || granted.length === 0}
-        />
+        <FormFoot kind="personal" reason={reason} busy={busy} />
       </form>
     </div>
   );
@@ -1112,6 +1126,7 @@ function AgentKeyForm({ busy, send }: FormProps) {
     localDay(AGENT_KEY_DEFAULT_DAYS),
   );
   const pickerId = useId();
+  const [tried, setTried] = useState(false);
 
   // What the key would actually carry; the button judges by these.
   const granted = scopes.filter((scope) => held.includes(scope));
@@ -1125,20 +1140,21 @@ function AgentKeyForm({ busy, send }: FormProps) {
     ? t(errorKey(agentsError.code))
     : noAgents && chosenAgent === null
       ? t("apiKeys.noAgents")
-      : chosenAgent === null
-        ? t("apiKeys.pickAgent")
-        : granted.length === 0
-          ? t("apiKeys.agentNeedsScope")
-          : undefined;
+      : undefined;
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (reason !== undefined) return;
     // The browser blocks a past date before submitting; a test DOM may not.
     if (expires !== "" && expires < localDay()) {
       event.currentTarget.reportValidity();
       return;
     }
-    if (!chosenAgent) return;
+    if (!chosenAgent || granted.length === 0) {
+      setTried(true);
+      focusFirstInvalid(event.currentTarget);
+      return;
+    }
     const expiresAt = expiryOf(expires);
     send({
       kind: "agent",
@@ -1192,6 +1208,11 @@ function AgentKeyForm({ busy, send }: FormProps) {
               />
             </div>
             <FieldDescription>{t("apiKeys.agentHint")}</FieldDescription>
+            <FieldError>
+              {tried && chosenAgent === null
+                ? t("apiKeys.pickAgent")
+                : undefined}
+            </FieldError>
           </Field>
           <NameField value={name} onChange={setName} />
           <ScopePicker
@@ -1199,6 +1220,11 @@ function AgentKeyForm({ busy, send }: FormProps) {
             chosen={scopes}
             onChange={setScopes}
             note="apiKeys.answersByPeople"
+            error={
+              tried && granted.length === 0
+                ? t("apiKeys.agentNeedsScope")
+                : undefined
+            }
           />
           <ExpiryField
             value={expires}
@@ -1206,11 +1232,7 @@ function AgentKeyForm({ busy, send }: FormProps) {
             hint="apiKeys.agentExpiresHint"
           />
         </div>
-        <FormFoot
-          kind="agent"
-          reason={reason}
-          disabled={busy || granted.length === 0 || chosenAgent === null}
-        />
+        <FormFoot kind="agent" reason={reason} busy={busy} />
       </form>
     </div>
   );

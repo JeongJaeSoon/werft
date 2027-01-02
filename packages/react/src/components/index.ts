@@ -26,10 +26,6 @@ export {
   ResultLine,
 } from "./feedback/outcome-line.tsx";
 export {
-  ListToolbar,
-  type ListToolbarProps,
-} from "./list/list-toolbar.tsx";
-export {
   LoadMoreButton,
   type LoadMoreButtonMessages,
   type LoadMoreButtonProps,

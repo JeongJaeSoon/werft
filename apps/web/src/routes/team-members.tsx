@@ -2,7 +2,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { TeamDetail, TeamMemberRole } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { ListToolbar } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
@@ -23,11 +22,17 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
+  FilterBar,
   ItemCount,
+  PHONE_QUERY,
   RefusalNote,
   RemoveButton,
+  RowLink,
+  RowList,
+  RowListItem,
   RowMenu,
   RowMenuItem,
+  SearchInput,
   SegmentedControl,
   SegmentedControlItem,
   SettingsSection,
@@ -38,12 +43,15 @@ import {
   TableRow,
   TableTime,
   Text,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { queryKeysOf } from "../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
+import { ChoiceWindow } from "../components/choice-window.tsx";
+import { MakingFoot } from "../components/making-foot.tsx";
 import { LONG_CELL, MemberTableFrame } from "../components/member-table.tsx";
 import { type PickablePerson, usePeople } from "../components/people-picker.ts";
 import { SEARCH_MAX, SEARCH_SETTLE_MS } from "../components/search-term.ts";
@@ -116,6 +124,22 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
   const [roleFilter, setRoleFilter] = useState<TeamRoleFilter>("all");
   const search = useRef<HTMLInputElement>(null);
   const successorId = useId();
+  // On a phone people are chosen only once it is asked for: until then a row
+  // has its name and its own button.
+  const phone = useMediaQuery(PHONE_QUERY, false);
+  const [several, setSeveral] = useState(false);
+  const choosing = changes && (!phone || several);
+  const onlyChoosing = phone && several;
+  const everyone = useRef<HTMLButtonElement>(null);
+  const [roleOpener, setRoleOpener] = useState<HTMLElement | null>(null);
+  const [pickingRole, setPickingRole] = useState(false);
+  useEffect(() => {
+    if (onlyChoosing) everyone.current?.focus();
+  }, [onlyChoosing]);
+  const stopChoosing = () => {
+    setSeveral(false);
+    setChosen(new Set());
+  };
 
   const setRole = (userId: string, next: TeamMemberRole) =>
     unwrap(
@@ -180,7 +204,10 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                 }),
         );
       }
-      if (failed.length === 0) return;
+      if (failed.length === 0) {
+        setSeveral(false);
+        return;
+      }
       const why = reasons(
         t,
         role,
@@ -231,6 +258,18 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
 
   const listEmpty = team.members.length === 0;
   const searchLabel = t(emails ? "teams.search" : "teams.searchByName");
+  const searchField = (
+    <SearchInput
+      ref={search}
+      type="search"
+      aria-label={searchLabel}
+      placeholder={searchLabel}
+      maxLength={SEARCH_MAX}
+      value={query}
+      onChange={(event) => setQuery(event.target.value)}
+      wrapperClassName={phone ? "min-w-0 flex-1" : undefined}
+    />
+  );
 
   return (
     <SettingsSection
@@ -238,7 +277,11 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
       titleAs="h3"
       badge={<ItemCount count={team.members.length} countLabel={undefined} />}
       description={t("teams.membersHint")}
-      actions={movesPeople ? <AddMembersDialog team={team} /> : undefined}
+      actions={
+        movesPeople && !onlyChoosing ? (
+          <AddMembersDialog team={team} />
+        ) : undefined
+      }
       box={listEmpty}
     >
       {heldByOwners ? (
@@ -257,46 +300,48 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
-            <ListToolbar
-              filter={
-                <SegmentedControl
-                  aria-label={t("teams.filter.label")}
-                  value={roleFilter}
-                  onValueChange={(next) =>
-                    setRoleFilter(next as TeamRoleFilter)
-                  }
-                >
-                  <SegmentedControlItem value="all" count={countOf("all")}>
-                    {t("members.filter.all")}
+            <FilterBar>
+              <SegmentedControl
+                aria-label={t("teams.filter.label")}
+                value={roleFilter}
+                onValueChange={(next) => setRoleFilter(next as TeamRoleFilter)}
+              >
+                <SegmentedControlItem value="all" count={countOf("all")}>
+                  {t("members.filter.all")}
+                </SegmentedControlItem>
+                {TEAM_ROLES.map((value) => (
+                  <SegmentedControlItem
+                    key={value}
+                    value={value}
+                    count={countOf(value)}
+                  >
+                    {t(TEAM_ROLE_LABEL[value])}
                   </SegmentedControlItem>
-                  {TEAM_ROLES.map((value) => (
-                    <SegmentedControlItem
-                      key={value}
-                      value={value}
-                      count={countOf(value)}
+                ))}
+              </SegmentedControl>
+              {phone ? (
+                <div className="flex items-center gap-2">
+                  {searchField}
+                  {changes && !several && choosable.length > 1 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-auto!"
+                      onClick={() => setSeveral(true)}
                     >
-                      {t(TEAM_ROLE_LABEL[value])}
-                    </SegmentedControlItem>
-                  ))}
-                </SegmentedControl>
-              }
-              search={{
-                ref: search,
-                type: "search",
-                "aria-label": searchLabel,
-                placeholder: searchLabel,
-                maxLength: SEARCH_MAX,
-                value: query,
-                onChange: (event) => setQuery(event.target.value),
-              }}
-            />
-            {changes && choosable.length > 0 ? (
-              <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2 max-md:gap-x-2">
-                <Field
-                  orientation="horizontal"
-                  className="w-auto max-md:basis-full"
-                >
+                      {t("teams.chooseSeveral")}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : (
+                searchField
+              )}
+            </FilterBar>
+            {choosing && choosable.length > 0 ? (
+              <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
+                <Field orientation="horizontal" className="w-auto">
                   <Checkbox
+                    ref={everyone}
                     checked={
                       picked.length === 0
                         ? false
@@ -318,8 +363,8 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                     </span>
                   </FieldLabel>
                 </Field>
-                {/* There before anyone is chosen: on a phone they take a line. */}
-                {TEAM_ROLES.map((to) => {
+                {/* A phone has them at its foot. */}
+                {(phone ? [] : TEAM_ROLES).map((to) => {
                   const members = picked.filter((member) => member.role !== to);
                   return (
                     <Button
@@ -327,7 +372,6 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="max-md:flex-1"
                       aria-disabled={
                         members.length === 0 || apply.isPending || undefined
                       }
@@ -420,8 +464,8 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                     <TableCell
                       lead={
                         <>
-                          {changes ? (
-                            <span className="mr-2 grid place-content-center">
+                          {choosing ? (
+                            <span className="mr-2 grid content-center justify-start">
                               <Checkbox
                                 aria-label={t("teams.choose", { name })}
                                 checked={
@@ -467,7 +511,7 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                     >
                       <TableTime value={member.added_at} locale={locale} />
                     </TableCell>
-                    {changes && (
+                    {changes && !onlyChoosing && (
                       <TableCell variant="actions" keepOnPhone={true}>
                         {/* The server refuses a role change or a removal on a
                             suspended member: its button stays, named and
@@ -513,6 +557,53 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
         </div>
       )}
       <RefusalNote>{refused}</RefusalNote>
+      {onlyChoosing ? (
+        <MakingFoot>
+          <Button type="button" variant="outline" onClick={stopChoosing}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            aria-disabled={picked.length === 0 || apply.isPending || undefined}
+            onClick={(event) => {
+              if (picked.length === 0 || apply.isPending) return;
+              setRoleOpener(event.currentTarget);
+              setPickingRole(true);
+            }}
+          >
+            {t("teams.changeRoles")}
+          </Button>
+        </MakingFoot>
+      ) : null}
+      <ChoiceWindow
+        open={pickingRole}
+        onClose={() => setPickingRole(false)}
+        opener={roleOpener}
+        title={t("teams.changeRoles")}
+      >
+        <RowList variant="joined">
+          {TEAM_ROLES.map((to) => {
+            const members = picked.filter((member) => member.role !== to);
+            return (
+              <RowListItem key={to} opens={members.length > 0}>
+                <RowLink inset={true}>
+                  <button
+                    type="button"
+                    disabled={members.length === 0}
+                    className="cursor-pointer border-0 bg-transparent p-0 text-left text-control disabled:text-muted-foreground"
+                    onClick={() => {
+                      setPickingRole(false);
+                      ask({ members, to });
+                    }}
+                  >
+                    {t(ROLE_ACTION[to])}
+                  </button>
+                </RowLink>
+              </RowListItem>
+            );
+          })}
+        </RowList>
+      </ChoiceWindow>
       <ConfirmDialog
         open={asking?.to === null && successors.length === 0}
         onOpenChange={(open) => {
@@ -533,6 +624,7 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
       />
       <ConfirmDialog
         open={asking?.to === "manager"}
+        fallbackFocus={() => roleOpener}
         onOpenChange={(open) => {
           if (!open && !apply.isPending) setAsking(null);
         }}
