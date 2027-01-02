@@ -719,21 +719,21 @@ export function createPostgresAgentWorkspaceMcpStore(
         if ("outcome" in locked) return locked;
         const { change } = input;
         const namedOn = "whole" in change ? change.whole : change.add;
-        const named =
-          namedOn.length === 0
-            ? []
-            : await tx
-                .select({ id: workspaceMcpServers.id })
-                .from(workspaceMcpServers)
-                .where(
-                  and(
-                    eq(workspaceMcpServers.workspaceId, ws),
-                    inArray(workspaceMcpServers.id, [...namedOn]),
-                    notDeleted(workspaceMcpServers),
-                  ),
-                )
-                .for("share");
-        const known = new Set(named.map((row) => row.id));
+        // All of them, as a list stored meanwhile writes the agent's row too.
+        const held = await tx
+          .select({ id: workspaceMcpServers.id })
+          .from(workspaceMcpServers)
+          .where(
+            and(
+              eq(workspaceMcpServers.workspaceId, ws),
+              notDeleted(workspaceMcpServers),
+            ),
+          )
+          .orderBy(asc(workspaceMcpServers.id))
+          .for("share");
+        const known = new Set(
+          held.map((row) => row.id).filter((id) => namedOn.includes(id)),
+        );
         const unknown = namedOn.findIndex((id) => !known.has(id));
         if (unknown >= 0) {
           return { outcome: "server_unknown" as const, at: unknown };

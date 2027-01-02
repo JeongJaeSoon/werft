@@ -78,9 +78,9 @@ export interface AgentWorkspaceMcpStore {
   ): Promise<AgentWorkspaceMcpServerRow[] | null>;
   /**
    * Changes the servers on for the agent in one transaction: the agent row
-   * is locked first (as a session start does), then the servers named to be
-   * on, so a server deleted meanwhile is `server_unknown` rather than a
-   * dangling row.
+   * is locked first (as a session start does), then the workspace's servers,
+   * so one named to be on and deleted meanwhile is `server_unknown` rather
+   * than a dangling row.
    */
   put(input: {
     workspaceId: string;

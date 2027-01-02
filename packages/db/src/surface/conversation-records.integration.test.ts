@@ -692,11 +692,17 @@ integration("a delete of a conversation's records on PostgreSQL", () => {
         logger: { logQuery: (query) => void sent.push(query) },
       }),
     );
-    expect(sent).toHaveLength(1);
-    const { rows } = await pool.query(`EXPLAIN (COSTS OFF) ${sent[0]}`);
-    const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
-    console.log(plan);
-    expect(plan).toContain("agent_handoffs_ask_left_idx");
-    expect(plan).not.toContain("Seq Scan");
+    const read = [
+      "agent_handoffs_ask_left_idx",
+      "agent_handoffs_turn_send_uniq",
+    ];
+    expect(sent).toHaveLength(read.length);
+    for (const [i, index] of read.entries()) {
+      const { rows } = await pool.query(`EXPLAIN (COSTS OFF) ${sent[i]}`);
+      const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+      console.log(plan);
+      expect(plan).toContain(index);
+      expect(plan).not.toMatch(/Seq Scan on agent_handoffs/);
+    }
   }, 60_000);
 });

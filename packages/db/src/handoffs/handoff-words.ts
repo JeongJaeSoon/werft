@@ -94,7 +94,34 @@ const emptyAsks = (db: Database, which: SQL) =>
         OR (SELECT NOT bool_or(${GONE}) OR bool_or(${GONE} AND p ? 'text')
           FROM ${ASKED}))`);
 
-export const emptyAsksLeft = (db: Database) => emptyAsks(db, sql`true`);
+/**
+ * Empties the whole ask that the conversation turns `turns` picks out carried
+ * out, as the message that asked is deleted: on what they handed on, and on
+ * each copy of it, which a turn woken by what came back handed on in turn.
+ * That work goes on, with what the agents wrote of it.
+ */
+export const emptyAsksOfTurns = (db: Database, turns: SQL) =>
+  db.execute(sql`
+    WITH RECURSIVE asked (id) AS (
+      SELECT h.id FROM agent_handoffs h WHERE h.giver_turn_id IN (${turns})
+      UNION SELECT h.id FROM asked
+        JOIN handoff_wakes k ON k.handoff_id = asked.id
+        JOIN agent_handoffs h ON h.giver_turn_id = k.turn_id)
+    UPDATE agent_handoffs h SET asked_posts = NULL
+    WHERE h.asked_posts IS NOT NULL AND h.id IN (SELECT id FROM asked)`);
+
+/**
+ * What a release that did not know of asks left of them. A turn emptied with
+ * its message is the only one decided that says no reason.
+ */
+export async function emptyAsksLeft(db: Database): Promise<void> {
+  await emptyAsks(db, sql`true`);
+  await emptyAsksOfTurns(
+    db,
+    sql`SELECT ct.id FROM conversation_turns ct
+      WHERE ct.decision IS NOT NULL AND ct.decision_reason IS NULL`,
+  );
+}
 
 /** All of one handoff: the work rested on a message that is deleted. */
 export const emptyHandoffWords = (
@@ -144,5 +171,6 @@ export async function forgetHandoffsOfTurns(
     sql`${agentHandoffs.giverTurnId} IN (${turnIds})`,
     "giver_stopped",
   );
+  await emptyAsksOfTurns(tx, turnIds);
   return emptyHandoffs(tx, sql`h.giver_turn_id IN (${turnIds})`);
 }

@@ -12,7 +12,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
@@ -22,6 +22,7 @@ import {
 import { createDatabaseIdentityReader } from "../../access-control/identity-reader.ts";
 import * as schema from "../../schema.ts";
 import {
+  agentMcpServerSettings,
   agentReleases,
   agents,
   agentVersions,
@@ -392,6 +393,95 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
       ]),
     ).toEqual([["tracker", true]]);
   });
+
+  type Setup = Awaited<ReturnType<typeof setup>>;
+  const saves: [string, (at: Setup) => Promise<unknown>][] = [
+    [
+      "a save of which servers are on",
+      (at) =>
+        service().put(at.owner, at.agentId, { add_server_ids: [at.tracker] }),
+    ],
+    [
+      "a save of its tools",
+      (at) =>
+        service().putTools(at.owner, at.agentId, at.tracker, {
+          permissions: { search: "block" },
+          expected_permissions: { search: "allow" },
+        }),
+    ],
+    [
+      "an earlier release's save of which servers are on",
+      (at) =>
+        db.transaction(async (tx) => {
+          await tx
+            .select({ id: agents.id })
+            .from(agents)
+            .where(eq(agents.id, at.agentId))
+            .for("update");
+          await tx.execute(
+            sql`DELETE FROM agent_workspace_mcp_servers_off WHERE agent_id = ${at.agentId}::uuid`,
+          );
+        }),
+    ],
+  ];
+  test.each(saves)(
+    "[보안] a list stored while %s waits has its new tool blocked for an agent that may use a few, and neither stops the other",
+    async (_what, save) => {
+      const at = await setup();
+      await db.insert(agentMcpServerSettings).values({
+        agentId: at.agentId,
+        workspaceId: at.workspaceId,
+        serverId: at.tracker,
+        state: "off",
+        stateAt: new Date(),
+        onlyTools: ["search", "create"],
+      });
+      const reader = await pool.connect();
+      try {
+        await reader.query("BEGIN");
+        await reader.query(
+          "SELECT 1 FROM workspace_mcp_servers WHERE id = $1 FOR UPDATE",
+          [at.tracker],
+        );
+        const saved = save(at);
+        const waiting = async () =>
+          (
+            await pool.query(
+              "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+          ).rowCount;
+        for (let i = 0; i < 100 && !(await waiting()); i++) {
+          await Bun.sleep(20);
+        }
+        expect(await waiting()).toBeGreaterThan(0);
+        await reader.query(
+          "UPDATE workspace_mcp_servers SET tools = $2 WHERE id = $1",
+          [
+            at.tracker,
+            JSON.stringify(
+              ["search", "create", "later"].map((name) => ({
+                name,
+                description: null,
+              })),
+            ),
+          ],
+        );
+        await reader.query("COMMIT");
+        await saved;
+      } finally {
+        reader.release();
+      }
+      const { rows } = await pool.query(
+        `SELECT m.blocked_tools, o.blocked FROM agent_mcp_server_settings AS m
+         JOIN agent_workspace_mcp_server_tools AS o USING (agent_id, server_id)
+         WHERE m.agent_id = $1 AND m.server_id = $2`,
+        [at.agentId, at.tracker],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].blocked_tools).toContain("later");
+      expect(rows[0].blocked).toEqual(rows[0].blocked_tools);
+    },
+  );
 
   test("a session start keeps the servers on with their tools, and its reach counts them", async () => {
     const { agentId, releaseId, workspaceId, owner, tracker, wiki } =

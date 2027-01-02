@@ -26,7 +26,7 @@ import { createPostgresWorkspaceMcpStore } from "../extensions/mcp/workspace-mcp
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { workspaces } from "../schema.ts";
-import { joinTeam, newTeam, person } from "../testing/people.ts";
+import { idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import {
   TEST_CONNECTION_ID,
   TEST_RUNTIMES,
@@ -153,11 +153,11 @@ const save = async (tool_policy: unknown, agents_md = "as made") =>
     card: card(agents_md, tool_policy),
     expected_revisions: (await read()).expected_revisions,
   });
-const screen = async () =>
+const screen = async (of?: string) =>
   Object.fromEntries(
-    (await mcp.list(owner, agentId)).items.flatMap((row) =>
-      row.tools.map((tool) => [tool.name, tool.permission]),
-    ),
+    (await mcp.list(owner, agentId)).items
+      .filter((row) => of === undefined || row.server_id === of)
+      .flatMap((row) => row.tools.map((tool) => [tool.name, tool.permission])),
   );
 const onScreen = (
   permissions: Record<string, ToolPermission>,
@@ -376,7 +376,10 @@ async function denying(slug: string, ...denied: string[]) {
     connection_id: TEST_CONNECTION_ID,
   });
   agentId = made.agent.id;
-  const first = made.active_settings?.id;
+  return deny(made.active_settings?.id, ...denied);
+}
+/** Has the settings the agent is on deny these by themselves. */
+async function deny(first: string | undefined, ...denied: string[]) {
   if (first === undefined) throw new Error("no settings");
   const [release] = (
     await client.query<Parameters<typeof deriveReleaseId>[0]>(
@@ -489,23 +492,7 @@ test("[보안] a server registered once the agent is on other settings has block
     ["later", ["drop", "keep"]],
     ["whole", ["one", "two"]],
   ] as const) {
-    const id = randomUUID();
-    await client.query(
-      "INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind, tools, tool_default) VALUES ($1, $2, $3, $4, 'none', $5, 'allow_all')",
-      [
-        id,
-        workspaceId,
-        name,
-        `https://${name}.example.com/mcp`,
-        JSON.stringify(
-          tools.map((tool) => ({ name: tool, description: null })),
-        ),
-      ],
-    );
-    await client.query(
-      "INSERT INTO workspace_mcp_connections (server_id, subject) VALUES ($1, 'workspace')",
-      [id],
-    );
+    await register(name, tools);
   }
   expect(await screen()).toMatchObject({
     drop: "block",
@@ -513,4 +500,308 @@ test("[보안] a server registered once the agent is on other settings has block
     one: "block",
     two: "block",
   });
+});
+
+const listOf = (tools: readonly string[], description: string | null = null) =>
+  JSON.stringify(tools.map((name) => ({ name, description })));
+/** Registers a server the workspace allows every tool of, as any release does. */
+async function register(
+  name: string,
+  tools: readonly string[],
+  workspace = workspaceId,
+) {
+  const id = randomUUID();
+  await client.query(
+    "INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind, tools, tool_default) VALUES ($1, $2, $3, $4, 'none', $5, 'allow_all')",
+    [id, workspace, name, `https://${name}.example.com/mcp`, listOf(tools)],
+  );
+  await client.query(
+    "INSERT INTO workspace_mcp_connections (server_id, subject) VALUES ($1, 'workspace')",
+    [id],
+  );
+  return id;
+}
+const relist = (id: string, tools: readonly string[], description?: string) =>
+  client.query("UPDATE workspace_mcp_servers SET tools = $2 WHERE id = $1", [
+    id,
+    listOf(tools, description),
+  ]);
+/** What a connection of its own is listed, an agent's or a person's. */
+const listedTo = (id: string, subject: string, tools: readonly string[]) =>
+  client.query(
+    `INSERT INTO workspace_mcp_connections (server_id, subject, state, auth_kind, generation, tool_list)
+     VALUES ($1, $2, 'none', 'bearer', 1, $3)
+     ON CONFLICT (server_id, subject) DO UPDATE SET tool_list = excluded.tool_list`,
+    [
+      id,
+      subject,
+      JSON.stringify({
+        generation: 1,
+        kept: 1,
+        readAt: new Date().toISOString(),
+        incomplete: null,
+        tools: tools.map((name) => ({
+          name,
+          description: null,
+          readOnly: true,
+        })),
+      }),
+    ],
+  );
+const chosen = (
+  id: string,
+  permissions: Record<string, ToolPermission>,
+  expected_permissions: Record<string, ToolPermission>,
+) => mcp.putTools(owner, agentId, id, { permissions, expected_permissions });
+const rowOf = async (id: string) =>
+  (
+    await client.query<{ blocked_tools: string[]; only_tools: string[] }>(
+      "SELECT blocked_tools, only_tools FROM agent_mcp_server_settings WHERE agent_id = $1 AND server_id = $2",
+      [agentId, id],
+    )
+  ).rows[0];
+
+const EARLIER = ["v0.10.0", "v0.8.0"] as const;
+/**
+ * The agent's tools of one server as those releases judge them: blocked by
+ * name in their own table, by the settings it is on, or by the workspace.
+ */
+async function asEarlierRead(id: string) {
+  const read_ = async (version: (typeof EARLIER)[number]) =>
+    Object.fromEntries(
+      (
+        await client.query<{ tool: string; permission: string }>(
+          `WITH listed AS (
+             SELECT t ->> 'name' AS tool FROM workspace_mcp_servers, jsonb_array_elements(tools) AS t WHERE id = $2
+             UNION
+             SELECT t ->> 'name' FROM workspace_mcp_connections, jsonb_array_elements(tool_list -> 'tools') AS t WHERE server_id = $2
+           )
+           SELECT tool, CASE WHEN tool = ANY (coalesce(o.blocked, '{}'))
+               OR EXISTS (
+                 SELECT 1 FROM unnest(ARRAY[tool, '*']) AS n
+                 WHERE r.policy_pins #>> ARRAY['tools', 'per_tool', 'mcp__' || s.name || '__' || n] = 'deny'
+                   OR r.runtime_config_snapshot -> 'mcp_deny' ? ('mcp__' || s.name || '__' || n))
+               OR coalesce(s.tool_choices ->> tool, CASE s.tool_default WHEN 'allow_all' THEN 'allow' END, 'block') <> 'allow'
+               OR ($3 AND s.tools_off ? tool)
+             THEN 'block' ELSE 'allow' END AS permission
+           FROM listed
+           JOIN workspace_mcp_servers AS s ON s.id = $2
+           JOIN agents AS a ON a.id = $1
+           JOIN agent_releases AS r ON r.id = a.active_release_id
+           LEFT JOIN agent_workspace_mcp_server_tools AS o ON o.agent_id = a.id AND o.server_id = s.id`,
+          [agentId, id, version === "v0.10.0"],
+        )
+      ).rows.map(({ tool, permission }) => [tool, permission]),
+    );
+  const [newer, older] = await Promise.all(EARLIER.map(read_));
+  expect(older).toEqual(newer);
+  return newer;
+}
+/** A person's save of the agent's blocks of a server, as those releases write it. */
+const savedByEarlier = (id: string, blocked: readonly string[]) =>
+  blocked.length === 0
+    ? client.query(
+        "DELETE FROM agent_workspace_mcp_server_tools WHERE agent_id = $1 AND server_id = $2",
+        [agentId, id],
+      )
+    : client.query(
+        `INSERT INTO agent_workspace_mcp_server_tools (agent_id, workspace_id, server_id, blocked)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (agent_id, server_id) DO UPDATE SET blocked = excluded.blocked, changed_at = now()`,
+        [agentId, workspaceId, id, blocked],
+      );
+
+test("[보안] v0.10.0 and v0.8.0 read a tool the settings denied as blocked after other settings are saved, and one a person opens there stays open", async () => {
+  await denying("read-earlier", "mcp__docs__write");
+  await save(undefined, "other words");
+  const kept = { look: "allow", write: "block" };
+  expect(await asEarlierRead(server)).toMatchObject(kept);
+  await save(undefined, "and others");
+  expect(await asEarlierRead(server)).toMatchObject(kept);
+
+  await savedByEarlier(server, ["look"]);
+  const person_ = { look: "block", write: "allow" } as const;
+  expect(await asEarlierRead(server)).toMatchObject(person_);
+  // This release again: what the person chose there stands, whatever is saved.
+  expect(await screen(server)).toMatchObject(person_);
+  await save(undefined, "words after the upgrade");
+  expect(await screen(server)).toMatchObject(person_);
+  expect(await asEarlierRead(server)).toMatchObject(person_);
+  await savedByEarlier(server, []);
+  await save(undefined, "and once more");
+  expect(await screen(server)).toMatchObject({ look: "allow", write: "allow" });
+});
+
+test("[보안] v0.10.0 and v0.8.0 read a denied tool as blocked on a server registered later, by any release and again under the same name", async () => {
+  await denying("read-later", "mcp__after__drop", "mcp__afterall__*");
+  await save(undefined, "other words");
+  const workspace = randomUUID();
+  await client.query(
+    "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'elsewhere', 'elsewhere')",
+    [workspace],
+  );
+  const elsewhere = await register("after", ["drop"], workspace);
+  const blocks = { drop: "block", keep: "allow" } as const;
+  const first = await register("after", ["drop", "keep"]);
+  expect(await asEarlierRead(first)).toEqual(blocks);
+  await client.query(
+    "UPDATE workspace_mcp_servers SET deleted_at = now(), deleted_by = $2 WHERE id = $1",
+    [first, idOf(owner)],
+  );
+  const again = await register("after", ["drop", "keep"]);
+  const whole = await register("afterall", ["one"]);
+  await relist(whole, ["one", "two"]);
+  expect(await asEarlierRead(again)).toEqual(blocks);
+  expect(await asEarlierRead(whole)).toEqual({ one: "block", two: "block" });
+  expect(await screen(again)).toEqual(blocks);
+  expect(await screen(whole)).toEqual({ one: "block", two: "block" });
+  expect(
+    (
+      await client.query(
+        "SELECT 1 FROM agent_mcp_server_settings WHERE server_id = $1",
+        [elsewhere],
+      )
+    ).rows,
+  ).toEqual([]);
+});
+
+test("[보안] of a server denied whole, v0.10.0 and v0.8.0 read as allowed what a person opened and no tool it lists later", async () => {
+  const id = await register("few", ["one", "two"]);
+  await denying("read-few", "mcp__few__*");
+  await chosen(id, { one: "allow" }, { one: "block" });
+  // By name as well, for the releases that read nothing else.
+  expect(await rowOf(id)).toEqual({
+    blocked_tools: ["two"],
+    only_tools: ["one"],
+  });
+  await save(undefined, "other words");
+  await relist(id, ["one", "two", "later"]);
+  const now = { one: "allow", two: "block", later: "block" } as const;
+  expect(await asEarlierRead(id)).toEqual(now);
+  expect(await screen(id)).toEqual(now);
+
+  await listedTo(id, `agent:${agentId}`, ["one", "own"]);
+  expect(await asEarlierRead(id)).toEqual({ ...now, own: "block" });
+
+  // A person blocks one and opens another there; then the list grows again.
+  await savedByEarlier(id, ["one", "later", "own"]);
+  await relist(id, ["one", "two", "later", "newest"]);
+  const after = {
+    one: "block",
+    two: "allow",
+    later: "block",
+    own: "block",
+    newest: "block",
+  } as const;
+  expect(await asEarlierRead(id)).toEqual(after);
+  expect(await screen(id)).toEqual(after);
+  await save(undefined, "words after the upgrade");
+  await relist(id, ["one", "two", "later", "newest", "last"]);
+  expect(await asEarlierRead(id)).toEqual({ ...after, last: "block" });
+  expect(await screen(id)).toEqual({ ...after, last: "block" });
+
+  // With every tool opened there, one listed later is still none of them.
+  await savedByEarlier(id, []);
+  await relist(id, ["one", "two", "later", "newest", "last", "one_more"]);
+  const opened_ = {
+    one: "allow",
+    two: "allow",
+    later: "allow",
+    own: "allow",
+    newest: "allow",
+    last: "allow",
+    one_more: "block",
+  } as const;
+  expect(await asEarlierRead(id)).toEqual(opened_);
+  expect(await screen(id)).toEqual(opened_);
+});
+
+test("[보안] an agent that may use a few tools of a server keeps to those when other settings deny one more", async () => {
+  const id = await register("fewer", ["one", "two"]);
+  await denying("few-and-denied", "mcp__fewer__*");
+  await chosen(id, { one: "allow" }, { one: "block" });
+  await save(undefined, "other words");
+  await deny(await settingsNow(), "mcp__fewer__two");
+  await chosen(id, { two: "ask" }, { two: "block" });
+  await relist(id, ["one", "two", "later"]);
+  expect(await screen(id)).toEqual({
+    one: "allow",
+    two: "ask",
+    later: "block",
+  });
+});
+
+test("[보안] a server or a list is stored with the blocks of it or not at all, and a list with no new name writes none", async () => {
+  const id = await register("steady", ["one"]);
+  await denying("steady", "mcp__steady__*", "mcp__unwritten__drop");
+  await save(undefined, "other words");
+  const rows = async () =>
+    (
+      await client.query(
+        `SELECT 'now' AS place, xmin::text, blocked_tools AS blocked FROM agent_mcp_server_settings WHERE server_id = $1
+         UNION ALL
+         SELECT 'earlier', xmin::text, blocked FROM agent_workspace_mcp_server_tools WHERE server_id = $1`,
+        [id],
+      )
+    ).rows;
+  const before = await rows();
+  expect(before).toHaveLength(2);
+  await relist(id, ["one"], "said otherwise");
+  await listedTo(id, `agent:${agentId}`, ["one"]);
+  await client.query(
+    "SELECT agent_mcp_blocks_from_releases($1, NULL, NULL), agent_mcp_blocks_from_list($2, $3)",
+    [workspaceId, id, listOf(["one"])],
+  );
+  expect(await rows()).toEqual(before);
+
+  await client.exec(`
+    CREATE FUNCTION refuse_blocks() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no block written'; END $$;
+    CREATE TRIGGER refuse_blocks BEFORE INSERT OR UPDATE ON agent_workspace_mcp_server_tools FOR EACH ROW EXECUTE FUNCTION refuse_blocks();`);
+  try {
+    for (const write of [
+      () => relist(id, ["one", "two"]),
+      () => listedTo(id, `agent:${agentId}`, ["one", "two"]),
+      () => register("unwritten", ["drop"]),
+    ]) {
+      await expect(write()).rejects.toThrow("no block written");
+    }
+  } finally {
+    await client.exec("DROP FUNCTION refuse_blocks() CASCADE");
+  }
+  expect(await asEarlierRead(id)).toEqual({ one: "block" });
+  expect(
+    (
+      await client.query(
+        "SELECT 1 FROM workspace_mcp_servers WHERE name = 'unwritten'",
+      )
+    ).rows,
+  ).toEqual([]);
+});
+
+test("[보안] a tool only a person's own account is listed is blocked for the agent and named to nobody else", async () => {
+  const id = await register("mine", ["one", "two"]);
+  await denying("own-list", "mcp__mine__*");
+  await chosen(id, { one: "allow" }, { one: "block" });
+  await listedTo(id, `user:${idOf(teamMember)}`, ["one", "only_theirs"]);
+  expect(await asEarlierRead(id)).toMatchObject({ only_theirs: "block" });
+
+  await chosen(id, { two: "ask" }, { two: "block" });
+  await save(undefined, "other words");
+  await save(
+    { per_tool: { mcp__mine__one: "block", mcp__mine__two: "block" } },
+    "and others",
+  );
+  const refused = (tool: string) =>
+    chosen(id, { [tool]: "block" }, { [tool]: "block" }).then(
+      () => "saved",
+      (error: unknown) => JSON.stringify(error).replaceAll(tool, "TOOL"),
+    );
+  expect(await refused("only_theirs")).toBe(await refused("never_listed"));
+  const told = JSON.stringify([
+    await mcp.list(owner, agentId),
+    await agents.getAgent(owner, agentId),
+    (await client.query("SELECT * FROM receipts")).rows,
+  ]);
+  expect(told).toContain("mine");
+  expect(told).not.toContain("only_theirs");
 });

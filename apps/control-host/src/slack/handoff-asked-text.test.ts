@@ -298,6 +298,17 @@ describe("[보안] of mentions taken together", () => {
       expect(await askedTexts()).toEqual([[null, SECOND]]);
       await w.client.exec("SET session_replication_role = replica");
       expect((await gone(id)).rows).not.toHaveLength(0);
+      // A session still to be purged can be restored, with what it has.
+      const waiting = await w.client.query(
+        "UPDATE session_cleanups SET state = 'deleted', purged_at = NULL RETURNING session_id",
+      );
+      if (waiting.rows.length > 0) {
+        await cleanUp();
+        expect(await askedTexts()).toEqual([[null, SECOND]]);
+        await w.client.exec(
+          "UPDATE session_cleanups SET state = 'purged', purged_at = now()",
+        );
+      }
       await w.client.exec("SET session_replication_role = origin");
       await cleanUp();
       expect(await askedTexts()).toEqual([null]);
