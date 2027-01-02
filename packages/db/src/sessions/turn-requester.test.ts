@@ -103,6 +103,15 @@ describe("a person's GitHub link in the session's workspace", () => {
         [sessionId, sequence, alice, auth && JSON.stringify(auth)],
       );
 
+    // Linked in another workspace alone, and linked here once.
+    const [bob, carol] = [await person(), await person()];
+    await link(await workspace(), bob, "77");
+    await link(ws, carol, "78");
+    await client.query(
+      "UPDATE linked_accounts SET status = 'revoked', revoked_reason = 'unlinked', revoked_at = now() WHERE user_id = $1",
+      [carol],
+    );
+
     const called = await session(ws);
     await client.query("UPDATE sessions SET channel = NULL WHERE id = $1", [
       called,
@@ -110,6 +119,8 @@ describe("a person's GitHub link in the session's workspace", () => {
     await turn(called, 1, await calledBy(583231, "octocat-new"));
     await turn(called, 2, await calledBy(42, "hubot"));
     await turn(called, 3, null);
+    await turn(called, 4, await calledBy(77, "bob"));
+    await turn(called, 5, await calledBy(78, "carol"));
     const callerOf = async (sequence: number) =>
       (await store.requesterOfTurn(called, sequence))?.caller;
     expect(await callerOf(1)).toEqual({
@@ -123,6 +134,9 @@ describe("a person's GitHub link in the session's workspace", () => {
       linked: false,
     });
     expect(await callerOf(3)).toBeNull();
+    for (const sequence of [4, 5]) {
+      expect(await callerOf(sequence)).toMatchObject({ linked: false });
+    }
     expect((await store.attribution(called))?.trigger).toBe("github");
 
     const onTheWeb = await session(ws);
