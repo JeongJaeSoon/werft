@@ -165,7 +165,6 @@ export function GitHubWebhookSetting({
       unwrap(
         client.GET("/v1/github-webhook-settings"),
       ) as Promise<GitHubWebhookSettings>,
-    retry: false,
   });
   const saved = read.data?.webhook_public_url ?? null;
   const [draft, setDraft] = useState("");

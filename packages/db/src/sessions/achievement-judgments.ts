@@ -550,9 +550,6 @@ export function createPostgresAchievementJudgments(
             eq(achievementRules.workspaceId, session.workspaceId),
             isNull(achievementRules.supersededBy),
             isNull(achievementRules.disabledAt),
-            agentId === null
-              ? isNull(achievementRules.agentIds)
-              : sql`(${achievementRules.agentIds} IS NULL OR ${agentId}::uuid = ANY(${achievementRules.agentIds}))`,
           ),
         )
         .orderBy(asc(achievementRules.createdAt), asc(achievementRules.id));

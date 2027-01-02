@@ -193,9 +193,9 @@ export const agentSchema = z
      * Whether MCP calls use the agent's own account in every public channel no
      * one set by hand, later ones included; a channel shared with another
      * organization, or with a guest or someone who may be one, never does. PATCH
-     * changes it, no release is made. Absent from an older server.
+     * changes it, no release is made.
      */
-    agent_account_public_channels: z.boolean().optional(),
+    agent_account_public_channels: z.boolean(),
     /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
     dm_enabled: z.boolean(),
     /**
@@ -233,7 +233,7 @@ export const agentIdParamsSchema = z.object({ id: agentIdSchema });
 
 /**
  * What a card does when it runs: the card without the fields no run reads
- * (`role`, `instructions`), with `model` set to the model it runs as. Two
+ * (`role`, `instructions`, `rules`), with `model` set to the model it runs as. Two
  * saves with the same key change nothing a session sees, whichever card
  * version they were saved as. `agents_md` is in it: an edit to it alone is
  * a new release.
@@ -243,7 +243,12 @@ export function behaviorKey(
   model: string,
   connectionId: string,
 ): string {
-  const { role: _role, instructions: _instructions, ...behavior } = card;
+  const {
+    role: _role,
+    instructions: _instructions,
+    rules: _rules,
+    ...behavior
+  } = card;
   const { tool_policy: policy, ...capabilities } = behavior.capabilities;
   return canonicalJsonOfJson({
     card: {
@@ -672,9 +677,9 @@ export const countAgentsResponseSchema = z.object({
         description:
           "How many of `all` have a monthly budget of 0. Absent from a server older than the field.",
       }),
-      slack_installed: agentCountSchema.optional().meta({
+      slack_installed: agentCountSchema.meta({
         description:
-          "How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`. Absent from a server older than the field.",
+          "How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`.",
       }),
     })
     .strict(),

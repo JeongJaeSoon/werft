@@ -54,6 +54,7 @@ const EXAMPLE_WORKSPACE_MCP_SERVER = {
   url: "https://mcp.example.com/v1/mcp",
   auth_kind: "oauth",
   accepted_auth_kinds: ["oauth"],
+  connection_layers: ["workspace", "agent", "user"],
   redirect_uri: `https://console.example.ts.net/settings/workspace/mcp-servers/${EXAMPLE_WORKSPACE_MCP_SERVER_ID}/callback`,
   oauth: {
     issuer: "https://auth.example.com",

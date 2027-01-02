@@ -218,34 +218,6 @@ describe("멤버 화면", () => {
     expect(name.className.split(" ")).toContain("truncate");
   });
 
-  test("행에 actions가 없는 이전 API에서도 화면이 오류로 떨어지지 않고 동작을 연다", async () => {
-    renderAt(
-      "/members",
-      {
-        "GET /v1/auth/me": () => json(200, me()),
-        // What the API answered before rows carried actions.
-        "GET /v1/members": () =>
-          json(200, { items: [owner, teammate, gone], next_cursor: null }),
-        ...noInvites,
-      },
-      "ko",
-      "warn",
-    );
-    const user = await setupUser();
-    expect(await itemRule(user, "Mate", CHANGE_TO.admin)).toEqual({
-      refused: false,
-      reason: undefined,
-    });
-    expect(screen.queryByText("문제가 생겼습니다")).toBeNull();
-    // It names no teams and no last visit either: those cells stay empty
-    // rather than say "none" or "never".
-    expect(cellsOf(rowOf("Mate")).map(cellText).slice(3, 5)).toEqual(["", ""]);
-    expect(await itemRule(user, "Gone", "다시 활성화")).toEqual({
-      refused: false,
-      reason: undefined,
-    });
-  });
-
   test("이름 옆 배지, 상태, 팀 이름과 콘솔 마지막 접속을 한 줄에 보이고, 들어온 적 없는 사람도 그렇게 말한다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),

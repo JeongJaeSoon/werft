@@ -136,7 +136,6 @@ export function AgentPublicWebRead({ agentId }: { readonly agentId: string }) {
           params: { path: { id: agentId } },
         }),
       ),
-    retry: false,
   });
   const save = useMutation<unknown, ApiError, boolean>({
     onMutate: () => setNotice(""),

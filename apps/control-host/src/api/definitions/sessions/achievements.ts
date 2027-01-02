@@ -68,7 +68,6 @@ const ACHIEVEMENT_RULE_EXAMPLE = {
   family_id: "8e4b5f6a-7c8d-4e9f-9a0b-2c3d4e5f6a71",
   version: 1,
   ...ACHIEVEMENT_RULE_REQUEST_EXAMPLE,
-  agent_ids: null,
   created_by: EXAMPLE_USER_ID,
   created_at: "2026-11-02T01:00:00.000Z",
   superseded_by: null,
@@ -419,7 +418,7 @@ export const achievementsApi = defineApi({
     tag: "Achievements",
     summary: "List the workspace's achievement rules",
     description:
-      "The latest version of every rule of the caller's workspace, disabled ones included (`disabled_at`), grouped by category in the categories' order and by title within one. A rule is one title, one type and one definition; `judge: always` counts the type's evidence as it appears, `luna` asks the judge whether the definition holds. `agent_ids` is null: every agent; a list of agents leaves out those the caller is not told of. Every member reads it.",
+      "The latest version of every rule of the caller's workspace, disabled ones included (`disabled_at`), grouped by category in the categories' order and by title within one. A rule is one title, one type and one definition; `judge: always` counts the type's evidence as it appears, `luna` asks the judge whether the definition holds. A rule counts for every agent. Every member reads it.",
     scope: "read",
     auth: "session",
     success: {
@@ -435,7 +434,7 @@ export const achievementsApi = defineApi({
     path: "/v1/achievement-rules",
     tag: "Achievements",
     summary: "Make an achievement rule",
-    description: `${ACHIEVEMENT_MANAGERS} Version 1 of a new rule. \`category_id\` and \`type_id\` name a category and a type of the workspace that are not archived (400, \`details.reason_code: unknown_category\` or \`unknown_type\`); \`agent_ids\` takes only null. A type is counted by one rule in use at a time: a type another rule in use counts is 409 REVISION_CONFLICT with \`details.reason_code: type_in_use\`. A workspace has at most 30 rules in use (\`details.reason_code: limit_reached\`). Writes a \`create_achievement_rule\` receipt naming the rule's id, family and version, never its definition.`,
+    description: `${ACHIEVEMENT_MANAGERS} Version 1 of a new rule. \`category_id\` and \`type_id\` name a category and a type of the workspace that are not archived (400, \`details.reason_code: unknown_category\` or \`unknown_type\`). A type is counted by one rule in use at a time: a type another rule in use counts is 409 REVISION_CONFLICT with \`details.reason_code: type_in_use\`. A workspace has at most 30 rules in use (\`details.reason_code: limit_reached\`). Writes a \`create_achievement_rule\` receipt naming the rule's id, family and version, never its definition.`,
     auth: "session",
     body: achievementRuleRequestSchema,
     requestExample: ACHIEVEMENT_RULE_REQUEST_EXAMPLE,

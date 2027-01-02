@@ -53,7 +53,6 @@ export function HomeCost({
           params: { query: { scope: "installation", since, until } },
         }),
       ) as Promise<UsageSeriesResponse>,
-    retry: false,
   });
   const messages = OPERATIONS_MESSAGES[locale];
   const rows = series.data ? usageRows(series.data) : [];

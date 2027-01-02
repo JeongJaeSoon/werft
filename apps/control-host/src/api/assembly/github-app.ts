@@ -37,8 +37,8 @@ import {
   githubPackagesOutbound,
 } from "../github-packages-config.ts";
 import {
-  carryOverGitHubWebhookSettings,
   createGitHubWebhookSettingsAdmin,
+  GITHUB_WEBHOOK_UNSET,
   githubWebhookUrlFrom,
 } from "../github-webhook-settings.ts";
 import { registerAgentGitHubRoutes } from "../routes/github/agent-github.ts";
@@ -47,6 +47,7 @@ import { registerGitHubPackagesRoutes } from "../routes/github/github-packages.t
 import { registerGitHubRepositoryRoutes } from "../routes/github/github-repositories.ts";
 import { registerGitHubSettingsRoutes } from "../routes/github/github-settings.ts";
 import { registerGitHubWebhookSettingsRoutes } from "../routes/github/github-webhook-settings.ts";
+import { sayUnsetAddress } from "../say-unset-address.ts";
 import type { Access } from "./access.ts";
 import type { Catalog } from "./catalog.ts";
 import type { Databases } from "./databases.ts";
@@ -101,11 +102,12 @@ export function wireGitHubApp(
     changed: () => catalogRegistry.refresh(),
   });
   const githubInstallations = createPostgresGitHubInstallationStore(db);
-  const { store: githubWebhookSettingsStore } = carryOverGitHubWebhookSettings({
-    env: process.env,
-    store: createPostgresGitHubWebhookSettingsStore(db),
-    warn: (message, fields) => logger.warn(message, fields ?? {}),
-    info: (message, fields) => logger.info(message, fields ?? {}),
+  const githubWebhookSettingsStore =
+    createPostgresGitHubWebhookSettingsStore(db);
+  const githubWebhookUrl = githubWebhookUrlFrom(githubWebhookSettingsStore);
+  void sayUnsetAddress(logger, "GitHub webhook settings", {
+    read: githubWebhookUrl,
+    unset: () => logger.info(GITHUB_WEBHOOK_UNSET, {}),
     retryMs: CATALOG_READ_RETRY_MS,
   });
   const githubWebhookDeliveries = createPostgresGitHubWebhookDeliveryStore(db);
@@ -122,7 +124,7 @@ export function wireGitHubApp(
     store: githubAppStore,
     directory: githubAppDirectory,
     apiBase: githubAppApiBaseFrom(process.env),
-    webhookUrl: githubWebhookUrlFrom(githubWebhookSettingsStore),
+    webhookUrl: githubWebhookUrl,
     repositories: () =>
       Object.entries(catalog.repositories)
         .filter(

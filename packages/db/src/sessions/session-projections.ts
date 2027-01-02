@@ -34,13 +34,6 @@ export const sessionsJoined = () => ({
   parentConversationId: columnAsJoined(sessions.parentConversationId),
 });
 
-/**
- * Whether the session row of a statement over sessions alone had its
- * execution revoked: a column of its selection, which names it unqualified.
- */
-export const sessionExecutionRevoked = () =>
-  sql<boolean>`${sessions.executionRevokedAt} IS NOT NULL`;
-
 /** The emergency stop of one session as the API tells it; the row says `admin` for an owner. */
 export const executionRevocationOf = (
   row: Pick<

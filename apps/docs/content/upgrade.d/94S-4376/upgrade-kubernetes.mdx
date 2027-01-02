@@ -1,0 +1,5 @@
+### 쓰지 않는 설정과 API를 지운 릴리스
+
+콘솔과 Slack만 쓰면 꼭 할 일은 없다. 자기 values 파일에 `config.authMode`, `config.egress.packagesRedirectAllowlist`, `api.workspaceEnforce`, `worker.idleTimeoutSeconds`, `checkpointGc.dryRun`, `sessionArchive.afterDays`, `sessionArchive.dryRun`, `networkPolicy.worker.allowDirectGateway`가 있으면 지운다. 남아 있어도 차트가 읽지 않는다. `allowDirectGateway`를 켜 두었던 설치에서도 worker는 egress proxy로만 나간다.
+
+API를 직접 부르는 프로그램이 확인할 것과 `config.limits`에서 지울 옛 이름은 [단일 서버 문서의 같은 릴리스](/run-server/self-hosting/upgrade-compose#쓰지-않는-설정과-api를-지운-릴리스)에 있다.

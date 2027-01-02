@@ -38,6 +38,15 @@ const renderAt: typeof harness.renderAt = (path, routes, locale) =>
       "GET /v1/workspace/mcp-servers": () => json(200, { items: [] }),
       [`GET ${TOKEN}`]: () => json(200, REGISTERED_TOKEN),
       [`GET ${APPS}`]: () => json(200, { items: [] }),
+      [`GET /v1/workspaces/${WORKSPACE_ID}/slack/system-app`]: () =>
+        json(200, {
+          state: "not_installed",
+          install: null,
+          recipients: null,
+          last_notice: null,
+          reaches_you: false,
+          config_token: "active",
+        }),
       "GET /v1/slack-settings": () =>
         json(200, {
           events_public_url: null,

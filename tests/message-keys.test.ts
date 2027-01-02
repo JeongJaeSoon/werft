@@ -67,7 +67,6 @@ const BUILT = [
   "github.table.state.*",
   "github.table.type.*",
   "hiddenConversations.deleteReason.*",
-  "inbox.why.*",
   "limits.archive.unavailable.*",
   "limits.unit.*",
   "loginProviders.access.state.*",

@@ -101,7 +101,6 @@ export const CHECKED_VALUES = {
   warm_seats: number("seats", 0, 100),
   turn_yield_enabled: flag(),
   task_proposal_open_sec: number("seconds", 60, 30 * DAY),
-  task_proposals_closed_per_pass: number("items", 1, 10_000),
   // The egress proxy's own bound on a grant's lists.
   packages_redirect_hosts: lines(256),
   packages_min_release_age_days: number("days", 0, TEN_YEARS_DAYS),
@@ -118,8 +117,8 @@ export function isHostPort(text: string): boolean {
 
 /**
  * The variables a setting was read from before the console held it, where
- * ignoring one would change security, data or cost: migrate only says it
- * ignored it, and the console names it beside a value that cannot be used.
+ * ignoring one would change security, data or cost: the console names them
+ * beside a saved value that cannot be used.
  */
 export const REMOVED_ENV_OF = {
   pending_request_ttl_sec: ["PENDING_REQUEST_TTL_SEC"],

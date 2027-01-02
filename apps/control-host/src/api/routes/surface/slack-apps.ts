@@ -10,7 +10,6 @@ import {
   putSlackAppBotsRequestSchema,
   recheckSlackAppEventsResponseSchema,
   slackAppParamsSchema,
-  slackAppSettingsSchema,
   workspaceParamsSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -42,27 +41,6 @@ export function registerSlackAppRoutes(
     return jsonWithSchema(context, getSlackAppManifestResponseSchema, {
       manifest_yaml: stringify(manifest),
     });
-  });
-  apiRoute(router, "getSlackAppSettings", async (context) => {
-    const params = requireParams(context, agentIdParamsSchema);
-    return jsonWithSchema(
-      context,
-      slackAppSettingsSchema,
-      await apps.getAgentAppSettings(context.get("caller"), params.id),
-    );
-  });
-  apiRoute(router, "putSlackAppSettings", async (context) => {
-    const params = requireParams(context, agentIdParamsSchema);
-    const settings = await parseJsonBody(context, slackAppSettingsSchema);
-    return jsonWithSchema(
-      context,
-      slackAppSettingsSchema,
-      await apps.putAgentAppSettings(
-        context.get("caller"),
-        params.id,
-        settings,
-      ),
-    );
   });
   apiRoute(router, "getSlackAppBots", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);

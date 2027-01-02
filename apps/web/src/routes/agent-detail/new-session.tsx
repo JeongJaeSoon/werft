@@ -107,9 +107,7 @@ function foreseenServerRefusal(
 export function unreadableActiveSettings(detail: AgentDetail): string | null {
   const id = detail.agent.active_settings_id;
   if (id === null) return null;
-  // `?? false`: an API from before the field omits it mid-rollout.
-  const listed =
-    detail.unreadable_settings?.some((row) => row.id === id) ?? false;
+  const listed = detail.unreadable_settings.some((row) => row.id === id);
   return detail.active_settings === null || listed ? id : null;
 }
 

@@ -30,7 +30,6 @@ export function overviewQuery(client: ApiClient, now: number) {
         client.GET("/v1/overview", { params: { query: { since } } }),
       ) as Promise<OverviewResponse>,
     refetchInterval: readOnceMore(30_000),
-    retry: false,
   };
 }
 

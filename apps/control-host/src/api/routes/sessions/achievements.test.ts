@@ -75,7 +75,6 @@ const RULE: AchievementRule = {
   type_id: ID,
   definition: "Only a merged pull request counts.",
   judge: "luna",
-  agent_ids: null,
   created_by: USER,
   created_at: AT,
   superseded_by: null,
@@ -435,23 +434,20 @@ describe("achievement rule management", () => {
     ]);
   });
 
-  test("a rule takes only null agent_ids, and its writes answer with a receipt", async () => {
-    const perAgent = await call("POST", "/v1/achievement-rules", "owner", {
-      ...RULE_BODY,
-      agent_ids: [ID],
-    });
-    expect(perAgent.status).toBe(400);
-    const created = await call("POST", "/v1/achievement-rules", "owner", {
-      ...RULE_BODY,
-      agent_ids: null,
-    });
+  test("a rule's write answers with a receipt", async () => {
+    const created = await call(
+      "POST",
+      "/v1/achievement-rules",
+      "owner",
+      RULE_BODY,
+    );
     expect(created.status).toBe(201);
     expect(
       achievementRuleChangeResponseSchema.parse(await created.json())
         .receipt_id,
     ).toEqual(expect.any(String));
     expect(calls.at(-1)?.input).toMatchObject({
-      rule: { ...RULE_BODY, agent_ids: null },
+      rule: RULE_BODY,
     });
   });
 

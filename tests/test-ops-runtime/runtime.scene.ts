@@ -222,7 +222,6 @@ beforeAll(async () => {
         language: "ko",
         model: connection.model,
         capabilities: { mcp: null },
-        rules: [],
       },
     });
     deleteAtEnd(apiUrl, cookie, made.agent.id);

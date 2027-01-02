@@ -242,7 +242,7 @@ describe("에이전트 루틴 쪽", () => {
     test(`a row says how many proposals of its own are open, over every page of them, and the others say nothing (${locale})`, async () => {
       const looks = routine({ name: "A", kind: "look_around", sources: [] });
       const quiet = routine({ name: "B", kind: "look_around", sources: [] });
-      const proposal = (of: Routine | null, withheld = false) => ({
+      const proposal = (of: Routine | null) => ({
         id: crypto.randomUUID(),
         agent_id: AGENT_ID,
         agent_name: "A",
@@ -252,14 +252,14 @@ describe("에이전트 루틴 쪽", () => {
             : { id: of.id, name: of.name, run_id: crypto.randomUUID() },
         opened_at: "2026-12-17T02:02:00.000Z",
         expires_at: "2026-12-18T02:02:00.000Z",
-        title: withheld ? null : "T",
-        goal: withheld ? null : "T",
+        title: "T",
+        goal: "T",
         done_when: null,
         words: null,
         reason: null,
         repository_reads: null,
         slack_thread: null,
-        withheld,
+        withheld: false,
       });
       const { api } = renderAt(
         TAB,
@@ -271,11 +271,7 @@ describe("에이전트 루틴 쪽", () => {
             new URL(request.url).searchParams.has("cursor")
               ? json(200, { items: [proposal(looks)], next_cursor: null })
               : json(200, {
-                  items: [
-                    proposal(looks),
-                    proposal(null),
-                    proposal(quiet, true),
-                  ],
+                  items: [proposal(looks), proposal(null)],
                   next_cursor: "next",
                 }),
         },

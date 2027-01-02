@@ -142,11 +142,9 @@ export function AchievementsScreen() {
       unwrap(
         client.GET("/v1/achievement-categories"),
       ) as Promise<ListAchievementCategoriesResponse>,
-    retry: false,
   });
   const data = figures.data;
-  // An older server also lists rows for the sessions the reader cannot see.
-  const recent = data?.recent.filter((row) => !row.hidden) ?? [];
+  const recent = data?.recent ?? [];
   const none =
     data !== undefined &&
     data.achievement_count + data.needs_review_count + data.rejected_count ===

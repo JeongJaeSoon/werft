@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type {
   ConversationTurnEndReason,
   InboundKind,
-  InboundState,
   WaitEndReason,
   WaitHeldReason,
   WaitState,
@@ -326,46 +325,6 @@ export function budgetHeldVerdict(facts: {
   return facts.budgetTakesWork
     ? { outcome: "resume" }
     : { outcome: "stay_held" };
-}
-
-/** What a wait tells the thread it was armed in. */
-export const WAIT_NOTICE_VALUES = [
-  "armed",
-  // A woken turn's answer partway through, such as each fix of a failed check.
-  "woke",
-  // Back to waiting after the budget opened again.
-  "resumed",
-  "held",
-  "ended",
-] as const;
-export type WaitNotice = (typeof WAIT_NOTICE_VALUES)[number];
-
-/**
- * Whether a notice mentions the person who asked: only when the wait ends
- * or stops. What happens on the way is in the thread, unmentioned.
- */
-export function mentionsAskedBy(notice: WaitNotice): boolean {
-  return notice === "held" || notice === "ended";
-}
-
-/**
- * The moves an inbound event's state may make. Only `received` moves; an
- * event that reached its end stays there, and nothing sends it again.
- */
-export const INBOUND_TRANSITIONS: Readonly<
-  Record<InboundState, readonly InboundState[]>
-> = {
-  received: ["delivered", "dropped", "failed"],
-  delivered: [],
-  dropped: [],
-  failed: [],
-};
-
-export function inboundMoveAllowed(
-  from: InboundState,
-  to: InboundState,
-): boolean {
-  return INBOUND_TRANSITIONS[from].includes(to);
 }
 
 /** What was seen, with what tells one of its kind from another. */

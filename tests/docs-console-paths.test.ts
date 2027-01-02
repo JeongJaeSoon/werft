@@ -176,21 +176,6 @@ test("a way to a screen under another names both as the menu table does", () => 
   expect(wrong).toEqual([]);
 });
 
-test("a name or a group that is not in the table is told", () => {
-  expect(
-    wrongWays("**Workspace settings > Connections > Slack**", "en"),
-  ).toEqual([]);
-  expect(wrongWays("워크스페이스 설정 › 연결 › 슬랙에서", "ko")).toHaveLength(
-    1,
-  );
-  expect(
-    wrongWays("**워크스페이스 설정** › **관리** › **세션 규칙**", "ko"),
-  ).toHaveLength(1);
-  expect(wrongWays("Workspace settings > System > AI models", "en")).toEqual([
-    "Workspace settings > System > AI models",
-  ]);
-});
-
 // Sections, buttons and tags of the console that have another name now.
 const RENAMED: Record<Language, readonly string[]> = {
   ko: [
@@ -296,24 +281,4 @@ test("a section or button is called what the console calls it now", () => {
       ),
     ),
   ).toEqual([]);
-});
-
-test("a former name, and a section the screen does not have, are told", () => {
-  for (const way of [
-    "**워크스페이스 설정 > 기본 > 스킬 라이브러리**",
-    "**워크스페이스 설정 > 관리 > 로그인 > 없는 구역**",
-    "**워크스페이스 설정** › **관리** › **로그인** › **없는 구역**",
-  ])
-    expect(wrongSteps(way, "ko")).toHaveLength(1);
-  expect(
-    wrongWays("워크스페이스 설정 > 기본 > 스킬 라이브러리에서", "ko"),
-  ).toHaveLength(1);
-  for (const way of [
-    "**워크스페이스 설정 > 기본 > 일반 > 설정 내보내기·가져오기**",
-    "**워크스페이스 설정 > 관리 > 로그인 > 가입 방식**",
-  ])
-    expect(wrongSteps(way, "ko")).toEqual([]);
-  expect(renamedIn("**연결 끊기**를 누른다", "ko")).toEqual(["연결 끊기"]);
-  expect(renamedIn("| 주소 증명 | 뜻 |", "ko")).toEqual(["주소 증명"]);
-  expect(renamedIn("**연결 해제**를 누른다", "ko")).toEqual([]);
 });

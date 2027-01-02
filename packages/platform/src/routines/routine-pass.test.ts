@@ -57,7 +57,6 @@ import {
 import {
   type RoutineRunQueueing,
   type RoutineRunTry,
-  routineRunChoice,
   routineRunNext,
 } from "./routine-run-queue.ts";
 import {
@@ -402,30 +401,6 @@ describe("routineRunNext", () => {
   ];
   test.each(cases)("%s", (_, last, inTime, next) => {
     expect(routineRunNext(last, inTime)).toEqual(next as never);
-  });
-});
-
-describe("routineRunChoice", () => {
-  const link = (openedByTs: string, sessionId: string | null) =>
-    ({ openedByTs, sessionId }) as SessionLinkRecord;
-  test("the run's own link opens a new task, a session there or not", () => {
-    expect(routineRunChoice(link("1.1", null), null, "1.1")).toEqual({
-      kind: "spawn",
-    });
-    expect(routineRunChoice(link("1.1", "s1"), "s1", "1.1")).toEqual({
-      kind: "spawn",
-    });
-  });
-  test("another's link hands over to its session, or waits for it", () => {
-    expect(routineRunChoice(link("1.2", "s1"), null, "1.1")).toEqual({
-      kind: "route",
-      sessionId: "s1",
-    });
-    expect(routineRunChoice(link("1.2", null), "s2", "1.1")).toEqual({
-      kind: "route",
-      sessionId: "s2",
-    });
-    expect(routineRunChoice(link("1.2", null), null, "1.1")).toBe("wait");
   });
 });
 

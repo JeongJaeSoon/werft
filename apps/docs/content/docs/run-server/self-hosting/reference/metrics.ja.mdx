@@ -119,7 +119,7 @@ outcome: "メトリクス名、label、集計基準を確認します"
 | `werft_worker_startup_duration_seconds` | histogram | `phase`、`start_kind`、`le` | 上の起動の段階別の時間。`launch`（枠を得て worker がセッションを受け持つまで）、`workspace`（作業フォルダの準備）、`engine`（エンジンの最初の応答まで）。bucket 0.5、1、2.5、5、10、20、30、60、120、300 秒 |
 | `werft_sessions_waiting_for_capacity` | gauge | なし | worker を入れる node がなく（`Unschedulable`）、開始を待つセッション数。Docker では、worker ネットワークが `EXECUTION_NETWORK_LIMIT` に達して待つセッションも数える |
 | `werft_sessions_unsaved` | gauge | `reason` | 実行枠を持つセッションのうち、前回の保存が失敗したものの数。`background_writer` はバックグラウンド作業が終われば解消します。それ以外の値が 0 より大きいままなら、そのセッションの worker が止まるときに失われる作業があります（[保存できない worker](/run-server/self-hosting/capacity)） |
-| `werft_warm_seats` | gauge | `state` | 先に起動し、まだセッションを受け取っていない[ウォームシート](/run-server/self-hosting/capacity#데운-자리선택)の数。`starting`（Pod が起動中、または入れる node を待っている）、`ready`（worker がセッションを求めている）、`failed`（起動できなかった、または終了した。10 分後に起動し直します）。三つの値が常に出ます |
+| `werft_warm_seats` | gauge | `state` | 先に起動し、まだセッションを受け取っていない[予備の実行枠](/run-server/self-hosting/capacity#데운-자리선택)の数。`starting`（Pod が起動中、または入れる node を待っている）、`ready`（worker がセッションを求めている）、`failed`（起動できなかった、または終了した。10 分後に起動し直します）。三つの値が常に出ます |
 | `werft_seat_handover_requested_total` | counter | なし | 枠がすべて埋まったとき、待っているターンに枠を渡すためバックグラウンド作業を止めるよう伝えた待機中の worker の数。枠を保持した worker はログに `worker.handover.kept` を残す |
 | `werft_seat_handover_duration_seconds` | histogram | `le` | 要求から枠が戻るまでの時間。bucket 5、15、30、60、120、300 秒 |
 | `werft_seat_handover_late_total` | counter | なし | 伝えてから 120 秒を過ぎて枠が戻った数 |

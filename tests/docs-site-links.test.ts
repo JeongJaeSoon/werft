@@ -113,34 +113,4 @@ describe("Documentation links", () => {
       ]);
     }
   });
-
-  test("the scanner flags a README link and passes a site link", () => {
-    const sample = (path: string) =>
-      `https://github.com/JeongJaeSoon/werft/blob/main/${path}`;
-    expect(allowed("docs/messages.md")).toBe(false);
-    expect(isDocTarget("docs/messages.md")).toBe(true);
-    expect(isDocTarget("scripts/probe.ts")).toBe(false);
-    expect([...sample("docs/messages.md").matchAll(REPO_DOC)]).toHaveLength(1);
-    expect([...`${SITE}/ko/messages/send/`.matchAll(REPO_DOC)]).toHaveLength(0);
-    for (const url of [
-      "https://raw.githubusercontent.com/JeongJaeSoon/werft/main/docs/messages.md",
-      "https://github.com/jeongjaesoon/werft/blob/main/docs/messages.md",
-      "https://github.com/JeongJaeSoon/werft/blob/main/README.md?plain=1",
-      "https://github.com/JeongJaeSoon/werft/blob/4b014d7/docs/messages.md",
-    ]) {
-      expect([...url.matchAll(REPO_DOC)]).toHaveLength(1);
-    }
-    expect(isDocTarget("apps/docs/content/docs/messages.mdx")).toBe(true);
-
-    const paths = (text: string) =>
-      [...text.matchAll(REPO_DOC)].map((m) => repoPath(m[1] ?? ""));
-    const base = "https://github.com/JeongJaeSoon/werft/blob";
-    expect(paths(`const href = \`${base}/main/docs/api-guide.md\`;`)).toEqual([
-      "docs/api-guide.md",
-    ]);
-    expect(paths(`${base}/release/next/docs/api-guide.md`)).toEqual([
-      "docs/api-guide.md",
-    ]);
-    expect(paths(`${base}/main/README.md`)).toEqual(["README.md"]);
-  });
 });

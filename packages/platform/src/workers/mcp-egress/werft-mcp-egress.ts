@@ -7,11 +7,7 @@ import {
   werftMcpBinding,
 } from "../../catalog/index.ts";
 import { WERFT_MCP_METHODS } from "../../extensions/index.ts";
-import {
-  type BuiltinMcpAudit,
-  type BuiltinMcpEgress,
-  createBuiltinMcpEgress,
-} from "./builtin-mcp-egress.ts";
+import type { BuiltinMcpEgress } from "./builtin-mcp-egress.ts";
 
 /**
  * Where the proxy sends the built-in `werft` server's exchanges: a path,
@@ -43,15 +39,6 @@ export function werftMcpEgress(deps: {
     grantKey: deps.grantKey,
     ...(deps.now === undefined ? {} : { now: deps.now }),
   };
-}
-
-export function createWerftMcpEgress(
-  deps: {
-    grantKey: () => Promise<Uint8Array>;
-    now?: () => number;
-  } & BuiltinMcpAudit,
-) {
-  return createBuiltinMcpEgress(werftMcpEgress(deps), deps);
 }
 
 /**

@@ -64,14 +64,11 @@ const session = {
   status: "running",
   held_since: "2026-10-24T12:28:00.000Z",
 };
-const OLDEST = {
+const FLOW = {
   window_sec: 3600,
   refreshed_at: NOW.toISOString(),
   ended_turns: 42,
   claim_wait_p95_ms: 8200,
-};
-const FLOW = {
-  ...OLDEST,
   history: {
     from: "2026-10-23T12:41:00.000Z",
     minute_sec: 60,
@@ -287,57 +284,6 @@ describe("실행 현황", () => {
       ["답변 대기1", undefined],
       ["쉬는 중1,000+다음 말을 기다리는 세션", undefined],
     ]);
-  });
-
-  test("에이전트별 수를 보내지 않는 옛 api면 멤버에게 세 숫자만 서고, 설치의 자리와 줄을 읽지도 않는다", async () => {
-    setSystemTime(NOW);
-    const { api } = seenByMember(COUNTS);
-    await screen.findByText("1,000+");
-    expect(figures()).toHaveLength(3);
-    expect(figures()[0]?.[0]).toBe("진행 중4");
-    expect(cards()).toEqual([]);
-    expect(screen.queryByText("대기열")).toBeNull();
-    for (const path of ["/v1/limits", "/v1/execution-queue"])
-      expect(api.calls.some((call) => call.path === path)).toBe(false);
-  });
-
-  test("옛 api가 보내지 않는 값의 카드만 빠진다", async () => {
-    setSystemTime(NOW);
-    renderAt(
-      "/operations",
-      reader(() => json(200, OLDEST)),
-      "ko",
-      "warn",
-    );
-    await screen.findByText("95%가 8.2초 안에 시작");
-    expect(cards()).toEqual(["대기열", "저장 용량"]);
-  });
-
-  test("에이전트별 세션 수를 보내지 않는 옛 api면 줄이 비어도 일하는 에이전트가 없다고 하지 않는다", async () => {
-    setSystemTime(NOW);
-    const { seat_sessions: _, ...older } = FLOW;
-    renderAt(
-      "/operations",
-      reader(() => json(200, { ...older, agents: [] })),
-      "ko",
-      "warn",
-    );
-    expect(
-      await screen.findByText("지금 대기 중인 에이전트가 없습니다."),
-    ).toBeTruthy();
-    expect(screen.queryByText(/일하거나 기다리는 에이전트/)).toBeNull();
-  });
-
-  test("이 읽기가 없던 옛 api(404)면 저장 용량만 남고 실패라고 하지 않는다", async () => {
-    setSystemTime(NOW);
-    renderAt(
-      "/operations",
-      reader(() => apiError(404, "NOT_FOUND", "Not found")),
-      "ko",
-      "warn",
-    );
-    await waitFor(() => expect(cards()).toEqual(["저장 용량"]));
-    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });
 
   test("줄을 읽지 못하면 그렇다고 말하고, 다시 시도하면 카드가 선다", async () => {

@@ -156,6 +156,7 @@ const budgetStop = (who: ReturnType<typeof me>) =>
             spent: 41,
             billed: 41,
             converted: 0,
+            converted_in_workspace: false,
             reserved: 0,
             agent_stopped: true,
             stopped: true,

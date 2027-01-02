@@ -8,7 +8,7 @@ import { egressAddressRefusal } from "@werft-ai/platform";
 
 /**
  * One entry of an egress allowlist value (`host:port,[v6]:port`), read the
- * way the egress proxy's parseDestinations reads it: trimmed, empty entries
+ * way the egress proxy's parseDestination reads it: trimmed, empty entries
  * dropped, the host unbracketed, without a trailing dot and lowercased.
  * The proxy refuses to start on an entry without a host or a valid port;
  * here such an entry is dropped, so it allows nothing.

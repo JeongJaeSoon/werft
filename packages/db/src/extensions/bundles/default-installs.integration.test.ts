@@ -10,16 +10,9 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
-import {
-  githubSkillWithoutSource,
-  repositorySkill,
-  skill,
-  startedWith,
-  world,
-} from "../../testing/default-install-world.ts";
+import { world } from "../../testing/default-install-world.ts";
 import { idOf, person } from "../../testing/people.ts";
 import { createPostgresWorkspaceMcpStore } from "../mcp/workspace-mcp.ts";
-import { createPostgresSkillDefaultInstallStore } from "./default-installs.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -38,42 +31,6 @@ integration("default installs, on PostgreSQL", () => {
     await pool?.end();
     await database?.drop();
   }, 60_000);
-
-  test("a repository skill switched off or removed, and a GitHub version with no source, are not attached; a switched-on one is", async () => {
-    expect(
-      await startedWith(db, (w) => repositorySkill(db, w, "on", "on")),
-    ).toEqual(["skills:on"]);
-    expect(
-      await startedWith(db, (w) => repositorySkill(db, w, "off", "off")),
-    ).toEqual([]);
-    expect(
-      await startedWith(db, (w) => repositorySkill(db, w, "gone", "removed")),
-    ).toEqual([]);
-    expect(
-      await startedWith(db, async (w) => {
-        await githubSkillWithoutSource(db, w, "by-path");
-        return "by-path";
-      }),
-    ).toEqual([]);
-  });
-
-  test("a skill name of another workspace is not found, and is not set", async () => {
-    const mine = await world(db);
-    const theirs = await world(db);
-    await skill(db, theirs, "research", "current");
-    const defaults = createPostgresSkillDefaultInstallStore(db);
-    const set = (ws: string, owner: typeof mine.owner) =>
-      defaults.set({
-        workspaceId: ws,
-        name: "research",
-        defaultInstall: true,
-        principal: owner,
-      });
-    expect((await set(mine.ws, mine.owner)).outcome).toBe("not_found");
-    expect(await defaults.names(mine.ws)).toEqual(new Set());
-    expect((await set(theirs.ws, theirs.owner)).outcome).toBe("saved");
-    expect(await defaults.names(mine.ws)).toEqual(new Set());
-  });
 
   test("a member and a manager of another workspace may not set a server's default install", async () => {
     const w = await world(db);

@@ -286,9 +286,9 @@ export const routineSchema = z
     consecutive_misses: z.int().min(0),
     created_by_user_id: userIdSchema.nullable(),
     created_at: timestampSchema,
-    revision: routineRevisionSchema.optional().meta({
+    revision: routineRevisionSchema.meta({
       description:
-        "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+        "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since.",
     }),
     allowed: routineAllowedSchema.optional().meta({
       description:

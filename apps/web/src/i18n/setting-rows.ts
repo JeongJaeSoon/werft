@@ -43,7 +43,6 @@ export const settingRowsKo = {
   "setting.slack_events_bot_per_minute.name":
     "1분에 받는 다른 봇의 글(에이전트마다)",
   "setting.task_proposal_open_sec.name": "작업 제안을 열어 두는 시간",
-  "setting.task_proposals_closed_per_pass.name": "한 번에 닫는 지난 작업 제안",
 
   "setting.pending_request_ttl_sec.name": "답변 대기 시간",
   "setting.pending_request_ttl_sec.hint":
@@ -289,8 +288,6 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.slack_events_bot_per_minute.name":
     "Other bots' posts a minute (each agent)",
   "setting.task_proposal_open_sec.name": "How long a task proposal stays open",
-  "setting.task_proposals_closed_per_pass.name":
-    "Expired task proposals closed at a time",
 
   "setting.pending_request_ttl_sec.name": "Answer timeout",
   "setting.pending_request_ttl_sec.hint":
@@ -537,8 +534,6 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.slack_events_bot_per_minute.name":
     "1分あたりの他ボットの投稿（エージェントごと）",
   "setting.task_proposal_open_sec.name": "タスク提案を開いておく時間",
-  "setting.task_proposals_closed_per_pass.name":
-    "一度に閉じる期限切れのタスク提案",
 
   "setting.pending_request_ttl_sec.name": "回答の待ち時間",
   "setting.pending_request_ttl_sec.hint":

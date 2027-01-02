@@ -342,7 +342,7 @@ describe.skipIf(env === null)("D2 gate", () => {
       input: "—",
       expected: "the same flow against real endpoints",
       reason:
-        "out of this gate by decision (94S-247 comment, decided with Codex): LocalStack and the scripted Messages API stand in; the real-service smoke is its own ticket before an external release",
+        "out of this gate by decision: LocalStack and the scripted Messages API stand in; the real-service smoke is its own ticket before an external release",
     });
     await report.write(env.out);
     workers?.stop();

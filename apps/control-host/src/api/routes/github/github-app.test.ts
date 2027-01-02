@@ -355,7 +355,7 @@ function appWith(options: { enabled?: boolean; apiBase?: string } = {}) {
     } = {},
   ) => {
     const response = await app.request(
-      `/v1/workspaces/${request.workspaceId ?? WORKSPACE}/${request.path ?? "github-app"}`,
+      `/v1/workspaces/${request.workspaceId ?? WORKSPACE}/${request.path ?? "github-apps/author"}`,
       {
         method,
         headers: {
@@ -483,7 +483,7 @@ describe("the GitHub App API", () => {
     expect((await call("DELETE", { cookie: owner })).status).toBe(404);
   });
 
-  test("the routes are the author App's: a reviewer row is never read, replaced or deleted", async () => {
+  test("the author's address is the author App's: a reviewer row is never read, replaced or deleted", async () => {
     const owner = cookieFor("owner");
     await memory.seed(
       WORKSPACE,
@@ -868,7 +868,7 @@ describe("the GitHub App API by role", () => {
     expect(memory.held()).toBeNull();
   });
 
-  test("the role routes refuse as the alias does; an unknown role is not found", async () => {
+  test("the reviewer's address refuses as the author's does; an unknown role is not found", async () => {
     const path = "github-apps/reviewer";
     const off = appWith({ enabled: false });
     for (const method of ["GET", "PUT", "DELETE"] as const) {

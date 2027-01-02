@@ -47,13 +47,8 @@ const absent = (found: Element | null | undefined) =>
 const AT = "2026-12-09T05:00:00.000Z";
 const LATER = "2026-12-09T05:00:09.000Z";
 
-function agent(name: string, dm: boolean | null): AgentListItem {
-  const item = agentListItem({ name, dm_enabled: dm ?? true });
-  if (dm !== null) return item;
-  // An older server's row, from before the setting.
-  const { dm_enabled: _left, ...older } = item;
-  return older as AgentListItem;
-}
+const agent = (name: string, dm_enabled: boolean): AgentListItem =>
+  agentListItem({ name, dm_enabled });
 
 function turn(over: Partial<DmTurn> = {}): DmTurn {
   return dmTurnSchema.parse({
@@ -137,6 +132,7 @@ function topicRead(
     messages,
     next_cursor: null,
     dm_enabled: true,
+    rollout_on: true,
     ...over,
   });
 }
@@ -964,6 +960,7 @@ describe("웹 DM 화면", () => {
       ],
       next_cursor: null,
       dm_enabled: true,
+      rollout_on: true,
     };
     renderAt(
       `/dm/${reviewer.id}?topic=${id}`,

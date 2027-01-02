@@ -248,6 +248,5 @@ function useRefused(agentId: string, enabled: boolean) {
       return lines;
     },
     enabled,
-    retry: false,
   });
 }

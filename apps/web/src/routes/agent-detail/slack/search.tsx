@@ -52,7 +52,6 @@ export function SlackSearchRow({
           params: { path: { id: agentId } },
         }),
       ),
-    retry: false,
   });
   const save = useMutation<unknown, ApiError, boolean>({
     mutationFn: (off) =>

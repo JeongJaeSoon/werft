@@ -32,8 +32,8 @@ function freePort(): number {
 
 // Older releases' compose defaults put the provider, the git host and
 // LocalStack on the credential lists. Left set, they open nothing: a grant
-// with no mark is refused by the route, and the start says so once.
-test("an upstream on credential lists left set is refused by its route without a mark and by the forward proxy, with one warning naming both lists", async () => {
+// with no mark is refused by the route.
+test("an upstream on credential lists left set is refused by its route without a mark and by the forward proxy", async () => {
   const upstream = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -69,34 +69,19 @@ test("an upstream on credential lists left set is refused by its route without a
 
   const forwardPort = freePort();
   const credentialPort = freePort();
-  const lines: string[] = [];
-  const log = spyOn(console, "log").mockImplementation((line: string) => {
-    lines.push(line);
+  const server = await main({
+    // The gateway's place on the forward list; nothing listens there.
+    WORKER_GATEWAY_URL: `http://127.0.0.1:${freePort()}`,
+    EGRESS_CREDENTIAL_ALLOWLIST: `127.0.0.1:${upstream.port}`,
+    EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: `127.0.0.1:${upstream.port}`,
+    EGRESS_AUTHORIZER_URL: `http://127.0.0.1:${authorizer.port}`,
+    EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
+    EGRESS_CREDENTIAL_PORT: String(credentialPort),
+    EGRESS_PROXY_HOST: "127.0.0.1",
+    EGRESS_PROXY_PORT: String(forwardPort),
+    LOG_LEVEL: "warn",
   });
-  try {
-    const server = await main({
-      // The gateway's place on the forward list; nothing listens there.
-      WORKER_GATEWAY_URL: `http://127.0.0.1:${freePort()}`,
-      EGRESS_CREDENTIAL_ALLOWLIST: `127.0.0.1:${upstream.port}`,
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: `127.0.0.1:${upstream.port}`,
-      EGRESS_AUTHORIZER_URL: `http://127.0.0.1:${authorizer.port}`,
-      EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
-      EGRESS_CREDENTIAL_PORT: String(credentialPort),
-      EGRESS_PROXY_HOST: "127.0.0.1",
-      EGRESS_PROXY_PORT: String(forwardPort),
-      LOG_LEVEL: "warn",
-    });
-    cleanups.push(() => server.stop());
-  } finally {
-    log.mockRestore();
-  }
-  const ignored = lines
-    .map((line) => String((JSON.parse(line) as { message?: unknown }).message))
-    .filter((message) => message.startsWith("Ignored removed settings"));
-  expect(ignored).toHaveLength(1);
-  expect(ignored[0]).toContain(
-    "EGRESS_CREDENTIAL_ALLOWLIST, EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST.",
-  );
+  cleanups.push(() => server.stop());
 
   const forwarded = await fetch(`${upstreamUrl}/v1/messages`, {
     method: "POST",

@@ -39,7 +39,6 @@ const paged = {
   initialPageParam: null as string | null,
   getNextPageParam: (page: { readonly next_cursor: string | null }) =>
     page.next_cursor,
-  retry: false,
 } as const;
 const pageOf = (cursor: string | null) => ({
   limit: LIST_READ,
@@ -82,7 +81,6 @@ export const updateQuery = (client: ApiClient, repositoryId: string) =>
           params: { query: { repository_id: repositoryId } },
         }),
       ) as Promise<RepositoryUpdateResponse>,
-    retry: false,
   });
 
 export const blockPagesQuery = (client: ApiClient, filter: BlocksFilter) =>
@@ -124,7 +122,6 @@ export const blockQuery = (client: ApiClient, row: PackageBlock) => {
           params: { query },
         }),
       ) as Promise<PackageBlockResponse>,
-    retry: false,
   });
 };
 
@@ -150,7 +147,6 @@ export const installQuery = (client: ApiClient, row: PackageInstall) => {
           params: { query },
         }),
       ) as Promise<PackageInstallResponse>,
-    retry: false,
   });
 };
 
@@ -161,5 +157,4 @@ export const packageAlertsQuery = (client: ApiClient) =>
       unwrap(
         client.GET("/v1/workspace/package-security/alerts"),
       ) as Promise<ListPackageAlertsResponse>,
-    retry: false,
   });

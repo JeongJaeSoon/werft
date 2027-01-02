@@ -200,6 +200,7 @@ describe("Findings", () => {
       <Findings
         data={{
           tools: TOOLS,
+          refreshed_at: "2026-07-01T00:00:00.000Z",
           findings: [
             { kind: "slowest", name: "WebFetch" },
             { kind: "most_time", name: "Bash" },
@@ -220,6 +221,7 @@ describe("Findings", () => {
       <Findings
         data={{
           tools: TOOLS,
+          refreshed_at: "2026-07-01T00:00:00.000Z",
           findings: [
             { kind: "most_time", name: "mcp__rare__crawl", figures: RARE },
             { kind: "slowest", name: "Gone" },

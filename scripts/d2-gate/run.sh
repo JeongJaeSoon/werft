@@ -44,6 +44,8 @@ project="d2gate-${run_id}"
 out="${D2_GATE_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/d2-gate.XXXXXX")}"
 mkdir -p "$out"
 
+# stack-cleanup mounts it for the keep list (scripts/verify/protected.sh).
+mkdir -p "$HOME/.config/werft-verify"
 # The project name, which stack-cleanup requires: no other stack has it.
 export EXECUTION_INSTALLATION_ID="$project"
 export API_IMAGE="werft-control-host:${project}"

@@ -131,7 +131,6 @@ async function run(
       resolveSlackChannel: async () => null,
       ensureDmBinding: async () => null,
     },
-    settings: { getSettings: async () => null },
     botToken: async () => {
       reachedBotToken += 1;
       return null;

@@ -197,7 +197,6 @@ integration("achievement judgments on PostgreSQL", () => {
         type_id: type,
         definition: "Counts as it appears.",
         judge,
-        agent_ids: null,
       },
     });
     if (created.outcome !== "created") throw new Error(created.outcome);
@@ -1357,7 +1356,6 @@ integration("achievement judgments on PostgreSQL", () => {
         type_id: first.type_id,
         definition: "Counts as it appears.",
         judge: "always",
-        agent_ids: null,
       },
     });
     expect(edited.outcome).toBe("created");

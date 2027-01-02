@@ -144,10 +144,6 @@ export async function startEgressProxy(
   const dispatchTimeoutMs =
     options.dispatchTimeoutMs ?? DEFAULT_DISPATCH_TIMEOUT_MS;
   const headTimeoutMs = options.headTimeoutMs ?? DEFAULT_HEAD_TIMEOUT_MS;
-  const health =
-    options.sourceDigest === undefined
-      ? "ok"
-      : `ok source=${options.sourceDigest}`;
   const handshakeTimeoutMs =
     options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
   const openFiles = openFileLimitAtStart();
@@ -635,7 +631,7 @@ export async function startEgressProxy(
     // the awaits below: the client can close while we resolve or connect.
     const closed = (): boolean => socket.data.phase === "closed";
     if (request.kind === "health") {
-      reply(socket, 200, health);
+      reply(socket, 200, "ok");
       return;
     }
     if (request.kind === "bind") {
@@ -1472,7 +1468,6 @@ export async function startEgressProxy(
     open_files: openFiles,
     queue_room_bytes: queueRoom,
     port: listener.port,
-    source: options.sourceDigest,
   });
   return {
     port: listener.port,

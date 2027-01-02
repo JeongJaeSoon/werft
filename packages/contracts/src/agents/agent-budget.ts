@@ -41,13 +41,13 @@ const agentBudgetCostUsageSchema = z
       description:
         "Charged this month, estimates included: `billed` and `converted` together.",
     }),
-    billed: z.number().nonnegative().optional().meta({
+    billed: z.number().nonnegative().meta({
       description: "What providers bill for.",
     }),
-    converted: z.number().nonnegative().optional().meta({
+    converted: z.number().nonnegative().meta({
       description: "What nobody bills for, counted at the model's price.",
     }),
-    converted_in_workspace: z.boolean().optional().meta({
+    converted_in_workspace: z.boolean().meta({
       description:
         "Whether any agent of the workspace has `converted` this month.",
     }),

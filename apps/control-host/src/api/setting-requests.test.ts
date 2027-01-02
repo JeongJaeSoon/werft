@@ -36,7 +36,6 @@ const SECRET = "a secret is put in whole: none is ever read back to change";
 
 /** What is rightly replaced whole, and why. */
 const WHOLE: Record<string, string> = {
-  putGitHubApp: SECRET,
   putWorkspaceGitHubApp: SECRET,
   putGitHubOAuthClientSecret: SECRET,
   putApiConnectionKey: SECRET,

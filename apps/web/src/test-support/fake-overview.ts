@@ -159,6 +159,7 @@ export const monthOf = (
         spent,
         billed: spent,
         converted: 0,
+        converted_in_workspace: false,
         reserved: 0,
         agent_stopped: stopped,
         stopped,

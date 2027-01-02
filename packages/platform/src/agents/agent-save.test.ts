@@ -8,6 +8,7 @@ import {
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
   saveAgentResponseSchema,
+  storedGitHubFeatures,
   type UpdateAgentRequest,
 } from "@werft-ai/contracts";
 import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
@@ -68,7 +69,6 @@ const GITHUB: AgentGitHub = {
     workflows: false,
     actions: false,
     checks: false,
-    issues: false,
     review: false,
   },
   actions_allow: [],
@@ -118,6 +118,7 @@ function record(): AgentRecord {
       packages_enabled: false,
       security_level: "standard" as const,
       docker_policy: "repository" as const,
+      agent_account_public_channels: false,
       dm_enabled: true,
       without_manager: false,
       without_manager_since: null,
@@ -174,6 +175,7 @@ function scripted(script: Script) {
       draft: 0,
       inactive: 0,
       without_manager: 0,
+      slack_installed: 0,
     }),
     summaries: async () => new Map(),
     get: async () => script.record ?? record(),
@@ -397,6 +399,7 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     expect(insert?.release.policy_pins.github).toEqual({
       ...GITHUB,
       push_approval: false,
+      features: storedGitHubFeatures(GITHUB.features),
     });
     expect(insert?.release.repository_id).toBe("app");
     // The lock re-checks a first settings row saved since the read.
@@ -422,6 +425,7 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     expect(insert?.release.policy_pins.github).toEqual({
       ...GITHUB,
       push_approval: false,
+      features: storedGitHubFeatures(GITHUB.features),
     });
   });
 

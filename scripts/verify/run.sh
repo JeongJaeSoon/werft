@@ -10,7 +10,7 @@
 
 _verify_refuse() {
   VERIFY_RUN_DIR=
-  echo "verify: '$1' is the 4620 demo stack or werft-fresh; no docker command ran" >&2
+  echo "verify: '$1' is on this machine's keep list; no docker command ran" >&2
 }
 
 verify_root=${VERIFY_AP_ROOT:-$(t=${TMPDIR:-/tmp}; echo "${t%/}")/verify-werft}

@@ -595,7 +595,6 @@ integration("repository attachments on PostgreSQL", () => {
         workflows: false,
         actions: false,
         checks: false,
-        issues: false,
         review: false,
       },
       actions_allow: [],

@@ -107,7 +107,6 @@ async function workspace() {
       type_id: type.id,
       definition: "Counts as it appears.",
       judge: "always",
-      agent_ids: null,
     },
   });
   if (rule.outcome !== "created") throw new Error(rule.outcome);

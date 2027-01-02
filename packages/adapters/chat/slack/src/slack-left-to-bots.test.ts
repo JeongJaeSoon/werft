@@ -182,7 +182,6 @@ async function reply(text: string, scene: Scene = {}) {
       resolveSlackChannel: async () => binding,
       findPendingApproval: async () => null,
     },
-    settings: { getSettings: async () => null },
     audience: {
       unheardReason: async () => null,
       channelSharing: async () => null,

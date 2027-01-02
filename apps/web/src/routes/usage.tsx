@@ -16,7 +16,7 @@ export interface UsageNarrow {
 
 /**
  * A breakdown's first `limit` rows with the others summed into its rest, or
- * the rows whose name holds `q`. An API from before them answers every row.
+ * the rows whose name holds `q`.
  */
 export interface UsageBreakdownRows {
   readonly limit?: number | undefined;
@@ -93,8 +93,6 @@ export function usageSummaryQuery(
           },
         }),
       ) as Promise<UsageSummaryResponse>,
-    // A failure shows its retry button at once, like the home's limits.
-    retry: false,
   };
 }
 

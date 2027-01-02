@@ -88,8 +88,3 @@ export function routineTick(input: RoutineTickInput): RoutineTick {
   }
   return { start: first, skipped: null, nextRunAt: next };
 }
-
-/** The record for a scheduled time whose run could not be opened. It is not retried. */
-export function failedRunSkip(at: number): RoutineSkip {
-  return { at, reason: "failed", count: 1 };
-}

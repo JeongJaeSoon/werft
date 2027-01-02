@@ -32,7 +32,6 @@ const home = (
   reportMode: null,
   ceiling: DEFAULT_SURFACE_CEILING as SurfaceBindingRecord["ceiling"],
   home: true,
-  memoryWritePolicy: "deny",
   agentAccount: false,
   agentAccountGuestPausedAt: null,
   status: "ready",

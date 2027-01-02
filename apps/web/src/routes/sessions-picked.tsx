@@ -148,7 +148,6 @@ function Replies({
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
   const listed = useCursorPage({ list, from, goTo });
   const people = list.data?.pages.flatMap((page) => page.people ?? []) ?? [];

@@ -17,6 +17,7 @@ import {
 import { notDeleted } from "../../soft-delete.ts";
 import { dropWorkspaceMcpConnectionsOf } from "../mcp/workspace-mcp.ts";
 import { deleteApiConnection } from "./api-connections.ts";
+import { apiConnectionColumns } from "./live-columns.ts";
 
 // What an agent alone is connected with: its own secrets and the accounts it
 // signs in to MCP servers with. The workspace's connections, which every agent
@@ -34,7 +35,7 @@ export async function agentOwnConnections(
   const agentId = parseAgentId(agent.agentId);
   const subject = workspaceMcpSubjectRef({ kind: "agent", agentId });
   const rows = await db
-    .select({ connection: apiConnections, key: apiConnectionKeys })
+    .select({ connection: apiConnectionColumns, key: apiConnectionKeys })
     .from(apiConnections)
     .leftJoin(
       apiConnectionKeys,

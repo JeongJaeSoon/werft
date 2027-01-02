@@ -11,10 +11,9 @@ import {
   logLines,
   privateKeyLines,
   repositoryLineWindow,
-  repositoryLogPage,
   tidyLogLine,
 } from "../read-lines.ts";
-import { MASKED } from "../text-checks.ts";
+import { MASKED, maskSecrets } from "../text-checks.ts";
 import {
   PRIVATE_REPOSITORY_IN_INTERNAL_CHANNEL,
   REPOSITORY_FILE_WHOLE_READ_BYTES,
@@ -540,32 +539,26 @@ describe("repositoryLineWindow", () => {
   });
 });
 
-describe("repositoryLogPage", () => {
-  const page = (lines: string[], lastLine: number) =>
-    JSON.parse(
-      repositoryLogPage({
-        lines,
-        lastLine,
-        totalLines: lastLine,
-        head: { read: "ci_log", run_id: 1 },
-      }),
-    ) as Page;
+const logHead = { read: "ci_log", run_id: 1 };
+/** One page of a log whose lines arrived one by one, as `ciLogTail` reads it. */
+function logPage(lines: readonly string[], beforeLine?: number): string {
+  const tail = new LogTail(beforeLine);
+  for (const line of lines) tail.push(line);
+  return tail.page(logHead);
+}
 
+describe("a page of a log", () => {
   test("every page fits, and the pages back from the end meet with no gap or overlap", () => {
     assertProperty(
       fc.property(fileText, (text) => {
-        const all = linesOf(text);
+        const arrived = linesOf(text);
+        const all = arrived.map((line) => maskSecrets(tidyLogLine(line)));
         let lastLine = all.length;
         let reads = 0;
         for (;;) {
           expect(reads).toBeLessThanOrEqual(all.length);
           reads += 1;
-          const raw = repositoryLogPage({
-            lines: all.slice(0, lastLine),
-            lastLine,
-            totalLines: all.length,
-            head: { read: "ci_log", run_id: 1 },
-          });
+          const raw = logPage(arrived, lastLine + 1);
           expect(bytes(raw)).toBeLessThanOrEqual(
             CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
           );
@@ -592,7 +585,7 @@ describe("repositoryLogPage", () => {
 
   test("the first page is the log's end", () => {
     const lines = Array.from({ length: 5_000 }, (_, at) => `line ${at + 1}`);
-    const read = page(lines, lines.length);
+    const read = JSON.parse(logPage(lines)) as Page;
     expect(read.to_line).toBe(5_000);
     expect(read.text.endsWith("line 5000")).toBe(true);
     expect(read.earlier_before_line).toBe(read.from_line);
@@ -600,7 +593,7 @@ describe("repositoryLogPage", () => {
   });
 
   test("an empty log is one empty page", () => {
-    expect(page([], 0)).toMatchObject({
+    expect(JSON.parse(logPage([]))).toMatchObject({
       from_line: 1,
       to_line: 0,
       earlier_before_line: null,
@@ -611,7 +604,6 @@ describe("repositoryLogPage", () => {
 
 const MAX = CONVERSATION_READ_TOOL_RESULT_MAX_BYTES;
 const loneSurrogate = /[\uD800-\uDFFF]/u;
-const logHead = { read: "ci_log", run_id: 1 };
 
 type NearRoom = { around: number; offset: number | "twice"; unit: string };
 // A last line some units either side of the room the result leaves it, or
@@ -681,13 +673,8 @@ describe("a window or page whose next number is null", () => {
   test("the first page of a log fits, its line near the room or twice a result", () => {
     assertProperty(
       fc.property(nearRoom, (near) => {
-        const at = (line: string) =>
-          repositoryLogPage({
-            lines: [line],
-            lastLine: 1,
-            totalLines: near.around + 1,
-            head: logHead,
-          });
+        const below = Array.from({ length: near.around }, () => "x");
+        const at = (line: string) => logPage([line, ...below], 2);
         const room = MAX - (bytes(at("a")) - 1);
         const line = lineNear(room, near);
         const raw = at(line);
@@ -711,12 +698,7 @@ describe("a window or page whose next number is null", () => {
     ]) {
       for (const raw of [
         repositoryLineWindow({ text: line, head }),
-        repositoryLogPage({
-          lines: [line],
-          lastLine: 1,
-          totalLines: 1,
-          head: logHead,
-        }),
+        logPage([line]),
       ]) {
         expect(bytes(raw)).toBeLessThanOrEqual(MAX);
         const read = JSON.parse(raw) as { text: string; cut?: true };

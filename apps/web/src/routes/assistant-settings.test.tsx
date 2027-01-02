@@ -95,6 +95,7 @@ function admin(assistant: Assistant | null, over: Routes = {}): Routes {
             spent: 3,
             billed: 3,
             converted: 0,
+            converted_in_workspace: false,
             reserved: 0,
             agent_stopped: false,
             stopped: false,

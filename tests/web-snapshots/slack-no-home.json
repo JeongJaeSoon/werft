@@ -72,10 +72,6 @@
     "status": 200,
     "json": { "items": [] }
   },
-  "/v1/agents/00000000-0000-4000-8000-000200000001/slack/app/settings": {
-    "status": 200,
-    "json": { "mention_only": true }
-  },
   "/v1/agents/00000000-0000-4000-8000-000200000001/slack/conversation": {
     "status": 200,
     "json": { "rollout": "off", "can_approve": true }

@@ -67,7 +67,6 @@ const ALL_ON: GitHubCeiling = {
   workflows: true,
   actions: true,
   checks: true,
-  issues: true,
   review: true,
   merge: true,
 };
@@ -356,7 +355,6 @@ describe("the agent GitHub tab's options", () => {
       workflows: { available: false, reason: "over_workspace_ceiling" },
       actions: { available: true, reason: null },
       checks: { available: false, reason: "over_workspace_ceiling" },
-      issues: { available: false, reason: "app_permission_missing" },
       review: { available: false, reason: "no_reviewer_app" },
       merge: { available: true, reason: null },
     });
