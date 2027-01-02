@@ -49,6 +49,7 @@ export {
   type S3TimeoutWarn,
 } from "./s3.ts";
 export { scopedCheckpointObjectStore } from "./scoped-objects.ts";
+export { createUnheldObjects } from "./unheld-objects.ts";
 
 export interface StorageS3Settings {
   readonly credentials?: StorageS3StaticKeys;

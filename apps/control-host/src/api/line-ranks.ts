@@ -36,6 +36,7 @@ const WORKER_ROUTE_RANKS: Record<WorkerProtocolRoute, LineRank> = {
   "/image-packages": "other",
   "/startup": "other",
   "/attached-environment": "other",
+  "/prepared-environment": "other",
   "/private-repositories": "other",
   "/allow-rules": "other",
 };
@@ -64,6 +65,9 @@ export const INTERNAL_ROUTE_RANKS: ReadonlyMap<string, LineRank> = new Map([
   ...Object.entries(WORKER_ROUTE_RANKS).map(
     ([path, rank]) => [`POST /internal/worker${path}`, rank] as const,
   ),
+  ["POST /internal/worker/environment-build/claim", "other"],
+  ["POST /internal/worker/environment-build/fetched", "other"],
+  ["POST /internal/worker/environment-build/finish", "finishing"],
   ["GET /internal/worker/attempts/:attempt_id/extensions/:digest", "other"],
   ...Object.entries(CONVERSATION_RUNTIME_ROUTE_RANKS).map(
     ([path, rank]) =>

@@ -394,6 +394,7 @@ export type GitHubTokenUse =
   | "release_instructions"
   | "conversation_read"
   | "config_read"
+  | "environment_read"
   | "lockfile_read"
   | "pull_request_checks_read"
   | "dependabot_alerts_read"
@@ -447,6 +448,15 @@ export const LOCKFILE_READ_PERMISSIONS: GitHubPermissions = Object.freeze({
   contents: "read",
   pull_requests: "read",
 });
+
+export interface GitHubEnvironmentReadGate {
+  /**
+   * What fetching a repository to prepare it takes: a token of contents:read
+   * on that repository alone, asked for as a config read is. Null where no
+   * author App reads it.
+   */
+  environmentRead(read: GitHubConfigRead): Promise<GitCredential | null>;
+}
 
 export interface GitHubLockfileReadGate {
   /**

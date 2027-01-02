@@ -88,7 +88,7 @@ export const createPostgresEnvironmentPlanStore = (
             .from(catalogRepositories)
             .where(
               and(
-                sql`${catalogRepositories.githubRepositoryId}::text = ${repositoryId}`,
+                eq(catalogRepositories.githubRepositoryId, repositoryId),
                 sql`'refs/heads/' || ${catalogRepositories.branch} = ${ref}`,
               ),
             ),

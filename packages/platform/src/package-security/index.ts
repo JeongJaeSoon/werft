@@ -22,4 +22,4 @@ export * from "./ports/package-findings-store.ts";
 export * from "./ports/package-records.ts";
 export * from "./ports/package-security-store.ts";
 export { isUpdateTitle } from "./repository-updates.ts";
-export { packageKey } from "./vulnerable-packages.ts";
+export { ecosystemOf, packageKey } from "./vulnerable-packages.ts";

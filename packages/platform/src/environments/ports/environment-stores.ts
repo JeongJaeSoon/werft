@@ -18,7 +18,7 @@ export type EnvironmentPlanStore = {
   /** Has a pushed branch looked at next; how many repositories it is of. */
   pushed(push: {
     /** GitHub's own number of it. */
-    repositoryId: string;
+    repositoryId: number;
     ref: string;
   }): Promise<number>;
   /** Drops the preparations no session starts from any more; how many. */

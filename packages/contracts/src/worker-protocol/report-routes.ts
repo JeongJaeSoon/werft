@@ -1,5 +1,6 @@
 import { allowRulesRoute } from "./allow-rules.ts";
 import { attachedEnvironmentRoute } from "./attached-environment.ts";
+import { preparedEnvironmentRoute } from "./environment-build.ts";
 import { imagePackagesRoute } from "./image-packages.ts";
 import { privateRepositoriesRoute } from "./private-repositories.ts";
 import { startupReportRoute } from "./startup-report.ts";
@@ -12,6 +13,7 @@ export const workerReportRoutes = {
   "/allow-rules": allowRulesRoute,
   "/attached-environment": attachedEnvironmentRoute,
   "/image-packages": imagePackagesRoute,
+  "/prepared-environment": preparedEnvironmentRoute,
   "/private-repositories": privateRepositoriesRoute,
   "/sent-files": sentFilesRoute,
   "/startup": startupReportRoute,

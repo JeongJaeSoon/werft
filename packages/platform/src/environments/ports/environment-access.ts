@@ -79,6 +79,7 @@ export type EnvironmentRunStore = {
 /** What a session may start from. */
 export type SessionEnvironment = {
   id: string;
+  workspaceId: string;
   sha256: string;
   size: number;
   /** When it was made. */

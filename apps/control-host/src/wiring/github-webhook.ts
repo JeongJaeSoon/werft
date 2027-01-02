@@ -12,6 +12,9 @@ type Deps = Omit<
   skillRepositories?:
     | { pushed(push: Omit<GitHubPush, "deliveryId">): Promise<number> }
     | undefined;
+  environments: {
+    pushed(push: Pick<GitHubPush, "ref" | "repositoryId">): Promise<number>;
+  };
   logger: Record<
     "info" | "warn",
     (message: string, fields?: Readonly<Record<string, unknown>>) => void
@@ -20,6 +23,7 @@ type Deps = Omit<
 
 export const wireGitHubWebhook = ({
   skillRepositories,
+  environments,
   logger,
   ...deps
 }: Deps) =>
@@ -27,6 +31,7 @@ export const wireGitHubWebhook = ({
     ...deps,
     gate: githubWebhookGateOf(),
     pushed: async ({ deliveryId, ...push }) => {
+      await environments.pushed(push);
       if (skillRepositories === undefined) return;
       const woken = await skillRepositories.pushed(push);
       logger.info("A GitHub push woke skill repository checks", {

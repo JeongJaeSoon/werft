@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import { MAX_REPORTED_ADDRESSES } from "@werft-ai/db/component-addresses";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { hashToken } from "@werft-ai/platform";
+import { type EnvironmentQuestion, hashToken } from "@werft-ai/platform";
 import { z } from "zod";
 import { listenerProblem } from "../listener-problem.ts";
 
@@ -55,6 +55,8 @@ export function createComponentAddressHandler(deps: {
     addresses: readonly string[];
     stopped?: true;
   }) => Promise<boolean>;
+  /** What the proxy has yet to say of a preparation, put in its answer. */
+  asked?: (instanceId: string) => Promise<EnvironmentQuestion | null>;
   logger: StructuredLogger;
   token: string;
 }): (request: Request) => Promise<Response> {
@@ -119,6 +121,24 @@ export function createComponentAddressHandler(deps: {
       );
       return problem(409, "ALREADY_EXISTS", "The instance id is not a proxy's");
     }
-    return new Response(null, { status: 204 });
+    // The report stands whatever comes of this: it is asked at the next one.
+    const question =
+      stopped === true
+        ? null
+        : await deps.asked?.(instance).catch((error: unknown) => {
+            deps.logger.warn("Environment question not read", {
+              error: error instanceof Error ? error.name : "error",
+            });
+            return null;
+          });
+    return question == null
+      ? new Response(null, { status: 204 })
+      : Response.json({
+          environment: {
+            id: question.id,
+            client: question.client,
+            for_ms: question.forMs,
+          },
+        });
   };
 }

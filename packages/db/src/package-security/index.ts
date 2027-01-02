@@ -8,7 +8,10 @@ export {
   storePackageAdvisoryList,
   toolVersions,
 } from "./advisory-list.ts";
-export { allowancesOfPackagesToken } from "./allowances.ts";
+export {
+  allowancesOfPackagesToken,
+  allowancesOfWorkspace,
+} from "./allowances.ts";
 export { createPackageFindingsStoreWith } from "./package-findings-store.ts";
 export {
   recordPackageHold,

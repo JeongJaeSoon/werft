@@ -1,4 +1,5 @@
 import { reportComponentAddresses } from "@werft-ai/db/component-addresses";
+import { publicUpstreamJudge } from "@werft-ai/platform";
 import { wireEgressLedgers } from "../../wiring/egress-ledgers.ts";
 import { connectMonitoring } from "../../wiring/monitoring.ts";
 import { countingFront } from "../api-metrics.ts";
@@ -6,6 +7,7 @@ import type { ApiRouter } from "../app.ts";
 import { checkpointObjectRouteSigner } from "../checkpoints.ts";
 import { createEgressAuthorizer } from "../egress/egress-authorizer.ts";
 import { routeEgressReports } from "../egress/egress-forward.ts";
+import { routeEnvironmentWitnesses } from "../egress/environment-witnesses.ts";
 import {
   createComponentAddressHandler,
   routeComponentAddresses,
@@ -50,6 +52,9 @@ export function serveEgress(
     ambiguousPaths,
     pushes,
     packageSecurity,
+    environments,
+    catalog,
+    connectionNetwork,
     logger,
     installationHosts,
     tools,
@@ -108,6 +113,7 @@ export function serveEgress(
                     },
                     routeComponentAddresses(
                       createComponentAddressHandler({
+                        asked: environments.runs.asked,
                         // Always a proxy's row: the bearer is the proxy's alone.
                         record: (report) =>
                           reportComponentAddresses(addressDb, {
@@ -117,48 +123,67 @@ export function serveEgress(
                         logger,
                         token: egressAuthorizer.token,
                       }),
-                      createEgressAuthorizer({
-                        gateway: workers,
-                        logger,
-                        storagePressure,
-                        // Asked before a proxy writes to a private upstream.
-                        privateDeny: () => installationHosts(),
-                        webReads: webReads.grants,
-                        packagesRedirectHosts: () =>
-                          installationConfig.get("packages_redirect_hosts"),
-                        ...wireEgressLedgers(
-                          settingsConsole.connectionKeyRefused,
-                          {
-                            ...slackReads,
-                            sessionBudget: installationConfig.sessionBudget,
-                            counters,
+                      routeEnvironmentWitnesses(
+                        {
+                          witnessed: environments.runs.witnessed,
+                          logger,
+                          token: egressAuthorizer.token,
+                        },
+                        createEgressAuthorizer({
+                          gateway: {
+                            ...workers,
+                            ...environments.grants(workers, {
+                              catalog,
+                              github,
+                              privateUpstream: { deny: installationHosts },
+                              publicUpstream: {
+                                judge: publicUpstreamJudge(connectionNetwork),
+                              },
+                            }),
                           },
-                        ),
-                        ...(githubMcpGrantKey === null
-                          ? {}
-                          : {
-                              githubMcp: {
-                                handle: githubMcp,
-                                grantKey: githubMcpGrantKey,
-                              },
-                            }),
-                        ...(werftMcpGrantKey === null
-                          ? {}
-                          : {
-                              werftMcp: {
-                                handle: werftMcp.handle,
-                                grantKey: werftMcpGrantKey,
-                              },
-                            }),
-                        ...(checkpointStorage === "disabled"
-                          ? {}
-                          : {
-                              objectStore:
-                                checkpointObjectRouteSigner(checkpointStorage),
-                              objectStoreAt,
-                            }),
-                        token: egressAuthorizer.token,
-                      }),
+                          logger,
+                          storagePressure,
+                          // Asked before a proxy writes to a private upstream.
+                          privateDeny: () => installationHosts(),
+                          webReads: webReads.grants,
+                          packagesRedirectHosts: () =>
+                            installationConfig.get("packages_redirect_hosts"),
+                          ...wireEgressLedgers(
+                            settingsConsole.connectionKeyRefused,
+                            {
+                              ...slackReads,
+                              sessionBudget: installationConfig.sessionBudget,
+                              counters,
+                            },
+                          ),
+                          ...(githubMcpGrantKey === null
+                            ? {}
+                            : {
+                                githubMcp: {
+                                  handle: githubMcp,
+                                  grantKey: githubMcpGrantKey,
+                                },
+                              }),
+                          ...(werftMcpGrantKey === null
+                            ? {}
+                            : {
+                                werftMcp: {
+                                  handle: werftMcp.handle,
+                                  grantKey: werftMcpGrantKey,
+                                },
+                              }),
+                          ...(checkpointStorage === "disabled"
+                            ? {}
+                            : {
+                                objectStore:
+                                  checkpointObjectRouteSigner(
+                                    checkpointStorage,
+                                  ),
+                                objectStoreAt,
+                              }),
+                          token: egressAuthorizer.token,
+                        }),
+                      ),
                     ),
                   ),
                 ),

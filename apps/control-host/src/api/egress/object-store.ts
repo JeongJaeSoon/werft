@@ -8,11 +8,11 @@ import type { EgressAuthorizerDeps } from "./deps.ts";
 export async function authorizeObjectStore(
   deps: Pick<EgressAuthorizerDeps, "gateway" | "objectStore" | "objectStoreAt">,
   token: string,
-  request: { request: Parameters<ObjectRouteSigner["sign"]>[0] },
+  { request }: { request: Parameters<ObjectRouteSigner["sign"]>[0] },
   /** The proxy said it keeps to a mark on every route. */
   routes: boolean,
 ) {
-  const access = await deps.gateway.authorizeObjectAccess({ token });
+  const access = await deps.gateway.authorizeObjectAccess({ token, request });
   if (deps.objectStore === undefined) {
     throw new WorkerGatewayError(
       503,
@@ -25,7 +25,7 @@ export async function authorizeObjectStore(
       "object_store_unset",
     );
   }
-  const signed = await deps.objectStore.sign(request.request, access.scope);
+  const signed = await deps.objectStore.sign(request, access.scope);
   if (signed.kind === "refused") {
     throw new WorkerGatewayError(403, "FORBIDDEN", signed.reason);
   }

@@ -34,17 +34,20 @@ export type EgressAuthorizerDeps = {
     WorkerGateway,
     | "authorizeEgress"
     | "authorizeMcpEgress"
-    | "authorizeObjectAccess"
     | "authorizePackagesEgress"
     | "recordProviderUsage"
     | "authorizeJudgmentEgress"
     | "recordJudgmentUsage"
     | "authorizeMeteredCallEgress"
     | "recordMeteredCallUsage"
-  > &
-    // Absent, a report of an MCP server's refusal or its tools answers 404 as
-    // an older API does.
-    Partial<
+  > & {
+    /** Judged for the one request too: some files are another credential's. */
+    authorizeObjectAccess(access: {
+      token: string;
+      request: { method: string; target: string };
+    }): ReturnType<WorkerGateway["authorizeObjectAccess"]>;
+  } & Partial<
+      // an older API does. // Absent, a report of an MCP server's refusal or its tools answers 404 as
       Pick<WorkerGateway, "recordMcpServerRefusal" | "recordMcpToolList">
     >;
   logger: StructuredLogger;

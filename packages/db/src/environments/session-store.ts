@@ -100,6 +100,7 @@ export const createPostgresSessionEnvironmentStore = (
       .where(eq(environmentBuildPackages.buildId, ready.id));
     return {
       id: ready.id,
+      workspaceId: key.workspaceId,
       sha256: ready.sha256,
       size: ready.size,
       madeAt: ready.finishedAt ?? ready.startedAt,
