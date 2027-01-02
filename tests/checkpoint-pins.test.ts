@@ -18,6 +18,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
 import {
   MAX_RESTORE_CONFIGS,
   type RuntimeConfig,
@@ -27,8 +28,13 @@ import {
   createPostgresCheckpointStore,
   forgetLostCheckpoints,
   LOST_VERSION,
+  listSlotHoldingWorkerSessions,
+  listUnreleasedLaunchImages,
+  listUpgradeSessions,
   SESSION_DEFER_REASON_SQL,
 } from "@werft-ai/db";
+import { migrate } from "@werft-ai/db/migrate";
+import { savedInstallationConfig } from "@werft-ai/db/retired-config";
 import * as schema from "@werft-ai/db/schema";
 import {
   SESSION_PIN_SQL_COLUMNS,
@@ -74,6 +80,7 @@ import {
   imageClaimFingerprint,
   imageRuntimeOf,
 } from "../apps/worker/src/image-runtime.ts";
+import { migrationsThrough } from "../packages/db/src/testing/migrations-through.ts";
 import {
   type ArchiveRow,
   alternateDigests,
@@ -2716,11 +2723,17 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       createStorageS3Client: () => bucketClient,
       createCheckpointObjectStore: () => wired().objects,
     }));
-    // The catalog is the installation's settings; what the scenario's
-    // sessions are pinned to is not under test.
+    // The catalog is the installation's settings. They are read as the script
+    // reads them; what the scenario's sessions are pinned to is not under test.
     mock.module(CATALOG_CONFIG, () => ({
       ...original(CATALOG_CONFIG),
-      databaseCatalog: async () => testCatalog({ repositories: {} }),
+      databaseCatalog: async (options: unknown) => {
+        const read = original(CATALOG_CONFIG)?.databaseCatalog as (
+          options: unknown,
+        ) => Promise<unknown>;
+        await read(options);
+        return testCatalog({ repositories: {} });
+      },
     }));
   });
 
@@ -3578,6 +3591,113 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
         expect(refused.stderr.join("\n")).toContain(
           "restorableRuntimes must be {sdkVersion, cliVersion} builds other than its own",
         );
+      } finally {
+        await w.pg.close();
+      }
+    });
+  });
+
+  // An upgrade checks before it migrates: this release's code reads the
+  // database an earlier one left. Whatever a later migration adds is missing
+  // from the oldest of these too, so a read of it on this path fails here.
+  describe.each([
+    ["v0.8.0", "20261229051054_session_file_origins"],
+    ["v0.10.0", "20261231104153_unused_tables_and_columns_go"],
+    ["this release", null],
+  ] as const)("on the schema of %s", (_, lastMigration) => {
+    let pg: PGlite;
+    let objects: MemoryCheckpointObjectStore;
+    let goesOn: string;
+    let cannot: string;
+
+    beforeAll(async () => {
+      if (lastMigration === null) pg = await migratedPGlite();
+      else {
+        const folder = migrationsThrough(lastMigration);
+        try {
+          pg = new PGlite();
+          await migrate(drizzle(pg), { migrationsFolder: folder });
+        } finally {
+          await rm(folder, { recursive: true, force: true });
+        }
+      }
+      objects = createMemoryCheckpointObjectStore({ versioned: true });
+      const { profileSha256 } = imageClaimFingerprint(
+        sessionClaim(claimedSessionOf(pinnedRow(randomUUID())), catalog),
+      );
+      const withOutput = async (profile: string | undefined) => {
+        const { row } = await seed(objects, [], undefined, profile, [
+          { path: "out/report.md", text: "# report" },
+        ]);
+        await pg.query(
+          `INSERT INTO sessions (id, owner_id, status, admission_state, checkpoint_revision, repository_mode, ${SESSION_PIN_SQL_COLUMNS})
+           VALUES ($1, 'owner-cli', 'stopped', 'closed', $2, 'none', ${sessionPinSqlValues()})`,
+          [row.sessionId, row.revision],
+        );
+        await pg.query(
+          `INSERT INTO checkpoints (session_id, revision, manifest_ref, manifest_sha256, manifest_version, versions_held)
+           VALUES ($1, $2, $3, $4, $5, true)`,
+          [
+            row.sessionId,
+            row.revision,
+            row.manifestRef,
+            row.manifestSha256,
+            row.manifestVersion,
+          ],
+        );
+        return row.sessionId;
+      };
+      goesOn = await withOutput(profileSha256);
+      // Sealed under a profile the image does not compute.
+      cannot = await withOutput(undefined);
+      for (const { key, version } of await objects.listVersions("")) {
+        await objects.hold?.(key, version);
+      }
+    }, 120_000);
+
+    afterAll(() => pg?.close());
+
+    test("the upgrade gate passes a session with output files and still stops one the image cannot resume", async () => {
+      const run = await runCli(
+        ["plans", "--image", IMAGE],
+        { pg, objects },
+        { docker: true },
+      );
+      expect(
+        run.stdout.filter((line) => line.startsWith(`PASS ${goesOn}@0 plan`)),
+      ).toHaveLength(1);
+      expect(run.stdout.filter((line) => line.startsWith("FAIL"))).toEqual([
+        expect.stringContaining(
+          `${cannot}@0 plan: incompatible with the target image`,
+        ),
+      ]);
+      expect(run.exitCode).toBe(5);
+    });
+
+    test("the check before a Helm upgrade reads the sessions and the saved settings", async () => {
+      const db = drizzle(pg, { schema });
+      expect(
+        (await listUpgradeSessions(db)).map(({ sessionId }) => sessionId),
+      ).toEqual([goesOn, cannot].sort());
+      expect(await listUnreleasedLaunchImages(db)).toEqual([]);
+      expect(await listSlotHoldingWorkerSessions(db)).toEqual([]);
+      expect(await savedInstallationConfig(db)).toBeObject();
+    });
+  });
+
+  test("output expiries that are there and cannot be read stop the upgrade gate", async () => {
+    await withDir(async (dir) => {
+      const w = await scenario(dir, null);
+      try {
+        expect((await runCli(["repin", dir], w)).exitCode).toBe(0);
+        await w.pg.exec(
+          "ALTER TABLE checkpoint_output_expiries RENAME COLUMN object_key TO other_key",
+        );
+        const run = await runCli(["plans", "--image", IMAGE], w, {
+          docker: true,
+        });
+        expect(run.exitCode).toBe(1);
+        expect(run.stdout.join("\n")).not.toContain(`PASS ${w.live}`);
       } finally {
         await w.pg.close();
       }
