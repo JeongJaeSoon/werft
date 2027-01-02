@@ -1164,6 +1164,43 @@ describe("a server's tools, sixty of them", () => {
             return {
               rows: rows.length,
               groups: heads.length,
+              // The line of a group's name. A phone has a note of it on a
+              // second.
+              headLines: some(
+                heads
+                  .filter(
+                    (head) =>
+                      innerWidth >= 768 ||
+                      head.querySelector("p, h3 span") === null,
+                  )
+                  .map((head) => sides(head).height),
+              ),
+              headToCard: some(
+                heads.map(
+                  (head) =>
+                    sides(head.nextElementSibling as Element).top -
+                    sides(head).bottom,
+                ),
+              ),
+              groupToGroup: some(
+                heads
+                  .slice(1)
+                  .map(
+                    (head, before) =>
+                      sides(head).top -
+                      sides(
+                        (heads[before] as Element)
+                          .nextElementSibling as Element,
+                      ).bottom,
+                  ),
+              ),
+              offCard: some(
+                heads.map(
+                  (head) =>
+                    sides(head.querySelector("h3") as Element).left -
+                    sides(head.nextElementSibling as Element).left,
+                ),
+              ),
               heights: some(rows.map((row) => sides(row).height)).sort(),
               names: some(
                 rows.map(
@@ -1192,6 +1229,10 @@ describe("a server's tools, sixty of them", () => {
             width,
             rows: MANY,
             groups: 3,
+            headLines: [24],
+            headToCard: [12],
+            groupToGroup: [24],
+            offCard: [0],
             heights: [width < 768 ? 72 : width < 1024 ? 68 : 64],
             names: 1,
             lefts: 1,

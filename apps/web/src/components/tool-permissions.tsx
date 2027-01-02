@@ -407,7 +407,8 @@ export function ToolPermissions({
                 <div className="ml-auto flex shrink-0 items-center gap-2">
                   <span
                     aria-hidden="true"
-                    className="text-description text-muted-foreground leading-5"
+                    // On the narrowest phones the line has no room for it.
+                    className="text-description text-muted-foreground leading-5 max-[389px]:hidden"
                   >
                     {t("toolPermission.all")}
                   </span>
