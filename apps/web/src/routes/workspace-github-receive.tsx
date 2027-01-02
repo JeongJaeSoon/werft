@@ -110,7 +110,7 @@ export function ReceiveDialog({
       }}
     >
       <DialogContent
-        className="sm:max-w-[32rem]"
+        className="sm:max-w-128"
         onCloseAutoFocus={(event) =>
           focusBack(opener?.isConnected ? opener : fallback.current)(event)
         }
