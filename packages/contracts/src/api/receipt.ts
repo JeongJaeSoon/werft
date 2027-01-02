@@ -594,6 +594,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // A wait a session armed, turned off by a person from the console: which one
   // and its session; never its note.
   "cancel_wait",
+  // The automatic replies on a session's pull request, turned on again by a
+  // person: the wait that had ended, by id, and the one it is now.
+  "turn_on_wait",
   // What starting a session over ended, armed again by a person: a wait or a
   // follow-up, by id, and the one it is now; never its note.
   "rearm_wait",

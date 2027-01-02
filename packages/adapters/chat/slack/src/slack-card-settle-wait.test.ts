@@ -41,8 +41,10 @@ async function settleWith(
   {
     stopped = false,
     heldForWords = false,
+    canTurnOn = false,
     rendered = null,
   }: {
+    canTurnOn?: boolean;
     stopped?: boolean;
     heldForWords?: boolean;
     rendered?: SurfaceCardClaim["rendered"];
@@ -63,6 +65,7 @@ async function settleWith(
       pullRequestNumber: 412,
       endReason,
       expiresAt: new Date("2026-10-10T03:00:00Z"),
+      canTurnOn,
       stopped,
       heldForWords,
       ...(heldForWords ? { dueAt: new Date("2026-10-09T03:00:00Z") } : {}),
@@ -163,6 +166,24 @@ describe("the line of a wait in the card settle pass", () => {
       });
     },
   );
+
+  test("once turned off, one that may be turned on again says so over its [Turn on], and goes when it may not", async () => {
+    const calls = await settleWith("cancelled_by_person", undefined, {
+      canTurnOn: true,
+    });
+    expect(edited(calls)).toEqual({
+      text: "PR #412의 자동 응답이 꺼져 있습니다. 켜면 그때부터 오는 리뷰와 CI 실패에 이어서 일합니다.",
+      rendered: "waitOff",
+      button: false,
+    });
+    const [, edit] = calls[0] as [string, { blocks: unknown[] }];
+    expect(JSON.stringify(edit.blocks)).toContain("wait.turn_on");
+    expect(
+      await settleWith("cancelled_by_person", undefined, {
+        rendered: "waitOff",
+      }),
+    ).toEqual(GONE);
+  });
 
   test.each([
     ["an edit", null, { stopped: true }, "updateMessage"],

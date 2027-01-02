@@ -16,6 +16,7 @@ import { useHasPermission } from "../auth/guard.tsx";
 import { useAgentAdmin } from "../components/agent-access.tsx";
 import {
   dayOf,
+  followedPull,
   onPullRequest,
   onTime,
   RecentEvents,
@@ -26,6 +27,7 @@ import {
 import {
   allWatchesQuery,
   askerText,
+  canTurnOn,
   comesDue,
   endedAsClosed,
   followUpSince,
@@ -173,7 +175,7 @@ function useWatchCard(
   const askedByMe = useAskedByMe();
   const manages = useManagesSessionAgent(
     id,
-    open.some((watch) => !askedByMe(watch)),
+    [...open, ...ended.filter(canTurnOn)].some((watch) => !askedByMe(watch)),
   );
   // One turned off here stays, as ended, until the session is left: its
   // note is gone from the server by then.
@@ -181,7 +183,10 @@ function useWatchCard(
   const box = useRef<HTMLElement>(null);
   const turnOff = useTurnOff(
     () => box.current,
-    (watch) => setOff((was) => [...was, watch]),
+    (watch) => {
+      // A pull request's stays by what the server says of it.
+      if (followedPull(watch) === null) setOff((was) => [...was, watch]);
+    },
   );
   const cards = [
     ...open.map((watch) => ({ watch, title: watchTitle(t, watch) })),
@@ -189,14 +194,17 @@ function useWatchCard(
       const watch = ended.find((one) => lineOf(one).id === lineOf(was).id);
       return watch ? [{ watch, title: watchTitle(t, was) }] : [];
     }),
-    // Nothing else says of these that they come no more.
+    // Nothing else says of these that they come no more, or can again.
     ...ended
       .filter(
-        (watch) => watch.type === "follow_up" && endedAsClosed(watch.follow_up),
+        (watch) =>
+          canTurnOn(watch) ||
+          (watch.type === "follow_up" && endedAsClosed(watch.follow_up)),
       )
       .map((watch) => ({ watch, title: watchTitle(t, watch) })),
   ];
-  if (cards.length === 0 && turnOff.dialog === null) return null;
+  if (cards.length === 0 && turnOff.dialog === null && !turnOff.says)
+    return null;
   return (
     <section
       ref={box}

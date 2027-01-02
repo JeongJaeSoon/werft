@@ -153,7 +153,7 @@ import {
   SLACK_VIEW_UNREADABLE,
   slackWithSignedNotes,
 } from "./slack-view-note.ts";
-import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
+import { createWaitPresses, type WaitTurner } from "./slack-wait-notice.ts";
 import { createWorkPress, type WorkPressDeps } from "./slack-work-stop.ts";
 
 /** Redraws the card; `via` is "slack" when this press settled it. */
@@ -196,7 +196,7 @@ export type SlackInteractionDeps = WorkPressDeps & {
   routineProposals?: TaskProposalStarter<RoutineProposalStartResult>;
   /** Hands a routine draft to whoever pressed [View] and may read it. */
   routineDrafts?: RoutineProposalViewer;
-  /** Ends a wait for whoever pressed [Turn off] on its line. */
+  /** Turns a wait off or on for whoever pressed that on its line. */
   waits?: WaitTurner;
   continues?: RunContinuer;
   /** Arms again what a restart ended for whoever pressed [Wait again]. */
@@ -359,8 +359,8 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
   const listening = { ...pressHost, changer: deps.listen, channelLeftFor };
   const proposalPress = createProposalPress(pressHost);
   const pressListen = createListenPress(listening);
-  const presses = new Map<string, ReturnType<typeof createWaitPress>>([
-    [SLACK_INTERACTION_ACTIONS.waitTurnOff, createWaitPress(pressHost, deps)],
+  const presses = new Map<string, ReturnType<typeof createRearmPress>>([
+    ...createWaitPresses(pressHost, deps),
     [SLACK_INTERACTION_ACTIONS.waitRearm, createRearmPress(pressHost, deps)],
     [
       SLACK_INTERACTION_ACTIONS.routineContinue,

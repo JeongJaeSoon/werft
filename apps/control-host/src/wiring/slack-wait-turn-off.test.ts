@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { UserId, WaitId } from "@werft-ai/contracts";
 import {
   createPostgresConversationStore,
+  createPostgresPullRequests,
   createPostgresWaitListStore,
   createPostgresWaitReadStore,
   type Database,
@@ -105,8 +106,9 @@ const turner = () =>
 
 const press = (
   over: Partial<Parameters<ReturnType<typeof turner>["turnOff"]>[0]> = {},
+  turn: "turnOff" | "turnOn" = "turnOff",
 ) =>
-  turner().turnOff({
+  turner()[turn]({
     agentId: world.agentId,
     workspaceId: world.workspaceId,
     slackAppId: "app",
@@ -184,6 +186,53 @@ test("one armed in a thread is turned off there by the person who asked, while t
   presser = asker;
   expect(await press(there)).toBe("turned_off");
   expect(await stateOf()).toBe("ended");
+});
+
+describe("[Turn on], once the replies on the session's pull request are off", () => {
+  const on = () => press({}, "turnOn");
+
+  beforeEach(async () => {
+    await createPostgresPullRequests(db).savePullRequest({
+      ownerId: world.workspaceId,
+      sessionId: world.sessionId,
+      actor: world.asker as never,
+      repositoryId: "acme/api",
+      number: 7,
+      url: "https://github.com/acme/api/pull/7",
+      title: "Retry failed payments",
+      head: "fix/7",
+      base: "main",
+      created: true,
+      githubRepositoryId: 77,
+      follow: true,
+    });
+    waitId = await armedWait(db, world, {
+      target: {
+        kind: "pr_review",
+        repositoryId: "acme/api",
+        pullRequestNumber: 7,
+      },
+      followsReviews: true,
+    });
+    expect(await on()).toBe("not_off");
+    expect(await press()).toBe("turned_off");
+  });
+
+  test("the person who asked turns them on once, from its own channel", async () => {
+    expect(await press({ channelId: "C2" }, "turnOn")).toBe("unavailable");
+    expect(await on()).toBe("turned_on");
+    expect(await on()).toBe("not_off");
+  });
+
+  test("anyone else there does not, nor an account with no link", async () => {
+    const asker = presser;
+    presser = linked(crypto.randomUUID());
+    expect(await on()).toBe("refused");
+    presser = { status: "unlinked" } as LinkedSubject;
+    expect(await on()).toBe("unlinked");
+    presser = asker;
+    expect(await on()).toBe("turned_on");
+  });
 });
 
 test("anyone else there does not, nor an account with no link", async () => {

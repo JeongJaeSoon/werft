@@ -62,6 +62,7 @@ export {
   type WaitRecord,
   type WaitTarget,
 } from "./wait-store.ts";
+export { canTurnOn } from "./wait-turn-on.ts";
 export {
   createPostgresWaitReadStore,
   runWaitWakes,

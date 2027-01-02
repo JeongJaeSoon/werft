@@ -57,6 +57,11 @@ export type WaitListed = {
   expiresAt: Date;
   heldAt: Date | null;
   endedAt: Date | null;
+  /**
+   * The replies on its pull request are off, and a person may turn them on
+   * again: the request is open and still the session's work.
+   */
+  canTurnOn: boolean;
   /** The Slack thread it answers in; null for a session with none. */
   thread: { teamId: string; channelId: string; ts: string } | null;
   note: string | null;
@@ -68,6 +73,8 @@ export type WaitListed = {
 export type SurfaceCardWait = WaitNoticeSubject & {
   /** Null while it is open. */
   endReason: WaitEndReason | null;
+  /** As {@link WaitListed.canTurnOn}. */
+  canTurnOn: boolean;
   /** An emergency stop holds it. */
   stopped: boolean;
   /** Its work is stopped, and it goes with a person's next words. */
@@ -165,4 +172,13 @@ export interface WaitListStore {
     receiptId: string | null;
     turnGoesOn: boolean;
   } | null>;
+  /**
+   * Turns the replies of a `canTurnOn` wait on again, as a new wait for what
+   * happens from now on, with its receipt in the same transaction. Of any
+   * other: the row as it is and no receipt. Null when the workspace has none.
+   */
+  turnOnAudited(
+    input: { workspaceId: WorkspaceId; id: WaitId },
+    audit: { principal: Principal; receiptId: string },
+  ): Promise<{ wait: WaitListed; receiptId: string | null } | null>;
 }

@@ -195,7 +195,7 @@ describe("what goes under a command's result", () => {
     ])(
       "is the highest that waits for one that looks at a package's versions: %s",
       async (command, output) => {
-        for (const all of [errors, errors.toReversed()]) {
+        for (const all of [errors, [...errors].reverse()]) {
           expect(await after(all, command, output)).toBe(
             `${under(highest)}\n${WAITING_LINE}`,
           );

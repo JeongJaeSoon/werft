@@ -103,6 +103,11 @@ export const waitItemSchema = z.object({
   expires_at: timestampSchema,
   held_at: timestampSchema.nullable(),
   ended_at: timestampSchema.nullable(),
+  /**
+   * The replies on its pull request are off, and whoever may turn them off
+   * may turn them on again. Left out otherwise.
+   */
+  can_turn_on: z.literal(true).optional(),
   slack_thread: followUpItemSchema.shape.slack_thread,
   /** Null once it ended. */
   note: z.string().nullable(),
@@ -137,6 +142,13 @@ export const cancelWaitResponseSchema = z.object({
    * and its answer still comes. Left out otherwise.
    */
   turn_goes_on: z.literal(true).optional(),
+});
+
+export const turnOnWaitResponseSchema = z.object({
+  /** The wait that goes on from now; where nothing changed, the one named. */
+  wait: waitItemSchema,
+  /** Null when it could not be turned on any more: nothing changed. */
+  receipt_id: receiptIdSchema.nullable(),
 });
 
 const restartedItemBase = {
@@ -203,3 +215,4 @@ export type WaitItem = z.infer<typeof waitItemSchema>;
 export type WatchItem = z.infer<typeof watchItemSchema>;
 export type ListWatchesResponse = z.infer<typeof listWatchesResponseSchema>;
 export type CancelWaitResponse = z.infer<typeof cancelWaitResponseSchema>;
+export type TurnOnWaitResponse = z.infer<typeof turnOnWaitResponseSchema>;

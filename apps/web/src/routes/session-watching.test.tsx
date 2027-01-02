@@ -334,6 +334,90 @@ describe("what a session watches", () => {
     ).toBeNull();
   });
 
+  /** A pull request whose auto-replies were turned off, and may be on again. */
+  const offReplies = (over: Parameters<typeof wait>[0] = {}) =>
+    wait({
+      session_id: SESSION.id,
+      follows: true,
+      note: null,
+      target: { ...wait().wait.target, kind: "pr_review" },
+      state: "ended",
+      end_reason: "cancelled_by_person",
+      ended_at: "2026-12-16T03:00:00.000Z",
+      can_turn_on: true,
+      ...over,
+    });
+
+  test.each([
+    ["on again", true, "자동 응답을 켰습니다"],
+    ["over by then", false, "이 세션이 더는 맡지 않는 PR입니다"],
+  ] as const)(
+    "a pull request whose auto-replies are off stays on the card as off, and one press has them %s",
+    async (_, turnsOn, said) => {
+      const was = offReplies();
+      let open: Watch[] = [];
+      let ended: Watch[] = [was];
+      const path = `/v1/waits/${was.wait.id}/turn-on`;
+      const { api } = renderAt(
+        PATH,
+        routes((request) => watchServer(open, ended)(request), {
+          [`POST ${path}`]: () => {
+            const { can_turn_on: _can, ...over } = was.wait;
+            ended = [{ type: "wait", wait: over }];
+            const on = {
+              ...over,
+              state: "waiting" as const,
+              end_reason: null,
+              ended_at: null,
+            };
+            if (turnsOn) open = [{ type: "wait", wait: on }];
+            return json(200, {
+              wait: turnsOn ? on : over,
+              receipt_id: turnsOn ? crypto.randomUUID() : null,
+            });
+          },
+        }),
+      );
+      const box = await cards();
+      const card = within(box).getByRole("article", {
+        name: "PR #491 · 이 PR 담당",
+      });
+      expect(card.textContent).toContain("꺼짐12월 16일 · 사람이 끔");
+      await (await setupUser()).click(
+        within(card).getByRole("button", { name: "PR #491 자동 응답 켜기" }),
+      );
+      const posted = api.calls.filter((call) => call.method === "POST");
+      expect(posted).toHaveLength(1);
+      await screen.findByText(new RegExp(said));
+      const [now, ...more] = within(await cards()).queryAllByRole("article");
+      expect(more).toHaveLength(0);
+      if (!turnsOn) {
+        expect(now === undefined).toBe(true);
+        return;
+      }
+      expect(now?.textContent).toContain("기다리는 중");
+      expect(
+        within(now as HTMLElement).getByRole("button", {
+          name: "PR #491 자동 응답 끄기",
+        }),
+      ).toBeTruthy();
+    },
+  );
+
+  test("a reader who may not turn another's auto-replies off sees that they are off, and no button", async () => {
+    renderAt(
+      PATH,
+      routes(watchServer([], [offReplies({ asked_by: OTHERS })]), {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+      }),
+    );
+    const [card] = within(await cards()).getAllByRole("article");
+    expect(card?.textContent).toContain("꺼짐");
+    expect(within(card as HTMLElement).queryAllByRole("button")).toHaveLength(
+      0,
+    );
+  });
+
   test("a wait set again after a restart is on the card at once, with no turn between", async () => {
     const armed = wait({ session_id: SESSION.id });
     const { expires_at: until, target } = armed.wait;

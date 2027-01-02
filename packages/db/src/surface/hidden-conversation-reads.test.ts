@@ -189,7 +189,7 @@ async function routineRuns() {
 }
 
 const waitsOf = (state: "open" | "ended") =>
-  createPostgresWaitListStore(db).page({
+  createPostgresWaitListStore(db, async () => {}).page({
     workspaceId: world.workspaceId as WorkspaceId,
     agentId: null,
     askedBy: null,

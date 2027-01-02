@@ -13,6 +13,7 @@ import {
   createPostgresThreadWaitWakes as createThreadWaitWakesWith,
   createPostgresWaitArmStore as createWaitArmStoreWith,
   createPostgresWaitAuthorStore as createWaitAuthorStoreWith,
+  createPostgresWaitListStore as createWaitListStoreWith,
   createPostgresWaitReadStore as createWaitReadStoreWith,
   forgetWaitNotes,
   runWaitWakes as runWaitWakesWith,
@@ -20,11 +21,14 @@ import {
 } from "../waits/index.ts";
 
 export {
-  createPostgresWaitListStore,
   openWaitsOf,
   shortWaitUntil,
   type WaitWakesApplied,
 } from "../waits/index.ts";
+
+/** What agents wait for, as the console lists it, turns it off and on. */
+export const createPostgresWaitListStore = (db: Database) =>
+  createWaitListStoreWith(db, slackWaitNotices);
 
 /** A session's restarts, and what each ended armed again. */
 export const createPostgresSessionRestartStore = (db: Database) =>

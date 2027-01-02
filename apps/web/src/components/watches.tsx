@@ -2,27 +2,30 @@ import {
   infiniteQueryOptions,
   queryOptions,
   useInfiniteQuery,
+  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type ApiClient, unwrap } from "@werft-ai/client";
+import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import { memberSummariesQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
   formatTableDateTime,
   Link,
+  RefusalNote,
   type StatusDotStatus,
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { useMe } from "../auth/guard.tsx";
+import { useMe, useRole } from "../auth/guard.tsx";
 import {
   type Locale,
   type MessageKey,
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { agentRefusal } from "./agent-refusal.ts";
 import {
   CursorListFailure,
   LIST_READ,
@@ -287,53 +290,106 @@ export function useAskedByMe(): (watch: Watch) => boolean {
   };
 }
 
+/** Whether the replies on its pull request are off and can be turned on again. */
+export const canTurnOn = (watch: Watch): boolean =>
+  watch.type === "wait" && watch.wait.can_turn_on === true;
+
 /**
- * Turning a line of a list off: its button, the question before it and what
- * the list says after. The button shows only where the server would take it:
- * from the agent's managers (`routine.manage`) and the person who asked.
+ * Turning a line of a list off, and the replies on a pull request on again:
+ * its button, the question before turning off and what the list says after.
+ * The button shows only where the server would take it: from the agent's
+ * managers (`routine.manage`) and the person who asked.
  */
 export function useTurnOff(
   fallbackFocus: () => HTMLElement | null,
   onOff?: (watch: Watch) => void,
 ): {
   readonly notice: ReactNode;
+  /** Whether the notice says anything, so it is shown with no line left. */
+  readonly says: boolean;
   readonly button: (watch: Watch, manages: boolean) => ReactNode;
   readonly dialog: ReactNode;
 } {
+  const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
+  const role = useRole();
   const askedByMe = useAskedByMe();
   const [notice, setNotice] = useState("");
   const [turningOff, setTurningOff] = useState<Watch | null>(null);
+  const readAgain = () =>
+    queryClient.invalidateQueries({ queryKey: watchesKey(client) });
+  const turnOn = useMutation<{ receipt_id: string | null }, ApiError, string>({
+    mutationFn: (waitId) =>
+      unwrap(
+        client.POST("/v1/waits/{wait_id}/turn-on", {
+          params: { path: { wait_id: waitId } },
+        }),
+      ),
+    onMutate: () => setNotice(""),
+    onSuccess: async ({ receipt_id }) => {
+      await readAgain();
+      setNotice(
+        t(receipt_id === null ? "waits.turnOn.notOff" : "waits.turnOn.done"),
+      );
+      // The button pressed is gone.
+      fallbackFocus()?.focus();
+    },
+  });
   return {
+    says: notice !== "",
     notice: (
-      <output
-        aria-live="polite"
-        className={notice ? "text-control" : "sr-only"}
-      >
-        {notice}
-      </output>
+      <>
+        <output
+          aria-live="polite"
+          className={notice ? "text-control" : "sr-only"}
+        >
+          {notice}
+        </output>
+        {turnOn.error ? (
+          <RefusalNote>{agentRefusal(t, turnOn.error, role)}</RefusalNote>
+        ) : null}
+      </>
     ),
     // A follow-up is turned off under its agent, so not by one not told of it.
-    button: (watch, manages) =>
-      OPEN_STATES.includes(lineOf(watch).state) &&
-      !(watch.type === "follow_up" && watch.agent_id === null) &&
-      (manages || askedByMe(watch)) ? (
+    button: (watch, manages) => {
+      if (!manages && !askedByMe(watch)) return null;
+      if (canTurnOn(watch)) {
+        const { id } = lineOf(watch);
+        return (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={t("waits.turnOn.repliesOf", {
+              pr: followedPull(watch) ?? "",
+            })}
+            once={true}
+            busy={turnOn.isPending && turnOn.variables === id}
+            onClick={() => turnOn.mutate(id)}
+          >
+            {t("waits.turnOn.replies")}
+          </Button>
+        );
+      }
+      return OPEN_STATES.includes(lineOf(watch).state) &&
+        !(watch.type === "follow_up" && watch.agent_id === null) ? (
         <TurnOffButton
           watch={watch}
           onClick={() => {
             setNotice("");
+            turnOn.reset();
             setTurningOff(watch);
           }}
         />
-      ) : null,
+      ) : null;
+    },
     dialog: turningOff ? (
       <TurnOffWatchDialog
         watch={turningOff}
         onDone={async (said) => {
           setNotice(said);
           onOff?.(turningOff);
-          await queryClient.invalidateQueries({ queryKey: watchesKey(client) });
+          await readAgain();
         }}
         onClose={() => setTurningOff(null)}
         fallbackFocus={fallbackFocus}

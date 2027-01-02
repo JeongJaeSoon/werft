@@ -43,8 +43,10 @@ import {
   dropOpenEvent,
   isTopicWait,
   recordOf,
+  type WaitNotices,
   type WaitRow,
 } from "./wait-store.ts";
+import { canTurnOn, turnOnWait } from "./wait-turn-on.ts";
 import { lockOpenWait } from "./wait-wakes.ts";
 import { workWentOn } from "./woken-turn.ts";
 
@@ -63,6 +65,7 @@ type ListedRow = WaitRow & {
   connection_refused: boolean;
   held_cause: WaitHeldCause | null;
   waits_for_word: boolean;
+  can_turn_on: boolean;
 };
 
 const listedRows = (db: Database, where: SQL, tail: SQL = sql``) => sql`
@@ -80,7 +83,8 @@ const listedRows = (db: Database, where: SQL, tail: SQL = sql``) => sql`
     ${heldCauseOfWait} AS held_cause,
     -- A time stopped with its session, come or not yet.
     (w.state IN ('waiting', 'waking')
-      AND ${timeWaitsForWord(db, sql`w.id`)}) AS waits_for_word
+      AND ${timeWaitsForWord(db, sql`w.id`)}) AS waits_for_word,
+    ${canTurnOn} AS can_turn_on
   FROM agent_waits w
   LEFT JOIN catalog_repositories r ON r.id = w.repository_id
   LEFT JOIN conversation_topics tp ON tp.id = w.topic_id
@@ -176,6 +180,7 @@ async function listedOf(
       place: listedPlace(row),
       connectionRefused: row.connection_refused,
       heldCause: row.held_cause,
+      canTurnOn: row.can_turn_on,
       target: {
         kind: row.due_at === null ? row.target_kind : "time",
         ...targetNames(row),
@@ -251,7 +256,10 @@ async function cancelOpen(
   return true;
 }
 
-export function createPostgresWaitListStore(db: Database): WaitListStore {
+export function createPostgresWaitListStore(
+  db: Database,
+  tell: WaitNotices,
+): WaitListStore {
   return {
     async page(input) {
       const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
@@ -324,6 +332,27 @@ export function createPostgresWaitListStore(db: Database): WaitListStore {
           },
         });
         return { wait, receiptId, turnGoesOn: await workWentOn(tx, id) };
+      }),
+
+    turnOnAudited: ({ workspaceId, id }, audit) =>
+      db.transaction(async (tx) => {
+        const off = await findListed(tx, workspaceId, id);
+        if (off === null) return null;
+        const on =
+          "sessionId" in off.place
+            ? await turnOnWait(tx, { id, ...off.place }, tell)
+            : null;
+        if (on === null) return { wait: off, receiptId: null };
+        const wait = await findListed(tx, workspaceId, on);
+        if (wait === null) throw new Error("the wait turned on is not there");
+        const receiptId = await writeSucceededReceipt(tx, audit.principal, {
+          id: audit.receiptId,
+          operation: "turn_on_wait",
+          resource: { kind: "agent", id: wait.agentId },
+          workspaceId,
+          result: { wait_id: id, turned_on_as: on, ...off.place },
+        });
+        return { wait, receiptId };
       }),
   };
 }

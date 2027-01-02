@@ -25,6 +25,7 @@ import {
 } from "../../components/watched-wait.tsx";
 import {
   askerText,
+  canTurnOn,
   comesDue,
   type FollowUp,
   followUpSince,
@@ -79,7 +80,10 @@ export function FollowUpsSection({
         />
         {counts && counts.ended_count > 0 ? (
           <EndedFold count={counts.ended_count}>
-            <EndedWatches agentId={agentId} />
+            <EndedWatches
+              agentId={agentId}
+              turnOff={(watch) => turnOff.button(watch, manages)}
+            />
           </EndedFold>
         ) : null}
       </div>
@@ -88,10 +92,18 @@ export function FollowUpsSection({
   );
 }
 
-function EndedWatches({ agentId }: { readonly agentId: string }) {
+function EndedWatches({
+  agentId,
+  turnOff,
+}: {
+  readonly agentId: string;
+  readonly turnOff: TurnOff;
+}) {
   return (
     <AgentWatchPages
       pages={useWatchPages({ agent_id: agentId }, "ended", true)}
+      turnOff={turnOff}
+      ended
     />
   );
 }
@@ -99,9 +111,11 @@ function EndedWatches({ agentId }: { readonly agentId: string }) {
 function AgentWatchPages({
   pages,
   turnOff,
+  ended = false,
 }: {
   readonly pages: ReturnType<typeof useWatchPages>;
-  readonly turnOff?: TurnOff | undefined;
+  readonly turnOff: TurnOff;
+  readonly ended?: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -117,7 +131,13 @@ function AgentWatchPages({
         />
       }
     >
-      {(rows) => <WatchTable rows={rows} turnOff={turnOff} />}
+      {(rows) => (
+        <WatchTable
+          rows={rows}
+          label={t(ended ? "waits.ended" : "agent.followUps.title")}
+          turnOff={!ended || rows.some(canTurnOn) ? turnOff : undefined}
+        />
+      )}
     </WatchPages>
   );
 }
@@ -129,15 +149,17 @@ function AgentWatchPages({
 const COLUMNS =
   "minmax(0,2fr) minmax(0,1fr) minmax(0,1.2fr) minmax(0,0.8fr) max-content";
 
-/** The open list's last column: a button, or nothing where it is refused. */
+/** The last column: a button, or nothing where it is refused. */
 type TurnOff = (watch: Watch) => ReactNode;
 
 function WatchTable({
   rows,
+  label,
   turnOff,
 }: {
   readonly rows: readonly Watch[];
-  readonly turnOff?: TurnOff | undefined;
+  readonly label: string;
+  readonly turnOff: TurnOff | undefined;
 }) {
   const { t } = useI18n();
   const names = useAskerNames(rows);
@@ -151,7 +173,7 @@ function WatchTable({
     });
   return (
     <GridTable
-      aria-label={t(turnOff ? "agent.followUps.title" : "waits.ended")}
+      aria-label={label}
       columns={turnOff ? `${COLUMNS} max-content` : COLUMNS}
       align={["start", "start", "start", "start", "start", "action"]}
       narrowAt={640}

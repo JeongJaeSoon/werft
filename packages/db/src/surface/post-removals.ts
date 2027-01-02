@@ -44,7 +44,7 @@ const SHOWN_AS_WORDS = [
 ];
 /** Marks of a post drawn again while its thing still holds. */
 const UP =
-  /^(?:open\w*|reject_only\w*|waitStopped|waitForWords|muted|now:.*|said:.*|foot:.*)$/;
+  /^(?:open\w*|reject_only\w*|waitStopped|waitForWords|waitOff|muted|now:.*|said:.*|foot:.*)$/;
 
 /**
  * Books the notices still up among outbox rows `o` that `these` picks, before

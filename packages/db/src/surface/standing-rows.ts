@@ -411,7 +411,7 @@ export const rowStands = (db: Database, alias: StandingAlias) => {
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
   )} IS DISTINCT FROM 'expired'
-  WHEN ${row}.body ->> 'wait_id' IS NOT NULL THEN ${noWaitEnded(row)}
+  WHEN ${row}.body ->> 'wait_id' IS NOT NULL THEN ${noWaitEnded(row, sent)}
   ELSE ${standingOfRow(db, row)} IN (${sqlLiterals(
     (sent ? ["up"] : ["up", "now:held"]) satisfies StandingMark[],
   )}) END

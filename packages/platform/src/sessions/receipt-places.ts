@@ -20,6 +20,7 @@ const PLACE_FIELDS = [
 const WITH_PLACES: ReadonlySet<string> = new Set<ReceiptOperation>([
   "cancel_follow_up",
   "cancel_wait",
+  "turn_on_wait",
   "resolve_unknown_budget",
   "adjust_unknown_budget",
 ]);

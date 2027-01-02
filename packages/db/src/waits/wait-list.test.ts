@@ -71,7 +71,7 @@ afterEach(async () => {
   await client.close();
 });
 
-const store = () => createPostgresWaitListStore(db);
+const store = () => createPostgresWaitListStore(db, async () => {});
 const scope = (overrides: Partial<WaitListScope> = {}): WaitListScope => ({
   workspaceId: world.workspaceId,
   agentId: world.agentId,

@@ -165,6 +165,7 @@ export {
   sweepSlackFinishTells,
   sweepSlackRequestMarks,
   type TaskProposalStarter,
+  type WaitPress,
   type WaitRearmer,
   type WaitTurner,
   withEditedText,

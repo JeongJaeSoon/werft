@@ -3,7 +3,7 @@ import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionId } from "@werft-ai/contracts";
+import type { SessionId, WaitId } from "@werft-ai/contracts";
 import type {
   FollowedChecks,
   FollowedNews,
@@ -661,6 +661,117 @@ describe("going on by itself, turned off", () => {
       expect((await wake()).woken).toBe(again);
     },
   );
+
+  describe("and on again with its button", () => {
+    const list = () => createPostgresWaitListStore(db);
+    const find = (id: WaitId) => list().find(world.workspaceId, id);
+    const offWait = async () => {
+      const wait = await waitOf(first);
+      if (wait === undefined) throw new Error("no wait");
+      return wait.id;
+    };
+    const turnOn = async (id: WaitId, by = world.asker) =>
+      list().turnOnAudited(
+        { workspaceId: world.workspaceId, id },
+        { principal: by, receiptId: randomUUID() },
+      );
+
+    test("may be while the pull request is open, whatever is said meanwhile, and not once it is over", async () => {
+      await off();
+      const id = await offWait();
+      expect(await find(id)).toMatchObject({ state: "ended", canTurnOn: true });
+      await says(first, "and the docs?");
+      await ends(first);
+      expect(await find(id)).toMatchObject({ canTurnOn: true });
+      await ends7("merged");
+      await settleWork(db);
+      expect(await find(id)).toMatchObject({ canTurnOn: false });
+      expect(await turnOn(id)).toMatchObject({
+        wait: { id, state: "ended" },
+        receiptId: null,
+      });
+      expect(await waitOf(first)).toMatchObject({ id });
+    });
+
+    test("not of one on, one the session closed, nor one hidden till it is restored", async () => {
+      await opened(first, 7);
+      const id = await offWait();
+      expect(await find(id)).toMatchObject({ canTurnOn: false });
+      await turnsOff(first);
+      const hiddenId = randomUUID();
+      await db
+        .insert(hiddenSessions)
+        .values({ sessionId: first, hiddenId, relation: "own" });
+      expect(await find(id)).toMatchObject({ canTurnOn: false });
+      await db.delete(hiddenSessions);
+      expect(await find(id)).toMatchObject({ canTurnOn: true });
+      const [session] = await db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, first));
+      if (session === undefined) throw new Error("no session");
+      await db.transaction((tx) => closeSessionRow(tx, session, new Date()));
+      expect(await find(id)).toMatchObject({ canTurnOn: false });
+    });
+
+    test("goes on for the same person whoever pressed it, once, with who did in the receipt", async () => {
+      await off();
+      const id = await offWait();
+      const before = await waitOf(first);
+      const manager = await person(db, world.workspaceId, "owner");
+      const pressed = await turnOn(id, manager);
+      expect(pressed).toMatchObject({
+        wait: {
+          state: "waiting",
+          followsReviews: true,
+          askedBy: { kind: "user", id: idOf(world.asker) },
+          canTurnOn: false,
+        },
+        receiptId: expect.any(String),
+      });
+      expect(await workNow()).toMatchObject({
+        repliesOffAt: null,
+        armAt: null,
+      });
+      expect(await waitOf(first)).toMatchObject({
+        unasked: true,
+        armedTurnSequence: before?.armedTurnSequence as number,
+      });
+      expect(await find(id)).toMatchObject({ canTurnOn: false });
+      expect(await turnOn(id, manager)).toMatchObject({ receiptId: null });
+      const receipts = await db
+        .select()
+        .from(schema.receipts)
+        .where(eq(schema.receipts.operation, "turn_on_wait"));
+      expect(receipts).toHaveLength(1);
+      expect(JSON.stringify(receipts[0]?.actor)).toContain(idOf(manager));
+    });
+
+    test("goes on with what comes from then on, not with what came or had failed while it was off", async () => {
+      await opened(first, 7);
+      const commit = await pushes(first);
+      await turnsOff(first);
+      const pressedAt = Date.now();
+      await turnOn(await offWait());
+      // What the read of GitHub counts as new.
+      const { baseline } = (await waitOf(first)) ?? {};
+      for (const since of [baseline?.submitted_at, baseline?.commented_at]) {
+        expect(Number(since)).toBeWithin(pressedAt - 2_000, pressedAt + 60_000);
+      }
+      const old = failedOn(commit);
+      await read(() => seen([], old));
+      expect((await wake()).woken).toBe(0);
+      await read(() => seen([], old));
+      expect((await wake()).woken).toBe(0);
+      await read(() => seen([review(9)], old));
+      expect((await wake()).woken).toBe(1);
+      await running(first);
+      await ends(first);
+      await wake();
+      await read(() => seen([], failedOn(commit)));
+      expect((await wake()).woken).toBe(1);
+    });
+  });
 
   test("stays off when a person asks for one review: that one is a turn, and no other", async () => {
     await off();

@@ -32,6 +32,7 @@ export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
   readSessionConversation: { agents: ["conversation.agent_id"] },
   listWatches: { agents: ["items.*.agent_id", "items.*.wait.agent_id"] },
   cancelWait: { agents: ["wait.agent_id"] },
+  turnOnWait: { agents: ["wait.agent_id"] },
   answerPendingRequest: { agents: ["approval.answered_by.agent_id"] },
   pauseRoutine: { agents: ["routine.agent_id"] },
   listRoutineCards: { agents: ["items.*.agent_id"] },

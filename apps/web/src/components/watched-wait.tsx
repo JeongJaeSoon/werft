@@ -278,7 +278,11 @@ export function waitState(
 ): { readonly dot: StatusDotStatus; readonly label: string } {
   const held =
     wait.state === "held" || wait.connection_refused ? stuckOn(wait) : null;
-  const state = t(labelOf(STATE_LABEL, wait.state) ?? "waits.unknown");
+  const state = t(
+    wait.can_turn_on
+      ? "agent.followUps.state.cancelled"
+      : (labelOf(STATE_LABEL, wait.state) ?? "waits.unknown"),
+  );
   const both = held === null ? state : `${state} · ${t(held)}`;
   return {
     dot: wait.state === "waiting" || wait.state === "waking" ? "run" : "idle",

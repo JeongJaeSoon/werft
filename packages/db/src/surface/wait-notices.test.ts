@@ -6,10 +6,12 @@ import { guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresPullRequests } from "../action/pull-requests.ts";
 import {
   createPostgresAgentBudgetStore,
   createPostgresSessionStops,
   createPostgresWaitArmStore,
+  createPostgresWaitListStore,
   createPostgresWaitReadStore,
   runWaitWakes,
 } from "../index.ts";
@@ -917,6 +919,7 @@ describe("a wait armed", () => {
       pullRequestNumber: 412,
       endReason: "needs_person",
       expiresAt: expect.any(Date),
+      canTurnOn: false,
       stopped: false,
       heldForWords: false,
     });
@@ -976,6 +979,109 @@ describe("a wait armed", () => {
     await move({ to: "ended", reason: "done", now });
     expect(await redrawn("done")).toMatchObject({
       wait: { endReason: "done" },
+    });
+  });
+
+  describe("for the session's own pull request", () => {
+    const list = () => createPostgresWaitListStore(db);
+    const waits = () =>
+      db
+        .select()
+        .from(schema.agentWaits)
+        .orderBy(asc(schema.agentWaits.createdAt));
+    const audit = () => ({ principal: world.asker, receiptId: randomUUID() });
+    /** It is opened and followed, and its line posted unless `sent` is not. */
+    async function followed(sent = true) {
+      const attemptId = randomUUID();
+      await db.update(turns).set({ status: "running", attemptId });
+      await createPostgresPullRequests(db).savePullRequest({
+        ownerId: world.workspaceId,
+        sessionId: world.sessionId,
+        actor: world.asker as never,
+        repositoryId: "acme/api",
+        number: 412,
+        url: "https://github.com/acme/api/pull/412",
+        title: "Retry failed payments",
+        head: "fix/412",
+        base: "main",
+        created: true,
+        githubRepositoryId: 77,
+        follow: true,
+      });
+      await createPostgresWaitArmStore(db).followReviews(
+        { sessionId: world.sessionId, attemptId },
+        {
+          id: randomUUID() as WaitId,
+          repositoryId: "acme/api",
+          pullRequestNumber: 412,
+          againInMs: 60_000,
+        },
+      );
+      if (sent) await post();
+      const [wait] = await waits();
+      return { workspaceId: world.workspaceId, id: wait?.id as WaitId };
+    }
+    async function post() {
+      const store = createPostgresSlackOutboxStore(db);
+      const [line] = await store.claim({ limit: 1, leaseMs: 60_000 });
+      if (line === undefined) throw new Error("no line to post");
+      await store.beginSend(line);
+      await store.settle(line, { status: "sent", slackTs: "900.000200" });
+    }
+    /** The one redraw owed, drawn as `rendered`. */
+    async function redrawn(rendered: "waitOff" | "done") {
+      const { cards } = createPostgresSlackOutboxStore(db);
+      if (cards === undefined) throw new Error("no cards");
+      expect(await cards.markDue()).toBe(1);
+      const [card] = await cards.claim({
+        limit: 5,
+        leaseMs: 60_000,
+        graceMs: 0,
+      });
+      if (card === undefined) throw new Error("no line to redraw");
+      const wait = await cards.wait(card);
+      await cards.beginSend(card, 0);
+      await cards.finish(card, {
+        rendered,
+        uncertainRev: card.uncertainRev,
+        windowMs: 0,
+      });
+      expect(await cards.markDue()).toBe(0);
+      return { was: card.rendered, canTurnOn: wait?.canTurnOn };
+    }
+
+    test("owes one redraw once turned off, and one once it is on again, which a line of its own says", async () => {
+      const wait = await followed();
+      await list().cancelAudited(wait, audit());
+      expect(await redrawn("waitOff")).toMatchObject({ canTurnOn: true });
+      await list().turnOnAudited(wait, audit());
+      const [, on] = await waits();
+      const told = (await db.select().from(slackOutbox)).map(
+        ({ body }) => (body as { wait_id?: string }).wait_id,
+      );
+      expect(new Set(told)).toEqual(new Set([wait.id, on?.id]));
+      expect(await redrawn("done")).toEqual({
+        was: "waitOff",
+        canTurnOn: false,
+      });
+    });
+
+    test("owes one redraw once the pull request is over, while it is off", async () => {
+      const wait = await followed();
+      await list().cancelAudited(wait, audit());
+      await redrawn("waitOff");
+      await db
+        .update(schema.githubWork)
+        .set({ endedAt: new Date(), endReason: "merged" });
+      expect(await redrawn("done")).toEqual({
+        was: "waitOff",
+        canTurnOn: false,
+      });
+    });
+
+    test("is not posted where it was turned off before that", async () => {
+      await list().cancelAudited(await followed(false), audit());
+      expect(await posted()).toEqual([]);
     });
   });
 

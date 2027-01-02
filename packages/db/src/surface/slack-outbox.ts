@@ -395,9 +395,9 @@ const outboxRow = (alias: OutboxAlias) =>
         ? sql.raw("c")
         : sql.raw('"slack_outbox"');
 
-// Every CardChoice, and a held wait's: the card still waits on its request.
+// Every CardChoice, and a held or an off wait's: the card waits on its request.
 const CHOICES = sql.raw(
-  "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left', 'waitStopped', 'waitForWords')",
+  "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left', 'waitStopped', 'waitForWords', 'waitOff')",
 );
 
 // The post still waits on its thing, a notice said anew (`saidMark`) too, and

@@ -3,6 +3,7 @@ import {
   slackMessageUrl,
   waitHeldForWordsText,
   waitNoticeText,
+  waitOffText,
 } from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
@@ -201,7 +202,8 @@ async function drawChoice(
     };
   }
   // A wait's line goes once the wait is over: the agent's answer follows, or
-  // a line of its own says why none does.
+  // a line of its own says why none does. One turned off that may be turned on
+  // again says so until it may not.
   if (claim.body.wait_id !== undefined) {
     const wait = await store.wait(claim);
     if (wait === null) return null;
@@ -240,6 +242,19 @@ async function drawChoice(
               rendered === "open" ? "wait.armed" : "wait.held",
               text,
             ) ?? [],
+        }),
+      };
+    }
+    if (wait.canTurnOn) {
+      const text = waitOffText(locale, wait);
+      return {
+        rendered: "waitOff",
+        text,
+        blocks: slackWaitArmedBlocks({
+          locale,
+          waitId: claim.body.wait_id,
+          said: slackWerftSaid("wait.ended", text) ?? [],
+          off: true,
         }),
       };
     }

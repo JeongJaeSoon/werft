@@ -133,6 +133,7 @@ function wait(overrides: Partial<WaitListed> = {}): WaitListed {
     expiresAt: new Date(Date.UTC(2026, 11, 21)),
     heldAt: null,
     endedAt: null,
+    canTurnOn: false,
     thread: { teamId: "T0WAIT", channelId: "C0WAIT", ts: "1700000000.0001" },
     note: "fix the failing test",
     events: [],
@@ -166,6 +167,7 @@ function service(
   const asked: WaitListScope[] = [];
   const timedPages: unknown[] = [];
   const cancelled: WaitId[] = [];
+  const turnedOn: WaitId[] = [];
   const store: WaitListStore = {
     page: async ({ state: _, cursor: __, limit, ...scope }) => {
       asked.push(scope);
@@ -193,6 +195,10 @@ function service(
             turnGoesOn: goesOn,
           };
     },
+    turnOnAudited: async ({ id }) => {
+      turnedOn.push(id);
+      return { wait: wait({ followsReviews: true }), receiptId: RECEIPT };
+    },
   };
   const watches = createWatchService({
     authorization,
@@ -206,7 +212,7 @@ function service(
     },
     waits: store,
   });
-  return { watches, asked, timedPages, cancelled };
+  return { watches, asked, timedPages, cancelled, turnedOn };
 }
 
 const at = <T>(when: string, row: T): PageRow<T> => ({
@@ -629,5 +635,64 @@ describe("who turns a wait off", () => {
     expect(await cancel(person(ADMIN), foreign.id)).toBe("NOT_FOUND");
     expect(await cancel(testCaller(WORKSPACE), row.id)).toBe("FORBIDDEN");
     expect(cancelled).toEqual([]);
+  });
+
+  test("whoever may turn one off may turn it on again, and no one else: in the console and in Slack", async () => {
+    const off = { state: "ended", followsReviews: true, canTurnOn: true };
+    const own = wait(off as Partial<WaitListed>);
+    const hidden = wait({
+      ...(off as Partial<WaitListed>),
+      place: { sessionId: PRIVATE_SESSION },
+    });
+    const { watches, cancelled, turnedOn } = service([
+      at("2", own),
+      at("1", hidden),
+    ]);
+    const answers: Record<string, string> = {};
+    for (const [who, caller] of [
+      ["manager", person(ADMIN)],
+      ["asker", person(ASKER)],
+      ["reader", person(READER)],
+      ["member", person(MEMBER)],
+      ["stranger", person(STRANGER)],
+      ["key", testCaller(WORKSPACE)],
+      ["asker in Slack", inSlack(ASKER, true)],
+      ["asker in Slack, no link", inSlack(ASKER, false)],
+      ["member in Slack", inSlack(MEMBER, true)],
+    ] as const) {
+      answers[who] = await codeOf(watches.turnOn(caller, own.id));
+      expect(await codeOf(watches.cancel(caller, own.id))).toBe(
+        answers[who] as string,
+      );
+      expect(await codeOf(watches.turnOn(caller, hidden.id))).not.toBe("ok");
+    }
+    expect(answers).toEqual({
+      manager: "ok",
+      asker: "ok",
+      reader: "FORBIDDEN",
+      member: "NOT_FOUND",
+      stranger: "NOT_FOUND",
+      key: "FORBIDDEN",
+      "asker in Slack": "ok",
+      "asker in Slack, no link": "FORBIDDEN",
+      "member in Slack": "NOT_FOUND",
+    });
+    expect(turnedOn).toEqual([own.id, own.id, own.id]);
+    expect(turnedOn).toEqual(cancelled);
+  });
+
+  test("one that may be turned on again says so, and the answer is the one that goes on", async () => {
+    const off = wait({ state: "ended", followsReviews: true, canTurnOn: true });
+    const { watches } = service([at("2", off), at("1", wait())]);
+    const { items } = await watches.list(person(ADMIN), QUERY);
+    const waits = items.map((item) => item.type === "wait" && item.wait);
+    expect(waits[0]).toMatchObject({ can_turn_on: true });
+    expect(waits[1]).not.toHaveProperty("can_turn_on");
+    const on = await watches.turnOn(person(ASKER), off.id);
+    expect(on).toMatchObject({
+      receipt_id: RECEIPT,
+      wait: { state: "waiting" },
+    });
+    expect(on.wait).not.toHaveProperty("can_turn_on");
   });
 });
