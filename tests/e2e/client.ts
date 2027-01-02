@@ -414,6 +414,12 @@ export type SessionDetail = {
     last_completed_turn_id: string | null;
   };
   id: string;
+  input_wait?: {
+    expires_at: string;
+    park_at: string | null;
+    request_ids: string[];
+    state: string;
+  } | null;
   pending_request_count: number;
   queued_turn_count: number;
   repository_id: string | null;
@@ -501,12 +507,13 @@ export class Api {
 
   /**
    * A session of the stack's agent (e2eStack); `repositoryId: null`
-   * leaves `repository_id` out of the body.
+   * leaves `repository_id` out of the body, and `fields` go into it as given.
    */
   createSession(
     message: string,
     idempotencyKey?: string,
     repositoryId: string | null = REPOSITORY_ID,
+    fields: Record<string, unknown> = {},
   ) {
     if (this.env.agentId === undefined) {
       throw new Error("this Api names no agent: build it from e2eStack()");
@@ -526,6 +533,7 @@ export class Api {
             : this.env.agentId,
         ...(repositoryId === null ? {} : { repository_id: repositoryId }),
         message,
+        ...fields,
       },
       idempotencyKey,
     );
