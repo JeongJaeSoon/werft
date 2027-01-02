@@ -76,7 +76,10 @@ async function session(
           ? (over.stored?.(bytes) ?? file.open())
           : undefined,
     }),
-    log: (_, message) => void logged.push(message),
+    log: (_, message, { reason }) =>
+      void logged.push(
+        reason === undefined ? message : `${message}: ${reason}`,
+      ),
   });
   return { ...to, asked, logged, prepared };
 }
@@ -100,12 +103,14 @@ describe("what a session starts from", () => {
     const { prepared, made, logged } = await session();
     prepared.start("app");
     await prepared.beforeCommand();
-    expect(await made()).toBe("made");
-    expect(logged).toEqual(["worker.prepared.unpacked"]);
+    expect([logged, await made()]).toEqual([
+      ["worker.prepared.unpacked"],
+      "made",
+    ]);
   });
 
   test("is an attached repository's once its branch is checked out, and once only", async () => {
-    const { prepared, made, asked, git } = await session();
+    const { prepared, made, asked, logged, git } = await session();
     prepared.start("docs");
     prepared.attached("app");
     await prepared.beforeCommand();
@@ -113,7 +118,11 @@ describe("what a session starts from", () => {
     await git("checkout", "--quiet", "-b", "work", "--track", "app/main");
     await prepared.beforeCommand();
     await prepared.beforeCommand();
-    expect([asked, await made()]).toEqual([["docs", "app"], "made"]);
+    expect([asked, logged, await made()]).toEqual([
+      ["docs", "app"],
+      ["worker.prepared.unpacked"],
+      "made",
+    ]);
   });
 
   test.each([
@@ -131,7 +140,9 @@ describe("what a session starts from", () => {
       prepared.start("app");
       await prepared.beforeCommand();
       expect(await made()).toBe(null);
-      expect(logged).toEqual(line === null ? [] : [`worker.prepared.${line}`]);
+      expect(logged.map((told) => told.split(":")[0])).toEqual(
+        line === null ? [] : [`worker.prepared.${line}`],
+      );
       const left = await readdir(join(root, ".git"));
       expect(left.filter((name) => name.includes("prepared"))).toEqual([]);
     },
