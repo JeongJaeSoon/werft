@@ -25,9 +25,9 @@ outcome: "복원 여유를 계산하고 지원되는 자원 크기를 바꾼다"
 
 ## 1. worker 메모리 [#1-복원-비용과-안전-여유]
 
-기본값 4608MiB는 512MiB까지 커진 대화 기록을 이어 갈 때도 한도의 절반 안에 들도록 잡은 값이다. 메모리를 낮추면 이 여유가 준다. 256MiB를 넘은 대화 기록은 [요약될 때 줄어서](/run-server/self-hosting/reference/storage#transcript-상한) 이어 갈 때 드는 메모리도 준다.
+기본값 4608MiB로는 상한인 512MiB까지 커진 대화 기록도 이어 갈 수 있다. 이어 갈 때 worker가 쓰는 메모리는 대화 기록이 100MiB면 약 0.7GiB, 512MiB면 약 2.5GiB까지 오른다. 500MiB까지 커진 대화를 요약하는 동안에는 약 3.5GiB까지 오른다. 메모리를 낮추면 남는 자리가 준다. 256MiB를 넘은 대화 기록은 [요약될 때 줄어서](/run-server/self-hosting/reference/storage#transcript-상한) 이어 갈 때 드는 메모리도 준다.
 
-| `worker.memoryMb` | 여유 있게 이어 갈 수 있는 대화 기록 |
+| `worker.memoryMb` | 이어 갈 수 있는 대화 기록 |
 | --- | --- |
 | 4608(기본값) | 512MiB(상한)까지 |
 | 2048 | 약 150MiB까지 |
@@ -147,7 +147,7 @@ config:
     EXECUTION_SLOT_LIMIT: 20
 ```
 
-- **request 정하기**: 대화 기록이 150MiB 안쪽이면 1024, 512MiB까지 보려면 2048을 둔다. 768 이하로 내리면 여러 세션이 한꺼번에 이어 갈 때 축출될 수 있다.
+- **request 정하기**: 대화 기록이 150MiB 안쪽이면 1024, 512MiB까지 보려면 2560을 둔다. 768 이하로 내리면 여러 세션이 한꺼번에 이어 갈 때 축출될 수 있다.
 - **CPU**: request는 `worker.cpus`(기본 1) 그대로다. 16GiB·4vCPU 노드에서는 메모리 request를 1024로 낮춰도 CPU가 먼저 차서 3개만 뜬다.
 - **slot 수**: 늘어난 자리만큼 `EXECUTION_SLOT_LIMIT`도 올린다.
 - **우선순위**: `worker.priorityClasses.enabled: true`면 노드에 자리가 날 때 사람이 시작한 일이 먼저 들어가고, 메모리가 모자랄 때 배경 작업이 먼저 축출된다. PriorityClass를 만들려면 클러스터 범위의 권한이 필요하다.

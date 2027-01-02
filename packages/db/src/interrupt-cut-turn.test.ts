@@ -33,7 +33,11 @@ import {
 } from "./sessions/cut-off-input.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
-import { type Running, sessionAtWork } from "./testing/session-at-work.ts";
+import {
+  BY_ROUTINE,
+  type Running,
+  sessionAtWork,
+} from "./testing/session-at-work.ts";
 import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 
 /**
@@ -63,8 +67,17 @@ beforeEach(async () => {
   });
 });
 
-const { answers, asks, ends, goes, handed, nextWorker, queued, running } =
-  sessionAtWork(() => ({ db, gateway, owner }));
+const {
+  answers,
+  asks,
+  ends,
+  goes,
+  handed,
+  nextWorker,
+  queued,
+  running,
+  sends,
+} = sessionAtWork(() => ({ db, gateway, owner }));
 
 const interrupts = async (
   worker: Running,
@@ -206,6 +219,29 @@ describe.each(PLACES)("stopped from %s", (place) => {
     });
   });
 });
+
+test.each([
+  ["this session's", {}, []],
+  ["another session's", { session_id: randomUUID() }, ["go on"]],
+] as const)(
+  "of a turn that goes on from %s turn of the number that is stopped",
+  async (_, origin, stays) => {
+    const worker = await running();
+    await ends(worker);
+    await sends(worker.sessionId, "go on", {
+      requesterAuth: {
+        ...BY_ROUTINE.requesterAuth,
+        carried_from: {
+          turn: worker.turnId,
+          reason: "continuation",
+          ...origin,
+        },
+      },
+    });
+    await interrupts(worker);
+    expect(await queued(worker.sessionId)).toEqual([...stays]);
+  },
+);
 
 test("a turn cut as it waits for an answer goes on told what its worker stopped to save it", async () => {
   const worker = await running();

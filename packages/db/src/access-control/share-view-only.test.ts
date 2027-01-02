@@ -327,6 +327,24 @@ describe("what a share keeps of who only views it", () => {
     expect(await kept(id)).toEqual([[], [], 4]);
   });
 
+  test("the same of a team: one chosen to view keeps to it when the next change does not say", async () => {
+    const id = await session();
+    const viewing = await person(db, workspaceId, "member");
+    const team = await newTeam(db, founder);
+    await joinTeam(db, founder, team, viewing);
+    await share(id, {
+      scope: "team",
+      teamIds: [team],
+      viewOnlyTeamIds: [team],
+    });
+    await share(id, { scope: "team", teamIds: [team, two] });
+    expect(await kept(id)).toEqual([[], [team], 2]);
+    expect(await doing(id, viewing)).toEqual({
+      ...VIEWS,
+      recover: "actor_inactive",
+    });
+  });
+
   test("a row from before the choice lets whom it names go on", async () => {
     const id = await session();
     await share(id, { scope: "people", userIds: [idOf(others.member)] });
