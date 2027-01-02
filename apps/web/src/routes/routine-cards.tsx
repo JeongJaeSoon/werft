@@ -192,7 +192,11 @@ function RoutineCardView({ card }: { readonly card: RoutineCard }) {
   };
   const outcome = press.data?.outcome;
   return (
-    <Card data-slot="routine-card" className="w-full max-w-170 gap-3 p-4">
+    <Card
+      variant="framed"
+      data-slot="routine-card"
+      className="w-full max-w-170 gap-3 p-4"
+    >
       <Text weight="medium">{t(TITLE[act])}</Text>
       <KeyValueList
         variant="grid"

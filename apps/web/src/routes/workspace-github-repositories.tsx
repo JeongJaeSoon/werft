@@ -87,7 +87,7 @@ function RepositoryTable({
 }) {
   const { t } = useI18n();
   return (
-    <Table {...label} stackOnPhone className="[--werft-row-padding-x:0px]">
+    <Table {...label} stackOnPhone>
       <TableHeader>
         <TableRow>
           <TableHead scope="col" ratio={1}>

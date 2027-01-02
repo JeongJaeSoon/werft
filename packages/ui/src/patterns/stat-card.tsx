@@ -20,7 +20,7 @@ export type StatCardProps = Omit<ComponentProps<"div">, "children"> & {
   readonly muted?: boolean | undefined;
 };
 
-/** One KPI card. */
+/** One KPI, under a line. */
 export function StatCard({
   label,
   value,
@@ -38,11 +38,11 @@ export function StatCard({
       className={cn("min-w-0 gap-1 py-3", className)}
       {...props}
     >
-      <div className="flex items-center gap-2 whitespace-nowrap px-4 text-description text-muted-foreground leading-5">
+      <div className="flex items-center gap-2 whitespace-nowrap text-description text-muted-foreground">
         {label}
         {badge}
       </div>
-      <div className="whitespace-nowrap px-4">
+      <div className="whitespace-nowrap">
         <StatValue className={cn(muted && "text-subtle-foreground")}>
           {value}
         </StatValue>
@@ -55,13 +55,9 @@ export function StatCard({
           </>
         )}
       </div>
-      {chart ? (
-        <div data-slot="stat-card-chart" className="px-4">
-          {chart}
-        </div>
-      ) : null}
+      {chart ? <div data-slot="stat-card-chart">{chart}</div> : null}
       {description ? (
-        <div className="px-4 text-caption text-subtle-foreground leading-4 [overflow-wrap:anywhere]">
+        <div className="text-caption text-subtle-foreground leading-4 [overflow-wrap:anywhere]">
           {description}
         </div>
       ) : null}

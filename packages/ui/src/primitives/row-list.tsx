@@ -24,20 +24,14 @@ export function RowLines({
 }
 
 export type RowListProps = ComponentProps<"ul"> & {
-  readonly variant?: "separate" | "joined";
-  /**
-   * `joined` only: the card frame around the rows, on by default. Off when
-   * the list sits inside a frame of its own, beside an empty state.
-   */
+  readonly variant?: "joined";
+  /** The line over the first row, on by default. Off where one stands there. */
   readonly framed?: boolean | undefined;
 };
 
-/**
- * A list whose items are rows. `separate` draws each row as its own card;
- * `joined` draws one card with a rule between rows, like a table.
- */
+/** A list whose items are rows, on the page's own edges, a line between two. */
 export function RowList({
-  variant = "separate",
+  variant,
   framed = true,
   className,
   ...props
@@ -46,16 +40,11 @@ export function RowList({
     <ul
       data-slot="row-list"
       data-variant={variant}
-      data-framed={(variant === "joined" && framed) || undefined}
+      data-framed={framed || undefined}
       className={cn(
-        "m-0 flex list-none flex-col p-0",
-        variant === "separate"
-          ? "gap-2 [&>li]:rounded-card [&>li]:bg-card [&>li]:shadow-card"
-          : cn(
-              // Its rows lay out by the card's own width (styles.css).
-              "[container:werft-rows/inline-size] [&>li:last-child]:border-b-0 [&>li]:border-b",
-              framed && "overflow-hidden rounded-card bg-card shadow-card",
-            ),
+        // Its rows lay out by the list's own width (styles.css).
+        "m-0 flex list-none flex-col p-0 [container:werft-rows/inline-size] [&>li:last-child]:border-b-0 [&>li]:border-b",
+        framed && "border-t",
         className,
       )}
       {...props}

@@ -52,6 +52,10 @@ const ACTS = "a, button, summary, input, textarea, [role=button]";
 const SHOWN =
   "transition-opacity duration-(--werft-motion-normal) motion-reduce:transition-none md:not-group-hover/message:not-group-data-told/message:not-focus-within:opacity-0 max-md:not-group-data-told/message:sr-only";
 
+/** What is pressed: in sight wherever there is no pointer to rest on it. */
+const PRESSED =
+  "transition-opacity duration-(--werft-motion-normal) motion-reduce:transition-none pointer-fine:not-group-hover/message:not-group-data-told/message:not-focus-within:opacity-0";
+
 /**
  * The room a 32px face takes left of the words, 12px between. What stands in a
  * chat as the words do starts where they start.
@@ -168,8 +172,14 @@ export function ChatMessage({
             {place ? (
               <span className="max-w-24 truncate md:max-w-48">{place}</span>
             ) : null}
-            {source ? <span className={SHOWN}>{source}</span> : null}
-            {time ? <span aria-hidden="true">{time}</span> : null}
+            <span className="flex items-center gap-1">
+              {source ? (
+                <span className={cn(PRESSED, "flex [&>button]:-my-2")}>
+                  {source}
+                </span>
+              ) : null}
+              {time ? <span aria-hidden="true">{time}</span> : null}
+            </span>
           </span>
         ) : null}
         {filesAlone ? (
@@ -392,7 +402,8 @@ export function ChatDay({
 
 /**
  * A chat's lines in order, 24px apart. A line that goes on from the one over
- * it says so with `data-gap="run"`, 8px, or 12px beside files.
+ * it says so with `data-gap="run"`, 8px, or 12px beside files, and one of the
+ * same thread with `data-gap="thread"`, 12px.
  */
 export function ChatList({
   className,
@@ -402,7 +413,7 @@ export function ChatList({
     <ol
       data-slot="chat-list"
       className={cn(
-        "m-0 flex min-w-0 list-none flex-col p-0 [&>li:empty]:hidden [&>li]:mt-6 [&>li]:min-w-0 [&>li[data-gap=run]]:mt-2 [&>li:has([data-slot=file-cards])+li[data-gap=run]]:mt-3 [&>li[data-gap=run]:has(>[data-slot=file-cards])]:mt-3 [&>li:first-child]:mt-0",
+        "m-0 flex min-w-0 list-none flex-col p-0 [&>li:empty]:hidden [&>li]:mt-6 [&>li]:min-w-0 [&>li[data-gap=run]]:mt-2 [&>li[data-gap=thread]]:mt-3 [&>li:has([data-slot=file-cards])+li[data-gap=run]]:mt-3 [&>li[data-gap=run]:has(>[data-slot=file-cards])]:mt-3 [&>li:first-child]:mt-0",
         className,
       )}
       {...props}

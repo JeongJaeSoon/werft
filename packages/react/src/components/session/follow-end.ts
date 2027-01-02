@@ -27,7 +27,7 @@ export const CHAT_FRAME =
  * composer stays on screen.
  */
 export const CHAT_LAYOUT =
-  "min-h-0 flex-1 *:relative *:h-full lg:*:grid-rows-[minmax(0,1fr)]";
+  "min-h-0 flex-1 *:relative *:h-full talk-beside:*:grid-rows-[minmax(0,1fr)]";
 
 /**
  * The scrolling list in that layout: a scrollbar drawn over the page, as on a
@@ -41,7 +41,7 @@ export const CHAT_SCROLL = "-me-4 pe-4";
  * scroll the whole page.
  */
 export const CHAT_PANEL =
-  "lg:absolute lg:inset-x-0 lg:top-6 lg:col-start-2 lg:max-h-[calc(100%-var(--spacing)*10)]";
+  "talk-beside:absolute talk-beside:inset-x-0 talk-beside:top-6 talk-beside:col-start-2 talk-beside:max-h-[calc(100%-var(--spacing)*10)]";
 
 /**
  * Keeps a scrolling list at its end while the reader is there, the way a

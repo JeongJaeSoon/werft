@@ -120,6 +120,7 @@ export {
   type DetailPanelRootProps,
   DetailPanelTrigger,
   useDetailPanelColumn,
+  usePanelPage,
 } from "./detail-panel.tsx";
 export {
   DisabledReason,
@@ -183,6 +184,7 @@ export {
   PageHeadPart,
   PageHeadWhile,
   PageIconProvider,
+  PagePartTitleContext,
   usePageBreadcrumb,
 } from "./page-header.tsx";
 export { PageSaysContext } from "./page-says.ts";
@@ -223,6 +225,7 @@ export {
 } from "./request-row.tsx";
 export { RequestStack, type RequestStackProps } from "./request-stack.tsx";
 export { RowAction, type RowActionProps } from "./row-action.tsx";
+export * from "./row-group.tsx";
 export {
   focusBack,
   RowMenu,
@@ -257,19 +260,6 @@ export {
   SettingsSection,
   type SettingsSectionProps,
 } from "./settings-section.tsx";
-export {
-  SideNav,
-  SideNavGroup,
-  type SideNavGroupProps,
-  SideNavLayout,
-  type SideNavLayoutProps,
-  SideNavLink,
-  type SideNavLinkProps,
-  type SideNavProps,
-  type SideNavSectionGroup,
-  SideNavSections,
-  type SideNavSectionsProps,
-} from "./side-nav.tsx";
 export { StatCard, type StatCardProps } from "./stat-card.tsx";
 export {
   Stepper,
@@ -277,9 +267,12 @@ export {
   type StepperStep,
 } from "./stepper.tsx";
 export {
+  CopyField,
+  StepActions,
   Steps,
   type StepsItem,
   type StepsItemState,
   type StepsProps,
 } from "./steps.tsx";
+export { TalkHead, type TalkHeadProps } from "./talk-head.tsx";
 export { UNDRAWN, VisibleText } from "./visible-text.tsx";

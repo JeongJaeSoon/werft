@@ -56,7 +56,6 @@ export const agentOverviewKo = {
   "agent.ready.title": "켜기 전 단계",
   "agent.ready.todo": "할 일 있음",
   "agent.ready.stepDone": "(완료)",
-  "agent.ready.stepTodo": "(할 일)",
   "agent.ready.settings": "저장한 설정",
   "agent.ready.settingsDone": "저장한 설정이 {count}개 있습니다.",
   "agent.ready.settingsTodo":
@@ -133,7 +132,6 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.title": "Setup steps",
   "agent.ready.todo": "Steps left",
   "agent.ready.stepDone": "(done)",
-  "agent.ready.stepTodo": "(to do)",
   "agent.ready.settings": "Saved settings",
   "agent.ready.settingsDone": "Saved settings: {count}.",
   "agent.ready.settingsTodo":
@@ -190,7 +188,6 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.title": "開始前の手順",
   "agent.ready.todo": "残りの手順あり",
   "agent.ready.stepDone": "(完了)",
-  "agent.ready.stepTodo": "(未完了)",
   "agent.ready.settings": "保存した設定",
   "agent.ready.settingsDone": "保存した設定が{count}件あります。",
   "agent.ready.settingsTodo":

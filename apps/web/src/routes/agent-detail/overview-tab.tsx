@@ -332,7 +332,7 @@ function NewestSessions({ agentId }: { readonly agentId: string }) {
           onRetry={() => void sessions.refetch()}
         />
       ) : !items ? (
-        <Card className="px-4 py-3">
+        <Card>
           <Skeleton lines={3} label={t("status.loading.title")} />
         </Card>
       ) : items.length === 0 ? (

@@ -316,7 +316,7 @@ describe("AppNav", () => {
     const heading = slots(container, "app-nav-group")[0];
     expect(heading?.querySelector("button")).toBeNull();
     const classes = heading?.className.split(" ") ?? [];
-    for (const name of ["h-11", "pt-6", "pb-1", "font-medium"]) {
+    for (const name of ["h-8", "mt-4", "font-semibold", "text-caption"]) {
       expect(classes).toContain(name);
     }
     expect(heading?.className).not.toContain("uppercase");
@@ -773,7 +773,7 @@ describe("AppNav", () => {
     ).toBe("app-nav-group");
     expect(
       slots(container, "app-nav-group")[0]?.className.split(" "),
-    ).toContain("[[data-slot=app-nav-title]+*>&]:pt-4");
+    ).toContain("[[data-slot=app-nav-title]+*>&]:mt-1");
   });
 });
 

@@ -42,10 +42,11 @@
   --leading-6: var(--werft-leading-part);
   --text-3xs: var(--werft-text-3xs);
   --text-caption: var(--werft-text-xs);
+  --text-caption--line-height: var(--werft-leading-caption);
   --text-description: var(--werft-text-note);
-  --text-description--line-height: var(--werft-leading-body);
+  --text-description--line-height: var(--werft-leading-note);
   --text-button: var(--werft-text-button);
-  --text-button--line-height: var(--werft-leading-body);
+  --text-button--line-height: var(--werft-leading-note);
   --text-control: var(--werft-text-sm);
   --text-body: var(--werft-text-sm);
   --text-part: var(--werft-text-part);

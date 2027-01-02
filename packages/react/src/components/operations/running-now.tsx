@@ -61,7 +61,7 @@ export function QueueLineCard({
   );
   return (
     <UsageCard card="line" title={messages.title}>
-      <div className="flex flex-col gap-3 px-4">
+      <div className="flex flex-col gap-3">
         <KeyValueList
           variant="grid"
           className={FACTS}
@@ -217,7 +217,7 @@ export function StorageCard({ limits }: StorageCardProps): JSX.Element {
   const loading = limits === undefined;
   return (
     <UsageCard card="storage" title={messages.title}>
-      <div className="flex flex-col gap-3 px-4">
+      <div className="flex flex-col gap-3">
         <div className="grid grid-cols-[max-content_minmax(--spacing(15),1fr)_max-content] items-center gap-3 text-control">
           <span className="text-subtle-foreground">{messages.input}</span>
           <UsageMeter

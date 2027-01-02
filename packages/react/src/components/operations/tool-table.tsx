@@ -86,7 +86,7 @@ export function ToolTable({
         </>
       }
     >
-      <div className="px-4">{filter}</div>
+      {filter}
       {error ?? (
         <TableContainer label={messages.title}>
           <Table compact stackOnPhone aria-busy={tools === undefined}>

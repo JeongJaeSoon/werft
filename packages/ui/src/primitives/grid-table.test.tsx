@@ -357,7 +357,7 @@ describe("GridTable", () => {
 });
 
 describe("GridTable framed", () => {
-  test("framed는 표 자체에 카드 틀을 두고, 기본값은 틀이 없다", () => {
+  test("framed는 표 위에 선을 두고, 기본값은 선이 없다", () => {
     const { getAllByRole } = render(
       <>
         <GridTable aria-label="틀 있음" columns="1fr" framed>
@@ -374,10 +374,9 @@ describe("GridTable framed", () => {
     );
     const [framed, plain] = getAllByRole("table") as HTMLElement[];
     expect(framed?.getAttribute("data-framed")).toBe("true");
-    for (const name of ["rounded-card", "shadow-card", "bg-card"])
-      expect(framed?.classList.contains(name)).toBe(true);
+    expect(framed?.classList.contains("border-t")).toBe(true);
     expect(plain?.hasAttribute("data-framed")).toBe(false);
-    expect(plain?.classList.contains("shadow-card")).toBe(false);
+    expect(plain?.classList.contains("border-t")).toBe(false);
   });
 });
 

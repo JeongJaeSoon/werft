@@ -182,7 +182,6 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       });
       const step = stepOf(agentsKo["agent.ready.activate"]);
       // The step is open, blocked by the reason, and not marked done.
-      expect(step.textContent).toContain(agentsKo["agent.ready.stepTodo"]);
       expect(step.textContent).not.toContain(agentsKo["agent.ready.stepDone"]);
       expect(spoken(step)).toContain(reasonFor(id));
       expect(

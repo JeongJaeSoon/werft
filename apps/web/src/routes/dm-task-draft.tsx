@@ -71,6 +71,7 @@ export function TaskDraft({
   const open = draft.state === "open";
   return (
     <Card
+      variant="framed"
       data-slot="dm-task-draft"
       data-outcome="draft"
       className="w-full max-w-170 gap-2 p-4"

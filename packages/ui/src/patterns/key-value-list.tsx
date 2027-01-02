@@ -52,9 +52,9 @@ export function KeyValueList({
         data-variant="grid"
         data-stack={stack}
         className={cn(
-          "m-0 grid grid-cols-[140px_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-control",
+          "m-0 grid grid-cols-[140px_minmax(0,1fr)] items-start gap-x-4 gap-y-1 text-control [&>dd]:min-h-6 [&>dt]:leading-6",
           stack === "sm" &&
-            "grid-cols-1 gap-y-1 sm:grid-cols-[140px_minmax(0,1fr)] sm:gap-y-2",
+            "grid-cols-1 gap-y-1 sm:grid-cols-[140px_minmax(0,1fr)] sm:gap-y-1",
           className,
         )}
         {...props}

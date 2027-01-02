@@ -54,7 +54,11 @@ export function PhoneHeader({
       )}
       {...props}
     >
-      {back ? <span className="-ml-2 flex flex-none">{back}</span> : null}
+      {back ? (
+        <span data-slot="phone-back" className="-mr-2 -ml-4 flex flex-none">
+          {back}
+        </span>
+      ) : null}
       {icon ? (
         <span
           data-slot="page-icon"
@@ -216,7 +220,7 @@ export function PhoneTab({
 
 export type PhoneMenuRowProps = Omit<ComponentProps<"div">, "title"> & {
   /** A `PhoneMenuTile`, or an avatar, before the words. */
-  readonly lead: ReactNode;
+  readonly lead?: ReactNode | undefined;
   readonly title: ReactNode;
   /** One quiet line under the title. */
   readonly description?: ReactNode | undefined;
@@ -282,15 +286,17 @@ export function PhoneMenuRow({
 }: PhoneMenuRowProps): JSX.Element {
   const content = (
     <>
-      <span className="grid size-8 flex-none place-items-center *:size-8">
-        {lead}
-      </span>
+      {lead ? (
+        <span className="grid size-8 flex-none place-items-center *:size-8">
+          {lead}
+        </span>
+      ) : null}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium">{title}</span>
         {description ? (
           <span
             data-slot="phone-menu-description"
-            className="mt-0.5 truncate text-description text-subtle-foreground leading-5"
+            className="mt-0.5 truncate text-description text-subtle-foreground"
           >
             {description}
           </span>

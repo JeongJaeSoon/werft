@@ -65,7 +65,9 @@ export function IntegrationHeader({
     return (
       <>
         <PageHeadPart at="aside">{status}</PageHeadPart>
-        <PageHeadPart at="description">{summary}</PageHeadPart>
+        {summary == null ? null : (
+          <PageHeadPart at="description">{summary}</PageHeadPart>
+        )}
         <PageHeadPart at="actions">{action}</PageHeadPart>
         {description == null ? null : <Text variant="sub">{description}</Text>}
         {children}

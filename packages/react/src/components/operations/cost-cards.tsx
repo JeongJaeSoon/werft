@@ -40,7 +40,7 @@ function Finding({
   readonly children: ReactNode;
 }) {
   return (
-    <li className="flex flex-col gap-1 border-border border-t px-4 py-3 first:border-t-0 first:pt-1">
+    <li className="flex flex-col gap-1 border-border border-t py-3 first:border-t-0 first:pt-1">
       <span className="font-medium text-control">{title}</span>
       {children}
     </li>
@@ -89,9 +89,9 @@ export function CostReviewCard({
       }
     >
       {error ? (
-        <div className="px-4">{error}</div>
+        error
       ) : found === 0 ? (
-        <p className="m-0 px-4 text-control text-muted-foreground">
+        <p className="m-0 text-control text-muted-foreground">
           <Value loading={summary === undefined} width="60%">
             {messages.none}
           </Value>
@@ -170,7 +170,7 @@ export function CostliestSessionsCard({
       note={missing ? messages.note : undefined}
     >
       {error ? (
-        <div className="px-4">{error}</div>
+        error
       ) : (
         <TableContainer label={messages.title}>
           <Table
@@ -338,7 +338,7 @@ export function SessionLimitsCard({
   );
   return (
     <UsageCard card="sessionLimits" title={messages.title}>
-      <div className="flex flex-col gap-3 px-4">
+      <div className="flex flex-col gap-3">
         {error ?? (
           <KeyValueList
             items={[
@@ -385,7 +385,7 @@ export function SeatTimeCard({ rows, error }: SeatTimeCardProps): JSX.Element {
   return (
     <UsageCard card="seatTime" title={messages.time} note={messages.note}>
       {error ? (
-        <div className="px-4">{error}</div>
+        error
       ) : (
         <TableContainer label={messages.time}>
           <Table

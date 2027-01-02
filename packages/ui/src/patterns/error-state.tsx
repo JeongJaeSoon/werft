@@ -18,7 +18,7 @@ export interface ErrorStateProps {
   readonly evidenceLink?:
     | { readonly href: string; readonly label?: string }
     | undefined;
-  /** Draws the card frame, for a failure that stands in a card's place. */
+  /** In the place of a list with a name over it: it reads where the first row would. */
   readonly framed?: boolean | undefined;
   readonly className?: string | undefined;
 }
@@ -36,12 +36,7 @@ export function ErrorState({
 }: ErrorStateProps): JSX.Element {
   return (
     <div
-      className={cn(
-        "werft-state",
-        "werft-state--error",
-        framed && "rounded-card border bg-card",
-        className,
-      )}
+      className={cn("werft-state", "werft-state--error", className)}
       role="alert"
       data-code={code}
       data-framed={framed || undefined}

@@ -593,7 +593,7 @@ describe("팀 화면", () => {
     expect(screen.queryByRole("button", { name: "팀 만들기" })).toBeNull();
   });
 
-  test("팀 만들기는 페이지 머리에 있고, 팀이 없으면 상자에 빈 상태만 둔다", async () => {
+  test("팀 만들기는 페이지 머리에 있고, 팀이 없으면 빈 상태만 둔다", async () => {
     const server = teamServer();
     renderAt("/teams", {
       ...server.routes,
@@ -603,7 +603,7 @@ describe("팀 화면", () => {
     expect(create.closest("[data-slot='page-header']") === null).toBe(false);
     expect(document.querySelector("main h2") === null).toBe(true);
     const empty = await screen.findByText(/아직 팀이 없습니다/);
-    expect(empty.closest("[class*='rounded-card']") === null).toBe(false);
+    expect(empty.closest(".werft-state--empty") === null).toBe(false);
     // No search box over a list that is empty to begin with.
     expect(screen.queryByRole("searchbox") === null).toBe(true);
     expect(screen.getAllByRole("button", { name: "팀 만들기" })).toHaveLength(

@@ -514,7 +514,7 @@ export function SlackSystemNotices() {
   return (
     <details
       {...sectionTarget("slack-system-notices")}
-      className="group/notices scroll-mt-4 rounded-card bg-card shadow-card outline-none"
+      className="group/notices scroll-mt-4 border-t outline-none"
     >
       <summary
         data-slot="fold-head"

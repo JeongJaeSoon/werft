@@ -9,11 +9,12 @@ export type CardProps = ComponentProps<"div"> & {
    */
   readonly flush?: boolean | undefined;
   /**
-   * `inset` is a muted panel inside a page or another card. Put CardTitle,
-   * CardDescription and content in it directly: CardHeader and CardContent
-   * add their own side padding.
+   * On a page what belongs together stands under a line, on the page's own
+   * edges. `framed` is the card of a conversation. `inset` is a muted panel
+   * inside a page or another card. Put CardTitle, CardDescription and content
+   * in it directly: CardHeader and CardContent add their own side padding.
    */
-  readonly variant?: "default" | "inset" | undefined;
+  readonly variant?: "default" | "framed" | "inset" | undefined;
 };
 
 export function Card({
@@ -26,8 +27,10 @@ export function Card({
     <div
       data-slot="card"
       className={cn(
-        "flex flex-col gap-3 rounded-card bg-card py-4 text-card-foreground",
-        variant === "inset" ? "gap-2 bg-surface-sunken p-3" : "shadow-card",
+        "flex flex-col gap-3 py-4 text-card-foreground [--werft-card-padding-x:--spacing(4)]",
+        variant === "default" && "border-t [--werft-card-padding-x:0px]",
+        variant === "framed" && "rounded-card bg-card shadow-card",
+        variant === "inset" && "gap-2 rounded-card bg-surface-sunken p-3",
         flush && (variant === "inset" ? "gap-0 p-0" : "gap-0 py-0"),
         className,
       )}
@@ -44,7 +47,7 @@ export function CardHeader({
     <div
       data-slot="card-header"
       className={cn(
-        "@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-4 [.border-b]:pb-4",
+        "@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-(--werft-card-padding-x) [.border-b]:pb-4",
         className,
       )}
       {...props}
@@ -85,7 +88,7 @@ export function CardContent({
   return (
     <div
       data-slot="card-content"
-      className={cn("px-4", className)}
+      className={cn("px-(--werft-card-padding-x)", className)}
       {...props}
     />
   );
@@ -108,7 +111,7 @@ export function CardFooter({
     <div
       data-slot="card-footer"
       className={cn(
-        "flex items-center px-4 [.border-t]:pt-3",
+        "flex items-center px-(--werft-card-padding-x) [.border-t]:pt-3",
         variant === "form" &&
           "justify-between gap-3 rounded-b-card border-t bg-surface-sunken py-3",
         className,

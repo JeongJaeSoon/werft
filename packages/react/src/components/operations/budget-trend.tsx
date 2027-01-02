@@ -158,11 +158,11 @@ export function BudgetTrendCard({
   return (
     <UsageCard card="budget" title={messages.title}>
       {agents !== undefined && lines.length === 0 ? (
-        <p className="m-0 px-4 text-control text-muted-foreground">
+        <p className="m-0 text-control text-muted-foreground">
           {messages.empty}
         </p>
       ) : (
-        <div className="flex min-w-0 flex-col gap-3 px-4">
+        <div className="flex min-w-0 flex-col gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3">
             <StatValue className="text-total">
               <Value loading={agents === undefined}>{format.usd(total)}</Value>

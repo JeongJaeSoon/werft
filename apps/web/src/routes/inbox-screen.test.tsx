@@ -547,9 +547,9 @@ describe("inbox screen", () => {
       ]);
       const late = within(panel).getByText("1시간 5분 기다림");
       expect(late.className).toBe("text-(color:--werft-tone-attention-fg)");
-      expectTokens(allow(panel), ["h-9", "px-3", "bg-primary"]);
+      expectTokens(allow(panel), ["h-8", "px-3", "bg-primary"]);
       expectTokens(within(panel).getByRole("button", { name: "거절" }), [
-        "h-9",
+        "h-8",
         "px-3",
         "border",
       ]);

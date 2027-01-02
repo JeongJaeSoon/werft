@@ -45,7 +45,7 @@ export function PageFrame({
     >
       <div
         data-slot="page-frame-body"
-        className="mx-auto flex w-full min-w-0 max-w-[var(--werft-w-page)] flex-1 flex-col"
+        className="mx-auto flex w-full min-w-0 max-w-[var(--werft-w-page)] talk-beside:max-w-[min(var(--werft-w-page),round(down,100%_+_2rem,7.25rem)_-_2rem)] flex-1 flex-col"
       >
         {children}
       </div>

@@ -7,7 +7,7 @@ const { RowLink, RowList, RowListItem } = await import("./row-list.tsx");
 
 function Teams({ inset = false }: { readonly inset?: boolean }) {
   return (
-    <RowList variant={inset ? "joined" : "separate"}>
+    <RowList>
       <RowListItem opens>
         <RowLink inset={inset}>
           <a href="/teams/platform">플랫폼</a>

@@ -78,7 +78,7 @@ export function OpenRow({
           <span
             className={cn(
               // The height a SettingRow's line has, which it may stand beside.
-              "text-description text-muted-foreground leading-5!",
+              "text-description text-muted-foreground",
               wrap ? "wrap-anywhere" : "truncate",
             )}
           >
@@ -96,7 +96,7 @@ export function OpenRow({
   );
 }
 
-/** OpenRows as the choices of a window, each in a frame of its own. */
+/** OpenRows as the choices of a window. */
 export function ChoiceList(props: Omit<RowListProps, "variant">): JSX.Element {
-  return <RowList variant="separate" {...props} />;
+  return <RowList {...props} />;
 }

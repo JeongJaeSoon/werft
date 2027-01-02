@@ -22,8 +22,8 @@ import { cn } from "../foundations/cn.ts";
  * line parts two rows; there is none under the last. The words of the first and last cells stand on
  * the page's own edges and a row's ground reaches --werft-table-padding-x past
  * them; neighbours sit --werft-table-cell-padding-x from each side. There is no
- * frame and no header ground, unless the container is `framed` (a card of its
- * own, inside a settings group). The lines between rows: styles.css.
+ * frame and no header ground; a `framed` one has a line over it and its rows'
+ * ground stays within the page's edges. The lines between rows: styles.css.
  */
 
 /*
@@ -344,9 +344,8 @@ const COMPACT =
 export type TableContainerProps = ComponentProps<"section"> & {
   readonly label: string;
   /**
-   * A table under a heading of its own (in a settings group, a chat message)
-   * is a card: the card's edge, words 16px in. The list a page is about has
-   * no heading and no card.
+   * A table under a heading of its own (in a settings group, a chat message):
+   * a line over it, denser rows. The list a page is about has neither.
    */
   readonly framed?: boolean | undefined;
 };
@@ -386,7 +385,7 @@ export function TableContainer({
       className={cn(
         "group/frame relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
         framed
-          ? ["rounded-card bg-card shadow-card", COMPACT]
+          ? ["border-t [--werft-table-padding-x:0px]", COMPACT]
           : // On a phone, room for a control's hairline at the scroller's edge.
             // Rows drawn on a tablet stand there too.
             "max-md:-mx-1 max-md:px-1 md:-mx-(--werft-table-padding-x) md:has-[>[data-narrow]]:-mx-1 md:has-[>[data-narrow]]:px-1",
@@ -619,8 +618,6 @@ export function TableRow({
       data-selected={selected || undefined}
       className={cn(
         "as-rows:flex as-rows:min-h-(--werft-phone-row-one) as-rows:items-center as-rows:gap-3 as-rows:border-b as-rows:py-2 as-rows:has-[[data-slot=table-summary]]:min-h-(--werft-phone-row-two) as-rows:[tbody:last-child>&:last-child]:border-b-0",
-        // The row's, not its last cell's: that one may be hidden there.
-        "as-rows:group-data-[framed]/frame:pr-[var(--werft-space-4)]",
         // The second class keeps the ground under the pointer: without the
         // attribute in it, the body's hover rule would win.
         selected &&
@@ -659,7 +656,7 @@ const CELL_VARIANT = {
 export type TableCellVariant = keyof typeof CELL_VARIANT;
 
 const CELL =
-  "overflow-hidden text-ellipsis whitespace-nowrap border-b px-[var(--werft-table-cell-padding-x)] py-0 align-middle first:pl-[var(--werft-table-padding-x)] last:pr-[var(--werft-table-padding-x)] group-data-[framed]/frame:first:pl-[var(--werft-space-4)] group-data-[framed]/frame:last:pr-[var(--werft-space-4)] data-[cut-stop]:focus-visible:outline-2 data-[cut-stop]:focus-visible:outline-focus-ring data-[cut-stop]:focus-visible:-outline-offset-2";
+  "overflow-hidden text-ellipsis whitespace-nowrap border-b px-[var(--werft-table-cell-padding-x)] py-0 align-middle first:pl-[var(--werft-table-padding-x)] last:pr-[var(--werft-table-padding-x)] data-[cut-stop]:focus-visible:outline-2 data-[cut-stop]:focus-visible:outline-focus-ring data-[cut-stop]:focus-visible:-outline-offset-2";
 
 export type TableHeadProps = ComponentProps<"th"> & {
   readonly variant?: TableCellVariant;
@@ -732,7 +729,7 @@ export function TableCell({
         <div
           data-slot="table-summary"
           // Cut sideways only: a small button's 44px reaches out up and down.
-          className="mt-0.5 hidden truncate overflow-x-clip overflow-y-visible font-normal text-description text-subtle-foreground leading-5 as-rows:block"
+          className="mt-0.5 hidden truncate overflow-x-clip overflow-y-visible font-normal text-description text-subtle-foreground as-rows:block"
         >
           {summary}
         </div>
@@ -750,7 +747,7 @@ export function TableCell({
         // two lines is 56px.
         "h-[var(--werft-row-min-height)] text-left leading-5 [tbody:last-child>tr:last-child>&]:border-b-0 group-data-[framed]/frame:[tr:last-child>&]:border-b-0 md:[&.whitespace-normal]:py-[7.5px] md:has-[[data-slot=row-lines]]:h-14 md:has-[[data-slot=row-lines]]:py-[7.5px] md:[--werft-row-line-gap:0px] [&_[data-slot=row-lines]>*]:leading-5",
         CELL_VARIANT[variant],
-        "as-rows:hidden as-rows:h-auto as-rows:border-0 as-rows:p-0 as-rows:group-data-[framed]/frame:last:pr-0",
+        "as-rows:hidden as-rows:h-auto as-rows:border-0 as-rows:p-0",
         "as-rows:first:block as-rows:first:min-w-0 as-rows:first:max-w-none as-rows:first:flex-1",
         // On the baseline a button would leave the room of a letter's tail under it.
         keepOnPhone &&

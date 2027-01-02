@@ -243,13 +243,7 @@ function Seats() {
           ? t("conversationRuntimes.quiet", { count: count(group.length) })
           : t("conversationRuntimes.listTitle");
         const rows = (
-          <RowList
-            key="rest"
-            variant="joined"
-            // The settings layout zeroes the row inset; a framed list needs it.
-            className="[--werft-row-padding-x:var(--werft-space-4)]"
-            aria-label={name}
-          >
+          <RowList key="rest" variant="joined" aria-label={name}>
             {group.map((token) => (
               <li
                 key={token.id}

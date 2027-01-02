@@ -203,8 +203,7 @@ export function Swatch({
   );
 }
 
-export const CARD =
-  "min-w-0 rounded-card bg-card p-4 text-card-foreground shadow-card";
+export const CARD = "min-w-0 border-t py-4 text-card-foreground";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2";

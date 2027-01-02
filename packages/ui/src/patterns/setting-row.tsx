@@ -147,7 +147,7 @@ const ROW =
  * they are. With a line under its name (`data-lines`) a phone gives it 72px.
  */
 export const FOLD_HEAD =
-  "flex min-h-(--werft-setting-row-height) w-full cursor-pointer items-center justify-between gap-3 rounded-card px-(--werft-row-padding-x) py-(--werft-setting-row-padding-y) text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-focus-ring max-md:data-lines:min-h-(--werft-phone-row-two)";
+  "flex min-h-(--werft-setting-row-height) w-full cursor-pointer items-center justify-between gap-3 px-(--werft-row-padding-x) py-(--werft-setting-row-padding-y) text-left underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring max-md:data-lines:min-h-(--werft-phone-row-two)";
 
 const there = (node: ReactNode) =>
   node !== undefined && node !== null && node !== false && node !== "";

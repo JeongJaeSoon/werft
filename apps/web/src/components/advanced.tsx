@@ -70,7 +70,7 @@ export function Advanced({
           onClick={() => setOpen(!open)}
           data-slot="fold-head"
           data-lines=""
-          className={`${FOLD_HEAD} bg-card shadow-card`}
+          className={`${FOLD_HEAD} border-y`}
         >
           <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span id={titleId} className={PART_TITLE}>

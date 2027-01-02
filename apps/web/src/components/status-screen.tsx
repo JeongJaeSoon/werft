@@ -38,7 +38,7 @@ function StatusFrame({ status, title, body, tone, actions }: Frame) {
   return (
     <Card
       className={cn(
-        "items-start px-4",
+        "items-start",
         tone === "danger" && "border-[var(--werft-tone-danger-border)]",
         tone === "attention" && "border-[var(--werft-tone-attention-border)]",
       )}
@@ -61,11 +61,7 @@ export function StatusScreen(props: StatusScreenProps) {
     // mimic content that is not there.
     case "checking-login":
       return (
-        <Card
-          className="items-start px-4"
-          data-status={props.kind}
-          aria-busy="true"
-        >
+        <Card className="items-start" data-status={props.kind} aria-busy="true">
           <output className="m-0 flex items-center gap-2 font-medium text-body">
             <span
               className="size-4 animate-spin rounded-full border-2 border-input border-t-primary motion-reduce:animate-none"

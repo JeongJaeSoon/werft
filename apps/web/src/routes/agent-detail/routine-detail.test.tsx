@@ -372,9 +372,11 @@ describe("루틴 한 줄의 쪽", () => {
       "[data-slot=page-header]",
     ) as HTMLElement;
     expect(stateOf(head)).toEqual({ text: "멈춤", dot: "idle" });
-    expect(within(head).getByText(/^읽기만 합니다 ·/).textContent).toBe(
-      "읽기만 합니다 · 다음 회차 —",
-    );
+    expect(
+      within(head)
+        .getByText(/^읽기만 합니다 ·/)
+        .textContent?.trim(),
+    ).toBe("읽기만 합니다 · 다음 회차 —");
     const facts = document.querySelector("dl") as HTMLElement;
     expect(facts.querySelector("[data-slot=status-text]")).toBeNull();
     expect(facts.textContent).toContain(

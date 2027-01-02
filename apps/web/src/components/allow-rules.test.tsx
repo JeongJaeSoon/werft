@@ -316,10 +316,15 @@ describe("에이전트 화면의 허용 규칙", () => {
         // The workspace's is read here, and changed in its settings.
         [`위${long}`, "text"],
       ] as const) {
-        const row = within(await section())
-          .getAllByRole("button")
-          .find(({ textContent }) => textContent === name);
-        if (!row) throw new Error("no row");
+        const found = within(await section());
+        // By its text: a name has its line breaks as spaces.
+        const row = await waitFor(() => {
+          const row = found
+            .getAllByRole("button")
+            .find(({ textContent }) => textContent === name);
+          if (!row) throw new Error("no row");
+          return row;
+        });
         await user.click(row);
         const dialog = await screen.findByRole("dialog");
         const field = within(dialog).queryByRole("textbox");

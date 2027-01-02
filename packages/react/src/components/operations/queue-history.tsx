@@ -124,10 +124,7 @@ export function QueueHistoryChart({
         </SegmentedControl>
       }
     >
-      <div
-        data-slot="queue-history"
-        className="flex min-w-0 flex-col gap-2 px-4"
-      >
+      <div data-slot="queue-history" className="flex min-w-0 flex-col gap-2">
         {shown === undefined ? (
           <Box chart height="calc(var(--spacing) * 63)" />
         ) : highest(shown.execution_slots_used) === null ? (

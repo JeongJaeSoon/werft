@@ -28,9 +28,9 @@ describe("Text", () => {
   });
 
   test("호출자의 크기 클래스가 variant의 줄을 지우지 않고, 호출자의 leading은 그것을 대신한다", () => {
-    const meta = classesOf({ variant: "meta", className: "text-caption" });
-    expect(meta).toContain("leading-5");
-    const own = classesOf({ variant: "meta", className: "leading-6" });
+    const small = classesOf({ className: "text-caption" });
+    expect(small).toContain("leading-5");
+    const own = classesOf({ className: "leading-6" });
     expect(own).toContain("leading-6");
     expect(own).not.toContain("leading-5");
     for (const className of [
@@ -46,10 +46,7 @@ describe("Text", () => {
   });
 
   test("변형이 붙은 leading과 색 투명도는 기본 줄을 지우지 않는다", () => {
-    const responsive = classesOf({
-      variant: "meta",
-      className: "md:leading-6",
-    });
+    const responsive = classesOf({ className: "md:leading-6" });
     expect(responsive).toContain("md:leading-6");
     expect(responsive).toContain("leading-5");
     const hover = classesOf({ className: "hover:leading-6" });

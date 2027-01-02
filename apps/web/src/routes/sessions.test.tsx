@@ -6784,13 +6784,13 @@ describe("세션 상세 레이아웃", () => {
           (button) => button.getAttribute("aria-label") ?? button.textContent,
         ),
     ).toEqual(["일시 정지", "세션 메뉴", "옆 칸 열기"]);
-    // Below the wide layout it is the only way to the panel: hidden only from
-    // lg up, where the panel stands beside the chat.
+    // Below the wide layout it is the only way to the panel: hidden only where
+    // the panel stands beside the chat.
     const opener = within(header).getByRole("button", { name: "옆 칸 열기" });
     expect(opener.hasAttribute("hidden")).toBe(false);
     expect(
       [...opener.classList].filter((name) => name.endsWith("hidden")),
-    ).toEqual(["lg:hidden"]);
+    ).toEqual(["talk-beside:hidden"]);
 
     // The other commands are in the menu, and nowhere else.
     expect(

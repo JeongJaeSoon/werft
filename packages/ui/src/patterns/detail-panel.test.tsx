@@ -11,6 +11,7 @@ const {
   DetailPanelRoot,
   DetailPanelTrigger,
   useDetailPanelColumn,
+  usePanelPage,
 } = await import("./detail-panel.tsx");
 
 /*
@@ -87,28 +88,43 @@ function Chat({
   );
 }
 
+function PageBack() {
+  const page = usePanelPage();
+  return page ? (
+    <button type="button" onClick={page.close}>
+      목록으로
+    </button>
+  ) : null;
+}
+
 /** A list screen: a picked row opens the sheet, there is no trigger. */
 function List({
   changes = [],
   initiallyOpen = false,
+  reading = true,
+  page = false,
 }: {
   changes?: boolean[];
   initiallyOpen?: boolean;
+  reading?: boolean;
+  page?: boolean;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   return (
     <DetailPanelRoot
+      page={page}
       open={open}
       onOpenChange={(next) => {
         changes.push(next);
         setOpen(next);
       }}
     >
-      <DetailLayout>
+      <DetailLayout reading={reading}>
         <button type="button" onClick={() => setOpen(true)}>
           결제 오류 재현
         </button>
         <DetailPanel label="세션 상세" closeLabel="닫기">
+          <PageBack />
           <p>내용</p>
         </DetailPanel>
       </DetailLayout>
@@ -140,15 +156,17 @@ async function openListSheet(frameWidth: number, changes: boolean[] = []) {
 }
 
 describe("DetailPanel beside a conversation", () => {
-  test("이름 붙은 패널이고, 여닫는 단추는 1024 아래에서만 보인다", () => {
+  test("이름 붙은 패널이고, 여닫는 단추는 1200 아래에서만 보인다", () => {
     const { container, getByText } = render(<Chat />);
     const panel = container.querySelector("aside");
     expect(panel?.getAttribute("aria-label")).toBe("세션 정보");
     expect(panel?.textContent).toBe("이름 바꾸기세션 끝내기");
-    expect(getByText("옆 칸 열기").className.split(" ")).toContain("lg:hidden");
+    expect(getByText("옆 칸 열기").className.split(" ")).toContain(
+      "talk-beside:hidden",
+    );
   });
 
-  test("768~1023에서는 오른쪽 서랍으로 열리는 이름 붙은 영역이고, 내용은 한 벌만 있다", async () => {
+  test("768~1199에서는 오른쪽 서랍으로 열리는 이름 붙은 영역이고, 내용은 한 벌만 있다", async () => {
     const { view, sheet } = await openChatSheet();
     expect(sheet.getAttribute("data-side")).toBe("right");
     // The drawer leaves the page undimmed, as the tablet design draws it.
@@ -273,13 +291,13 @@ describe("DetailPanel beside a conversation", () => {
     });
   });
 
-  test("단추는 화면 1023에서 서랍을 열고, 1024에서는 칸이 있어 시트를 열지 않는다", async () => {
-    await atViewport(1023, async () => {
+  test("단추는 화면 1199에서 서랍을 열고, 1200에서는 칸이 있어 시트를 열지 않는다", async () => {
+    await atViewport(1199, async () => {
       const { view, sheet } = await openChatSheet();
       expect(sheet.getAttribute("data-side")).toBe("right");
       view.unmount();
     });
-    await atViewport(1024, async () => {
+    await atViewport(1200, async () => {
       const changes: boolean[] = [];
       const user = await setupUser();
       const view = render(<Chat onOpenChange={(next) => changes.push(next)} />);
@@ -303,7 +321,7 @@ describe("DetailPanel beside a conversation", () => {
     });
   });
 
-  test("시트가 열린 채 1024 이상으로 넓어지면 닫히고 내용은 패널로 돌아간다", async () => {
+  test("시트가 열린 채 1200 이상으로 넓어지면 닫히고 내용은 패널로 돌아간다", async () => {
     const changes: boolean[] = [];
     const { view } = await openChatSheet((next) => changes.push(next));
     expect(view.container.querySelector("aside")?.textContent).toBe("");
@@ -324,7 +342,54 @@ describe("DetailPanel beside a conversation", () => {
   });
 });
 
+describe("DetailPanel in a list's place", () => {
+  test("고른 줄은 같은 너비의 화면으로 목록의 자리에 열리고, 목록으로 돌아간다", async () => {
+    const user = await setupUser();
+    const view = render(<List page reading={false} />);
+    await user.click(view.getByText("결제 오류 재현"));
+    const page = view.getByRole("region", { name: "세션 상세" });
+    expect(page.textContent).toBe("목록으로내용");
+    expect(sheetOf(view.baseElement)).toBeNull();
+    await user.click(view.getByRole("button", { name: "목록으로" }));
+    expect(view.queryAllByText("내용")).toHaveLength(0);
+  });
+
+  test("휴대폰에서는 지금처럼 시트로 열린다", async () => {
+    await atViewport(390, async () => {
+      const user = await setupUser();
+      const view = render(<List page reading={false} />);
+      await user.click(view.getByText("결제 오류 재현"));
+      await waitFor(() => {
+        expect(sheetOf(view.baseElement)).not.toBeNull();
+      });
+      expect(view.queryAllByText("목록으로")).toHaveLength(0);
+    });
+  });
+});
+
 describe("DetailPanel beside a list", () => {
+  test("읽고 답하는 곳이 아닌 목록의 칸은 화면 1200부터 선다", async () => {
+    await atViewport(1200, async () => {
+      const changes: boolean[] = [];
+      const user = await setupUser();
+      const view = render(<List reading={false} changes={changes} />);
+      await user.click(view.getByText("결제 오류 재현"));
+      await waitFor(() => {
+        expect(changes).toEqual([false]);
+      });
+      expect(sheetOf(view.baseElement)).toBeNull();
+      view.unmount();
+    });
+    await atViewport(1199, async () => {
+      const user = await setupUser();
+      const view = render(<List reading={false} />);
+      await user.click(view.getByText("결제 오류 재현"));
+      await waitFor(() => {
+        expect(sheetOf(view.baseElement)).not.toBeNull();
+      });
+    });
+  });
+
   test("틀이 1120보다 좁으면 줄이 바닥 시트를 열고, 닫으면 그 줄로 초점이 돌아온다", async () => {
     // A 1440 screen whose frame the sidebar and margins leave under 1120.
     await atViewport(1440, async () => {
@@ -419,7 +484,7 @@ test("useDetailPanelColumn은 틀이 재어져 옆 칸이 보일 때만 참이�
   }
   const view = render(
     <DetailPanelRoot>
-      <DetailLayout>
+      <DetailLayout reading>
         <Mark />
       </DetailLayout>
     </DetailPanelRoot>,

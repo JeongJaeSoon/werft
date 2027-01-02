@@ -46,7 +46,7 @@ describe("KeyValueList", () => {
     const classes = list?.className.split(" ") ?? [];
     expect(classes).toContain("grid-cols-[140px_minmax(0,1fr)]");
     expect(classes).toContain("gap-x-4");
-    expect(classes).toContain("gap-y-2");
+    expect(classes).toContain("gap-y-1");
   });
 });
 
@@ -88,8 +88,8 @@ describe("Section", () => {
     expect(screen.getByRole("region", { name: "자격 증명" })).toBeTruthy();
     const head = heading.parentElement?.parentElement?.parentElement;
     expect(head?.className.split(" ")).toContain("mb-3");
-    // 32px, the same head height as SettingsSection's.
-    expect(heading.parentElement?.className.split(" ")).toContain("min-h-8");
+    // 24px, the same head height as SettingsSection's.
+    expect(heading.parentElement?.className.split(" ")).toContain("min-h-6");
   });
 
   test("titleAs로 제목 수준을 바꾼다", () => {

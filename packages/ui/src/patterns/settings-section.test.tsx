@@ -83,7 +83,7 @@ describe("SettingsSection", () => {
     expect(add.parentElement?.className).toContain("flex-wrap");
   });
 
-  test("rows는 카드 안에, box는 본문을 카드로 감싼다", () => {
+  test("rows는 목록 안에, box는 본문 위에 선을 둔다", () => {
     const { getByRole, container } = render(
       <SettingsSection title="상자" box rows={<SettingRow title="행" />}>
         <p>본문</p>
@@ -95,7 +95,7 @@ describe("SettingsSection", () => {
         ?.getAttribute("data-framed"),
     ).toBe("true");
     const boxed = getByRole("region", { name: "상자" }).querySelector(
-      ".shadow-card.rounded-card",
+      "[data-slot=settings-box]",
     );
     expect(boxed?.textContent).toContain("본문");
     const plain = render(
@@ -103,7 +103,9 @@ describe("SettingsSection", () => {
         <p>본문</p>
       </SettingsSection>,
     );
-    expect(plain.container.querySelector(".rounded-card")).toBeNull();
+    expect(
+      plain.container.querySelectorAll("[data-slot=settings-box]"),
+    ).toHaveLength(0);
   });
 
   test("tabIndex -1이면 섹션이 포커스를 받고 className을 더한다", () => {

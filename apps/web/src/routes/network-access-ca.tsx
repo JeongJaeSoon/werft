@@ -195,10 +195,7 @@ export function InspectedHttps() {
           <div>{switchNow}</div>
         </Alert>
       ) : null}
-      <RowList
-        className="[--werft-row-padding-x:var(--werft-space-4)]"
-        aria-label={title}
-      >
+      <RowList aria-label={title}>
         {items.map((ca) => (
           <RowListItem
             key={ca.id}

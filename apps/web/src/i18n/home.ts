@@ -12,8 +12,9 @@ export const homeKo = {
   "home.checklist.github": "GitHub App 연결하기",
   "home.checklist.githubHint":
     "저장소를 쓰지 않으면 건너뛰세요. 나중에 연결할 수 있습니다.",
-  "home.checklist.toGitHub": "GitHub 연동",
+  "home.checklist.toGitHub": "GitHub 연결",
   "home.checklist.skip": "건너뛰기",
+  "steps.now": "지금 할 단계",
   "home.checklist.session": "첫 세션 확인하기",
   "home.checklist.sessionHint": "에이전트에게 시킨 일이 세션 목록에 보입니다.",
   "home.checklist.unknown": "확인할 수 없음",
@@ -155,6 +156,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
     "Skip this if you don't use repositories. You can connect it later.",
   "home.checklist.toGitHub": "GitHub integration",
   "home.checklist.skip": "Skip",
+  "steps.now": "Do this now",
   "home.checklist.session": "Check for the first session",
   "home.checklist.sessionHint":
     "Work you give an agent shows up in the session list.",
@@ -305,6 +307,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
     "リポジトリを使わない場合はスキップしてください。後から接続できます。",
   "home.checklist.toGitHub": "GitHub 連携",
   "home.checklist.skip": "スキップ",
+  "steps.now": "今の手順",
   "home.checklist.session": "最初のセッションを確認",
   "home.checklist.sessionHint":
     "エージェントに頼んだ仕事がセッション一覧に表示されます。",

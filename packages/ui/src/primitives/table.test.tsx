@@ -809,31 +809,22 @@ describe("markCutCells", () => {
 });
 
 describe("RowList", () => {
-  test("joined는 기본으로 틀을 두고, framed={false}면 행 사이 선만 남는다", () => {
+  test("첫 행 위에 선을 두고, framed={false}면 행 사이 선만 남는다", () => {
     const { getAllByRole } = render(
       <>
-        <RowList variant="joined">
-          <RowListItem>틀</RowListItem>
-        </RowList>
-        <RowList variant="joined" framed={false}>
-          <RowListItem>선만</RowListItem>
+        <RowList>
+          <RowListItem>위 선</RowListItem>
         </RowList>
         <RowList framed={false}>
-          <RowListItem>따로</RowListItem>
+          <RowListItem>선만</RowListItem>
         </RowList>
       </>,
     );
-    const [framed, bare, separate] = getAllByRole("list") as HTMLElement[];
+    const [framed, bare] = getAllByRole("list") as HTMLElement[];
     expect(framed?.getAttribute("data-framed")).toBe("true");
-    const frame = ["rounded-card", "shadow-card", "bg-card", "overflow-hidden"];
-    for (const name of frame)
-      expect(framed?.classList.contains(name)).toBe(true);
+    expect(framed?.classList.contains("border-t")).toBe(true);
     expect(bare?.hasAttribute("data-framed")).toBe(false);
-    for (const name of frame)
-      expect(bare?.classList.contains(name)).toBe(false);
+    expect(bare?.classList.contains("border-t")).toBe(false);
     expect(bare?.classList.contains("[&>li]:border-b")).toBe(true);
-    // A separate list draws its cards per row, framed or not.
-    expect(separate?.hasAttribute("data-framed")).toBe(false);
-    expect(separate?.className).toContain("[&>li]:rounded-card");
   });
 });

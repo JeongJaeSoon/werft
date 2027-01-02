@@ -77,7 +77,7 @@ const INK: Readonly<Record<OutputInk, string>> = {
   bold: "",
 };
 const TEXT =
-  "m-0 font-mono text-description text-foreground leading-5 [font-variant-ligatures:none] [tab-size:4] whitespace-pre-wrap wrap-anywhere";
+  "m-0 font-mono text-description text-foreground [font-variant-ligatures:none] [tab-size:4] whitespace-pre-wrap wrap-anywhere";
 /** Room for the copy button over the first line. */
 const COPY_ROOM = "pr-7";
 

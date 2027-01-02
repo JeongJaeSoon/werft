@@ -9,13 +9,13 @@ const TEXT_VARIANT = {
   // Notes, the same size in a fainter colour: what explains the line above.
   sub: {
     size: "text-description",
-    leading: "leading-5",
+    leading: "",
     tone: "text-muted-foreground",
   },
   // When and who.
   meta: {
     size: "text-description",
-    leading: "leading-5",
+    leading: "",
     tone: "text-subtle-foreground",
   },
 } as const;

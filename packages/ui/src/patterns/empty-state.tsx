@@ -12,7 +12,7 @@ export interface EmptyStateProps {
   readonly icon?: ReactNode | undefined;
   /** `sm` sits inside a card or a list, with less room around it. */
   readonly size?: "default" | "sm" | undefined;
-  /** Draws the card frame, for an empty list that stands in a card's or a framed table's place. */
+  /** In the place of a list with a name over it: it reads where the first row would. */
   readonly framed?: boolean | undefined;
   readonly className?: string | undefined;
 }
@@ -33,12 +33,7 @@ export function EmptyState({
 }: EmptyStateProps): JSX.Element {
   return (
     <div
-      className={cn(
-        "werft-state",
-        "werft-state--empty",
-        framed && "rounded-card border bg-card",
-        className,
-      )}
+      className={cn("werft-state", "werft-state--empty", className)}
       data-size={size}
       data-framed={framed || undefined}
     >

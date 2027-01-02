@@ -52,7 +52,7 @@ export function RequestMark({
   );
 }
 
-/** A title on one line that is cut where the line ends, as a command is. */
+/** A command as a title: one line, two where there is little room, cut where that ends. */
 export function RequestCommand({
   children,
 }: {
@@ -61,7 +61,7 @@ export function RequestCommand({
   return (
     <code
       data-slot="request-command"
-      className="block overflow-hidden text-ellipsis whitespace-pre font-mono font-semibold text-description leading-[inherit]"
+      className="block overflow-hidden text-ellipsis whitespace-pre font-mono font-semibold text-description leading-[inherit] @max-[35rem]:line-clamp-2 @max-[35rem]:whitespace-pre-wrap @max-[35rem]:wrap-anywhere"
     >
       {children}
     </code>
@@ -113,7 +113,7 @@ export function RequestLine({
   const head = {
     "data-request-title": "",
     className:
-      "flex min-w-0 flex-1 items-start gap-2 rounded-control py-2 text-left text-control leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring @max-[35rem]:flex-none @max-[35rem]:py-2.5 @max-[35rem]:text-base @max-[35rem]:leading-6",
+      "flex min-w-0 flex-1 items-start gap-2 rounded-control py-2 text-left text-control leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring @max-[35rem]:flex-none @max-[35rem]:py-2.5 max-md:text-base max-md:leading-6",
   };
   const words = (
     <>
@@ -215,7 +215,7 @@ export function RequestAnswers({
 }
 
 const ANSWER =
-  "h-9 w-full min-w-0 px-3 font-semibold text-control @max-[35rem]:h-11 @max-[35rem]:text-base";
+  "h-8 w-full min-w-0 px-3 font-semibold text-control max-md:h-9 max-md:text-base";
 
 /** An answer that is a link, for a host that draws the anchor itself. */
 export const REQUEST_ANSWER_LINK = cn(buttonVariants(), ANSWER);
@@ -262,7 +262,7 @@ export function RequestNotice({
         </p>
       ) : null}
       <div className="flex min-w-0 items-start gap-x-4 gap-y-3 @max-[35rem]:flex-col @max-[35rem]:items-stretch">
-        <div className="flex min-w-0 flex-1 items-start gap-2 py-2 text-control leading-5 @max-[35rem]:py-0.5 @max-[35rem]:text-base @max-[35rem]:leading-6">
+        <div className="flex min-w-0 flex-1 items-start gap-2 py-2 text-control leading-5 @max-[35rem]:py-0.5 max-md:text-base max-md:leading-6">
           <span className="inline-flex h-[1lh] flex-none items-center">
             <RequestMark of={mark} />
           </span>
@@ -294,7 +294,7 @@ export function RequestAnswer({
       type="button"
       className={cn(
         ANSWER,
-        "group-data-stacked/request:h-auto group-data-stacked/request:min-h-10 group-data-stacked/request:justify-start group-data-stacked/request:whitespace-normal group-data-stacked/request:py-2.5 group-data-stacked/request:text-left group-data-stacked/request:font-medium group-data-stacked/request:wrap-anywhere @max-[35rem]:group-data-stacked/request:min-h-11",
+        "group-data-stacked/request:h-auto group-data-stacked/request:min-h-8 max-md:group-data-stacked/request:min-h-9 group-data-stacked/request:justify-start group-data-stacked/request:whitespace-normal group-data-stacked/request:py-1.5 group-data-stacked/request:text-left group-data-stacked/request:font-medium group-data-stacked/request:wrap-anywhere",
         className,
       )}
       {...props}
@@ -338,7 +338,7 @@ export function RequestSplitAnswer({
     );
   }
   return (
-    <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_2rem] @max-[35rem]:grid-cols-[minmax(0,1fr)_3rem]">
+    <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_2rem] max-md:grid-cols-[minmax(0,1fr)_3rem]">
       <Button
         type="button"
         {...props}
@@ -350,7 +350,7 @@ export function RequestSplitAnswer({
         trigger={{
           variant: "default",
           className:
-            "h-9 w-full rounded-l-none border-l-[color-mix(in_srgb,var(--color-primary-foreground)_50%,transparent)] px-0 @max-[35rem]:h-11",
+            "h-8 w-full rounded-l-none border-l-[color-mix(in_srgb,var(--color-primary-foreground)_50%,transparent)] px-0 max-md:h-9",
           children: <ChevronDown aria-hidden="true" />,
         }}
       >

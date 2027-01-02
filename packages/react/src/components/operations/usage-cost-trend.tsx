@@ -43,7 +43,7 @@ const PRESSED =
 const CHIP =
   "inline-flex h-(--werft-control-height) min-w-0 max-w-60 items-center gap-2 rounded-control border border-border px-3 text-description aria-pressed:border-link aria-pressed:bg-sidebar-selected aria-pressed:text-sidebar-selected-text";
 const LINE =
-  "flex min-h-11 items-center gap-3 border-0 border-border border-t px-4 text-control aria-pressed:bg-sidebar-selected";
+  "flex min-h-11 items-center gap-3 border-0 border-border border-t px-0 text-control aria-pressed:bg-sidebar-selected";
 
 function nameOf(top: Top, messages: UsageCostTrendMessages): string {
   if (top.kind === "none") return messages.noName;
@@ -218,11 +218,11 @@ export function UsageCostTrend({
       }
     >
       {error ? (
-        <div className="px-4">{error}</div>
+        error
       ) : (
         <div
           data-slot="cost-trend-figure"
-          className="flex min-w-0 items-center gap-x-3 px-4 max-md:flex-col max-md:items-start"
+          className="flex min-w-0 items-center gap-x-3 max-md:flex-col max-md:items-start"
         >
           <StatValue className="text-total">
             <Value loading={series === undefined}>{usd(costs.total)}</Value>
@@ -282,7 +282,7 @@ export function UsageCostTrend({
         </div>
       )}
       {error ? null : (
-        <div className="flex min-w-0 flex-col gap-3 px-4 pt-1">
+        <div className="flex min-w-0 flex-col gap-3 pt-1">
           {phone || names.length < 2 ? null : (
             <fieldset
               aria-label={filters.splits[split]}
@@ -350,7 +350,7 @@ export function UsageCostTrend({
         </div>
       )}
       {error ? null : (
-        <p className="m-0 px-4 text-description text-muted-foreground leading-5">
+        <p className="m-0 text-description text-muted-foreground leading-5">
           {[
             ...(hatch ? [hatch] : []),
             ...(unit === "week" ? [messages.weekNote] : []),
