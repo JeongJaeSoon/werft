@@ -115,6 +115,9 @@ function memorySession() {
     /** What the store would judge of the session after a collection. */
     settleable: false,
     settled: false,
+    /** Output keys past their end: true once marked as deleted. */
+    ended: new Map<string, boolean>(),
+    purgedOutputs: [] as string[],
   };
   const afterRead = async () => {
     const between = state.betweenReads;
@@ -179,6 +182,18 @@ function memorySession() {
           purged.add(revision);
         }
       }
+    },
+    async endedOutputs() {
+      return new Map(state.ended);
+    },
+    async endOutputs(_session, { dryRun }) {
+      if (!dryRun) {
+        for (const key of state.ended.keys()) state.ended.set(key, true);
+      }
+      return new Set(state.ended.keys());
+    },
+    async outputsPurged(_session, keys) {
+      state.purgedOutputs.push(...keys);
     },
     async listSessionIds({ after }) {
       return after === null && !state.settled ? [sessionId] : [];
@@ -1072,36 +1087,213 @@ describe("against a finalize in flight", () => {
     ).toBe(false);
   });
 
+  // Uploaded into the directory the next `publish` writes its manifest to.
+  const output = async (revision: number, body: string, path: string) => {
+    const manifestRef = manifestRefFor(
+      sessionId,
+      revision,
+      "attempt-a",
+      (publishes + 1).toString(16).padStart(32, "0"),
+    );
+    const bytes = encode(body);
+    return {
+      ...(await upload(
+        `${manifestRef.slice(0, manifestRef.lastIndexOf("/") + 1)}outputs/${sha256(bytes)}`,
+        bytes,
+      )),
+      path,
+    };
+  };
+  const finalizeAs = async (published: Awaited<ReturnType<typeof publish>>) =>
+    expect(
+      await finalizeCheckpoint(service(), session.commit, {
+        checkpoint: published.checkpoint,
+        fence: fenceOf("attempt-a"),
+        now: new Date(),
+        sessionId,
+        turnId: null,
+      }),
+    ).toMatchObject({ outcome: "committed" });
+
+  test("an output past its end goes, whatever kept checkpoint names it, and the session restores, lists and saves without it", async () => {
+    const part = await transcriptPart(0);
+    const report = await output(0, "# report\n", "out/report.md");
+    const chart = await output(0, "chart\n", "out/chart.csv");
+    const published = await publish(0, "attempt-a", [part], (manifest) => ({
+      ...manifest,
+      outputs: [report, chart],
+    }));
+    await finalizeAs(published);
+    const collect = (dryRun: boolean) =>
+      collector().collectSession(sessionId, { dryRun });
+
+    const listing = createCheckpointService({
+      codecs: { [runtime.engine]: codec },
+      objects,
+      store: session.store,
+      withheld: {
+        withheldFiles: async () => ({
+          unnamed: [],
+          message: () => null,
+          turn: () => null,
+          output: () => null,
+        }),
+      },
+      workspaceBundles: structuralBundleVerifier,
+    });
+    const reportIsGivenToNobody = async () => {
+      expect(await listing.readOutputs(sessionId)).toMatchObject({
+        status: "ready",
+        outputs: [
+          { path: report.path, bytes: report.bytes, expired: true },
+          chart,
+        ],
+      });
+      expect(await listing.openOutput(sessionId, report.path)).toEqual({
+        status: "missing",
+      });
+      expect(await listing.openOutput(sessionId, chart.path)).toMatchObject({
+        status: "ready",
+      });
+    };
+
+    expect(await collect(false)).toMatchObject({ purged: 0 });
+    session.state.ended.set(report.key, false);
+    await reportIsGivenToNobody();
+    expect(await collect(true)).toMatchObject({ purged: 1 });
+    expect(session.state.ended.get(report.key)).toBe(false);
+    expect(session.state.purgedOutputs).toEqual([]);
+    expect(await present(versionOf(report))).toBe(true);
+
+    expect(await collect(false)).toMatchObject({ purged: 1 });
+    expect(await present(versionOf(report))).toBe(false);
+    expect(await present(versionOf(chart))).toBe(true);
+    expect(await present(published.versions[0] as never)).toBe(true);
+    expect(session.state.purgedOutputs).toEqual([report.key]);
+
+    expect(
+      await service().getRestorePlan({ runtime, sessionId }),
+    ).toMatchObject({ status: "ready", plan: { revision: 0 } });
+    await reportIsGivenToNobody();
+    expect(
+      await service().requestCheckpoint({
+        attemptId: "attempt-a",
+        preparation: { status: "ready" } as never,
+        sessionId,
+      }),
+    ).toMatchObject({ status: "ready", endedOutputs: [report.sha256] });
+  });
+
+  /** Two checkpoints, the later with a report of its own in `out/`. */
+  const withReport = async (
+    edit: (
+      manifest: CheckpointManifest,
+      report: ObjectRef,
+    ) => CheckpointManifest = (manifest) => manifest,
+  ) => {
+    const part = await transcriptPart(0);
+    await commit(0, "attempt-a", [part]);
+    const report = await output(1, "# report\n", "out/report.md");
+    const published = await publish(1, "attempt-a", [part], (manifest) =>
+      edit({ ...manifest, outputs: [report] }, report),
+    );
+    await finalizeAs(published);
+    return { part, published, report };
+  };
+
+  test.each([
+    ["past its end with no deletion recorded", false],
+    ["that has no end, or none any more", undefined],
+    ["whose deletion is recorded", true],
+  ])(
+    "an output %s may be gone from the store: the session goes on from the same checkpoint, and saves",
+    async (_which, ended) => {
+      const { part, report } = await withReport();
+      if (ended !== undefined) session.state.ended.set(report.key, ended);
+      await objects.purge(versionOf(report));
+
+      for (const checkpoints of [service(), service({ unversioned: true })]) {
+        const plan = await checkpoints.getRestorePlan({ runtime, sessionId });
+        expect(plan).toMatchObject({ status: "ready", plan: { revision: 1 } });
+        expect(plan).not.toHaveProperty("plan.fallback");
+      }
+      // A worker that was not told names it again.
+      await finalizeAs(
+        await publish(2, "attempt-a", [part], (manifest) => ({
+          ...manifest,
+          outputs: [report],
+        })),
+      );
+      expect(
+        await service().getRestorePlan({ runtime, sessionId }),
+      ).toMatchObject({ status: "ready", plan: { revision: 2 } });
+    },
+  );
+
+  test("a file of the workspace gone from the store is damage still, one stored as an output too", async () => {
+    const { report } = await withReport((manifest, { key, ...rest }) => ({
+      ...manifest,
+      workspace: {
+        ...manifest.workspace,
+        untracked: [{ ...rest, key, path: "out/report.md" }],
+      },
+    }));
+    for (const ended of [undefined, false, true]) {
+      if (ended !== undefined) session.state.ended.set(report.key, ended);
+      await objects.purge(versionOf(report));
+      const plan = await service().getRestorePlan({ runtime, sessionId });
+      expect(plan).not.toMatchObject({ plan: { revision: 1 } });
+    }
+  });
+
+  test("a save that names an output of its own it did not store is refused", async () => {
+    const part = await transcriptPart(0);
+    const report = await output(0, "# report\n", "out/report.md");
+    const published = await publish(0, "attempt-a", [part], (manifest) => ({
+      ...manifest,
+      outputs: [report],
+    }));
+    await objects.purge(versionOf(report));
+    expect(
+      await service().verifyAttemptManifest({
+        checkpoint: published.checkpoint,
+        fence: fenceOf("attempt-a"),
+      }),
+    ).toMatchObject({ status: "rejected" });
+  });
+
+  test("no output of a session that is skipped is marked as deleted", async () => {
+    const { published, report } = await withReport();
+    session.state.ended.set(report.key, false);
+    await objects.purge(published.versions[0] as never);
+
+    expect(
+      await collector().collectSession(sessionId, { dryRun: false }),
+    ).toMatchObject({ status: "skipped" });
+    expect(session.state.ended.get(report.key)).toBe(false);
+    expect(session.state.purgedOutputs).toEqual([]);
+    expect(await present(versionOf(report))).toBe(true);
+  });
+
+  test("an output is recorded as gone only once it is, and a pass cut short is made good by the next", async () => {
+    const { report } = await withReport();
+    session.state.ended.set(report.key, false);
+    const purge = objects.purge;
+    objects.purge = () => Promise.reject(new Error("store unreachable"));
+    await expect(
+      collector().collectSession(sessionId, { dryRun: false }),
+    ).rejects.toThrow("store unreachable");
+    expect(session.state.ended.get(report.key)).toBe(true);
+    expect(session.state.purgedOutputs).toEqual([]);
+
+    objects.purge = purge;
+    await collector().collectSession(sessionId, { dryRun: false });
+    expect(await present(versionOf(report))).toBe(false);
+    expect(session.state.purgedOutputs).toEqual([report.key]);
+  });
+
   test("a kept checkpoint keeps the outputs it names, its own and those inherited from a collected revision", async () => {
     const part = await transcriptPart(0);
-    // Uploaded into the directory the next `publish` writes its manifest to.
-    const output = async (revision: number, body: string, path: string) => {
-      const manifestRef = manifestRefFor(
-        sessionId,
-        revision,
-        "attempt-a",
-        (publishes + 1).toString(16).padStart(32, "0"),
-      );
-      const bytes = encode(body);
-      return {
-        ...(await upload(
-          `${manifestRef.slice(0, manifestRef.lastIndexOf("/") + 1)}outputs/${sha256(bytes)}`,
-          bytes,
-        )),
-        path,
-      };
-    };
-    const finalizeAs = async (published: Awaited<ReturnType<typeof publish>>) =>
-      expect(
-        await finalizeCheckpoint(service(), session.commit, {
-          checkpoint: published.checkpoint,
-          fence: fenceOf("attempt-a"),
-          now: new Date(),
-          sessionId,
-          turnId: null,
-        }),
-      ).toMatchObject({ outcome: "committed" });
-
     const report = await output(0, "# report\n", "out/report.md");
     const draft = await output(0, "draft\n", "out/draft.md");
     const revision0 = await publish(0, "attempt-a", [part], (manifest) => ({

@@ -1,5 +1,9 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { SLACK_CHANNEL_THREAD_TS, scopesForRole } from "@werft-ai/contracts";
+import {
+  SLACK_CHANNEL_THREAD_TS,
+  SLACK_INBOUND_EVENT_TYPES,
+  scopesForRole,
+} from "@werft-ai/contracts";
 import type {
   SurfaceBindingRecord,
   SurfacePersonKind,
@@ -454,6 +458,36 @@ describe("Slack events service", () => {
     await w.service.receive(w.signed(w.event(MENTION, { eventId: "Ev0B" })));
     expect((await events())?.checked_at).toBe(NOW.toISOString());
   });
+
+  test.each([...SLACK_INBOUND_EVENT_TYPES, "an_event_not_known_here"])(
+    "the first event verifies the app, signed alone: %s",
+    async (type) => {
+      const w = world();
+      await w.install();
+      const state = async () =>
+        (await w.apps.store.find(WORKSPACE, APP_ROW))?.events?.state;
+      await w.apps.store.registerEventsUrl(
+        WORKSPACE,
+        APP_ROW,
+        "https://werft.example.test/events",
+        NOW.toISOString(),
+      );
+      const body = w.event(
+        type === "user_change" || type === "team_join"
+          ? slackUserEvent(type, "U0PERSON", {
+              teamId: TEAM,
+              email: `person-${crypto.randomUUID()}@example.test`,
+            })
+          : { ...MENTION, type },
+      );
+      await w.service.receive(
+        w.signed(body, { secret: fakeSlackValue("wrong") }),
+      );
+      expect(await state()).toBe("pending");
+      await w.service.receive(w.signed(body));
+      expect(await state()).toBe("verified");
+    },
+  );
 
   test("each signed request marks when the app was last reached, at most once a minute, and never moves its state", async () => {
     const w = world();

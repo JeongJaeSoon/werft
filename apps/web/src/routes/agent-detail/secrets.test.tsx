@@ -411,6 +411,20 @@ describe("[보안] an agent's secrets", () => {
     },
   );
 
+  test("[보안] a blocked address whose refusals are not the reader's to see says an owner is to be asked, with no button", async () => {
+    open([VENDOR], {
+      [`GET ${REFUSED}`]: () => apiError(403, "FORBIDDEN", "role"),
+      [`GET ${ASKED}`]: () => apiError(403, "FORBIDDEN", "role"),
+    });
+    await waitFor(async () =>
+      expect((await rows())[0]?.textContent).toContain(
+        "허용 요청은 워크스페이스 멤버만 보냅니다. 오너에게 부탁하세요.",
+      ),
+    );
+    const [row] = await rows();
+    expect(button(row, "api.vendor.example:443 허용 요청")).toBeNull();
+  });
+
   test("a blocked address refused before can be asked for, however old the refusal, and then says it was", async () => {
     let asked: unknown[] = [];
     open([VENDOR], {
@@ -516,6 +530,19 @@ describe("[보안] an agent's secrets", () => {
     expect(lines[2]).toContain("sentry-deploy.example.com:443비밀 값과 함께");
     expect(lines[2]).toContain("붙는 비밀 값: SENTRY_TOKEN");
     expect(lines[3]).toContain("report.example.com:443비밀 값과 함께");
+  });
+
+  test("[보안] requests the server refuses are not a list with nothing in it, nor a file", async () => {
+    open(
+      [HOOK],
+      { [`GET ${AGENT_LOG}`]: () => apiError(403, "FORBIDDEN", "role") },
+      memberMe(),
+      undefined,
+      `${TAB}#con-secret-log`,
+    );
+    await screen.findByText(/워크스페이스 멤버만 볼 수 있습니다/);
+    expect(screen.queryByText("볼 수 있는 요청 기록이 없습니다.")).toBeNull();
+    expect(screen.queryByRole("link", { name: "CSV 내려받기" })).toBeNull();
   });
 
   test("the requests are this agent's, without an agent column", async () => {

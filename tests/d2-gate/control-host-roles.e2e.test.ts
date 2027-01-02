@@ -452,6 +452,8 @@ describe.skipIf(env === null)("control host roles", () => {
         `werft.installation=${env.installation}`,
         "--network",
         env.network,
+        "--network",
+        `${env.project}_postgres`,
         "--user",
         "0:0",
         ...vars.flatMap((v) => ["-e", v]),

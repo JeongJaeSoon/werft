@@ -240,10 +240,15 @@ async function sourceSession(
 /** One fork, handed out until a pass ends it. */
 function forkQueue(fork: SessionForkCopy) {
   const outcomes: SessionForkCopyOutcome[] = [];
+  const ended = new Map<string, boolean>();
   return {
+    ended,
     outcomes,
     store: {
       leavesOut: PARTS_NOT_FORKED,
+      async endedOutputs() {
+        return new Map(ended);
+      },
       async nextToCopy() {
         const last = outcomes.at(-1);
         return last === undefined || last.status === "pending" ? fork : null;
@@ -362,7 +367,9 @@ describe("a checkpoint copied for a fork", () => {
     expect(checkpoint.runtime).toEqual(runtime);
     expect(checkpoint.outputs).toEqual(
       (manifest.outputs ?? []).flatMap((output) =>
-        "omitted" in output ? [] : [{ key: output.key, bytes: output.bytes }],
+        "omitted" in output
+          ? []
+          : [{ key: output.key, bytes: output.bytes, paths: [output.path] }],
       ),
     );
     expect(
@@ -593,6 +600,33 @@ describe("a checkpoint copied for a fork", () => {
     expect(again).toEqual(first);
   });
 
+  test.each([
+    ["past its end", "ended"],
+    ["gone from the store, with no end known", "gone"],
+  ])("copies all but an output %s", async (_which, state) => {
+    const source = await sourceSession();
+    const { fork, objects } = source;
+    const [output] = codec.decode(
+      (await objects.get(fork.source.manifestRef)) as Uint8Array,
+    ).outputs as unknown as [{ key: string; version: string }];
+    const queue = forkQueue(fork);
+    if (state === "gone") await objects.purge(output);
+    else queue.ended.set(output.key, false);
+
+    const pass = await createSessionForkCopier({
+      codecs,
+      digestParts,
+      objects,
+      store: queue.store,
+    }).pass({ budgetMs: 60_000 });
+
+    expect(pass?.error).toBeUndefined();
+    expect(pass?.outcome).toMatchObject({
+      status: "copied",
+      checkpoint: { outputs: [], takenOutputs: [] },
+    });
+  });
+
   test("fails, holding nothing, when a version the source checkpoint named is gone", async () => {
     const source = await sourceSession();
     const { fork, objects } = source;
@@ -714,6 +748,10 @@ describe("what a failed fork's copy left", () => {
           return 0;
         },
         async markPurged() {},
+        async endOutputs() {
+          return new Set<string>();
+        },
+        async outputsPurged() {},
         async readCollectionFences() {
           return null;
         },

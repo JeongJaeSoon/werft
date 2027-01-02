@@ -24,6 +24,8 @@ services:
       DD_CONTAINER_EXCLUDE: "name:datadog-agent"
       DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED: "false"
       DD_TAGS: version:${DD_VERSION:?DD_VERSION must name the release version}
+    # It asks the services for their health, and postgres for its figures.
+    networks: [default, postgres]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro

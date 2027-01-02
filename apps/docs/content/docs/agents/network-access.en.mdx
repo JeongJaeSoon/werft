@@ -98,6 +98,8 @@ Agent managers can also ask under **Website access > Access log** on the agent's
 
 Reached and refused addresses are kept in the **Access log**. Owners see all of them under **Workspace settings > Runtime > Website access**. Agent managers and team members see an agent's own on its **Website access** page. API keys cannot read them.
 
+Slack guests and people from another organization cannot see the access log or the requests, and cannot ask, even as an agent manager or a team member. A workspace owner sees both and decides requests even if their Slack account is a guest's. Refused addresses under a session's answers stay hidden from a guest or a person from another organization, an owner included.
+
 The log keeps only the host, the port, and why and by which method a call was refused, never the path, query or body. It is not deleted when the audit log's shown period ends. Model calls and MCP tool calls are recorded elsewhere.
 
 ### Fields of a refused row [#refused-fields]

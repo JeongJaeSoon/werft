@@ -255,9 +255,10 @@ export const INSTALLATION_CONFIG = installationSettings({
     applies: "next_run",
   },
   /**
-   * Days a session goes unused before it is gone: told seven days before,
-   * hidden then, and purged seven days after unless an owner restores it.
-   * 0 tells and hides none; sessions already hidden are still purged.
+   * Days a session goes unused before its deletion is booked: its thread is
+   * told then, and it is purged seven days after unless that is called off. A
+   * booking 0 or a longer period would not make is let go, unless its purge
+   * has begun.
    */
   session_cleanup_after_days: {
     schema: settingSchema("session_cleanup_after_days"),

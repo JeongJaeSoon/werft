@@ -24,6 +24,7 @@ import {
   installationConfigSection,
   mcpServersSection,
   memoryCeilingSection,
+  outputRetentionSection,
   repositoriesSection,
   workspaceSettingsSection,
 } from "@werft-ai/db";
@@ -74,6 +75,7 @@ export const SETTING_SECTIONS: readonly SettingSection<Database>[] = [
   apiConnectionsSection,
   egressSection,
   workspaceSettingsSection,
+  outputRetentionSection,
   achievementJudgeSection,
   memoryCeilingSection,
   githubCeilingSection,

@@ -341,11 +341,9 @@ export function createSlackChannelMembers(deps: {
       if (deps.storageUnavailable?.(error)) throw error;
       return "failed";
     }
-    if (subject === null) {
-      warnUnconfirmed(input, "no_slack_link");
-      return "no_slack_link";
-    }
-    return subject;
+    // Not warned of: it is how the person is set up, and each list they open
+    // would say it again.
+    return subject ?? "no_slack_link";
   }
 
   async function membershipRead(

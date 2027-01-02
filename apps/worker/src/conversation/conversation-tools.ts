@@ -450,7 +450,10 @@ export const CHANNEL_READ_INPUT_SCHEMAS: Record<
   },
 };
 
-type HeldTurn = Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">;
+type HeldTurn = Pick<
+  ConversationRuntimeTurn,
+  "turn_id" | "lease_id" | "answer_expected"
+>;
 
 const wrongField = (field: string, message: string): ToolAnswer =>
   failed(wrongInputError([{ path: [field], message }]));
@@ -479,6 +482,21 @@ const unanswered = (
 
 // How often a turn is asked to say in its own words what a search found.
 const COPY_REWRITES = 2;
+
+// Words a model fills `reason` with that say no reason, without their spaces
+// and marks.
+const FILLER_REASONS = new Set(
+  "placeholder reason noreason noreply none null na nil todo tbd test string text empty undefined 이유 이유없음 없음 해당없음 무응답 답하지않음 理由 理由なし なし 該当なし 返信なし 返信しない".split(
+    " ",
+  ),
+);
+const saysNoReason = (reason: string) => {
+  const words = reason.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return words.length < 2 || FILLER_REASONS.has(words);
+};
+// From this length on, what was written outside a decision tool is an answer
+// and not a remark that none is needed.
+const DRAFT_CHARS = 200;
 
 /** Every string of a JSON value, a line each; a text not JSON, as it is. */
 function wordsOf(json: string): string {
@@ -519,6 +537,13 @@ export class ConversationTools {
     string,
     { found: string[]; said: string[]; copies: number }
   >();
+  // By session, while a turn with a person waiting holds it: what its engine
+  // wrote outside its tools, whether it was asked again for its decision, and
+  // whether it left the person unanswered all the same.
+  private readonly waitedOn = new Map<
+    string,
+    { draft: string; askedAgain: boolean; unanswered: boolean }
+  >();
 
   constructor(
     private readonly source: Pick<
@@ -539,6 +564,13 @@ export class ConversationTools {
   hold(key: string, turn: HeldTurn, said: string[] = []): void {
     this.held.set(key, { turn_id: turn.turn_id, lease_id: turn.lease_id });
     this.told.set(key, { found: [], said, copies: 0 });
+    if (turn.answer_expected) {
+      this.waitedOn.set(key, {
+        draft: "",
+        askedAgain: false,
+        unanswered: false,
+      });
+    }
     this.decided.delete(key);
     this.readFor.delete(turn.turn_id);
   }
@@ -548,9 +580,36 @@ export class ConversationTools {
     if (turn !== undefined) this.readFor.delete(turn.turn_id);
     this.held.delete(key);
     this.told.delete(key);
+    this.waitedOn.delete(key);
     this.decided.delete(key);
     this.channelAsked.delete(key);
     this.reporting.delete(key);
+  }
+
+  /** The engine of `key` wrote `text` outside its tools: it reaches nobody. */
+  wrote(key: string, text: string): void {
+    const waited = this.waitedOn.get(key);
+    if (waited !== undefined) waited.draft += text;
+  }
+
+  /**
+   * Whether the running turn on `key` may be asked again for its decision,
+   * which it is once; of a turn no person waits on, always.
+   */
+  askAgain(key: string): boolean {
+    const waited = this.waitedOn.get(key);
+    if (waited === undefined) return true;
+    if (waited.askedAgain) {
+      waited.unanswered = true;
+      return false;
+    }
+    waited.askedAgain = true;
+    return true;
+  }
+
+  /** Whether the running turn on `key`, asked again, left its person waiting. */
+  unanswered(key: string): boolean {
+    return this.waitedOn.get(key)?.unanswered === true;
   }
 
   /**
@@ -919,6 +978,17 @@ export class ConversationTools {
     });
     if (!parsed.success) return failed(wrongInputError(parsed.error.issues));
     let decision = parsed.data;
+    const waited = this.waitedOn.get(key);
+    if (
+      waited !== undefined &&
+      tool === "no_reply" &&
+      (saysNoReason(decision.reason) ||
+        waited.draft.trim().length >= (waited.askedAgain ? DRAFT_CHARS : 1))
+    ) {
+      return this.askAgain(key)
+        ? failed(agentError("ANSWER_EXPECTED"))
+        : { text: "The turn ends here.", isError: false };
+    }
     const told = this.told.get(key);
     const copies = (said: string) =>
       told !== undefined && copiesMessage(said, told.found, told.said);

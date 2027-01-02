@@ -223,7 +223,7 @@ integration("audit log reader on PostgreSQL", () => {
     ]);
   });
 
-  test("a turn's summary of MCP refusals past its cap says so; every other receipt reads no reason", async () => {
+  test("a turn's summary of MCP refusals past its cap says so; no other receipt's result is read for a reason", async () => {
     const ownerId = await workspace();
     const refusal = (at: string, operation: string, reason: string) =>
       receipt(ownerId, at, {

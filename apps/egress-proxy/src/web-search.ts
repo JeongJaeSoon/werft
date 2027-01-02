@@ -1,5 +1,7 @@
+import { isUtf8 } from "node:buffer";
 import type { EgressDenial } from "./denial-report.ts";
 import { outsideLimits, type RequestLimits } from "./granted-request.ts";
+import { isWebSearchTool, keepFacts, readRequest } from "./request-facts.ts";
 
 /**
  * A model call grant's hold on the web search server tool: refused while
@@ -54,17 +56,6 @@ export function webSearchHoldOf(
   return null;
 }
 
-const WEB_SEARCH_TOOL = /^web_search_/;
-
-function isWebSearchTool(tool: unknown): tool is Record<string, unknown> {
-  return (
-    typeof tool === "object" &&
-    tool !== null &&
-    typeof (tool as { type?: unknown }).type === "string" &&
-    WEB_SEARCH_TOOL.test((tool as { type: string }).type)
-  );
-}
-
 function stringsOf(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((one): one is string => typeof one === "string")
@@ -88,21 +79,12 @@ export function heldWebSearch(
   const unread = "off" in hold ? "refused" : "unchanged";
   const encoding = contentEncoding?.trim().toLowerCase() ?? "";
   if (encoding !== "" && encoding !== "identity") return unread;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
-  } catch {
-    return unread;
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return unread;
-  }
-  const tools = (parsed as { tools?: unknown }).tools;
-  if (!Array.isArray(tools) || !tools.some(isWebSearchTool)) {
-    return "unchanged";
-  }
+  const { facts, request } = readRequest(body);
+  if (!facts.isObject || !isUtf8(body)) return unread;
+  if (!facts.searches) return "unchanged";
   if ("off" in hold) return "refused";
-  const held = tools.map((tool) => {
+  const asked = request() as { tools: unknown[] };
+  const held = asked.tools.map((tool) => {
     if (!isWebSearchTool(tool)) return tool;
     const { allowed_domains, blocked_domains, ...rest } = tool;
     if ("allowedDomains" in hold) {
@@ -120,9 +102,10 @@ export function heldWebSearch(
       ],
     };
   });
-  return new TextEncoder().encode(
-    JSON.stringify({ ...(parsed as object), tools: held }),
-  );
+  const going = { ...asked, tools: held };
+  const sent = new TextEncoder().encode(JSON.stringify(going));
+  keepFacts(sent, going);
+  return sent;
 }
 
 export const WEB_SEARCH_OFF_REPLY =
@@ -189,6 +172,9 @@ export async function grantedCall(
   contentEncoding: string | null = null,
 ): Promise<GrantRefusal | Uint8Array | null> {
   const fields = { ...grant.logFields, path: route.path };
+  // Before the limits: a domain list takes the request itself, which only
+  // the body's first read has at hand.
+  const held = await heldCall(grant, route.purpose, whole, contentEncoding);
   const limits = grant.requestLimits;
   if (limits !== undefined) {
     const read = whole === null ? null : await whole;
@@ -206,7 +192,6 @@ export async function grantedCall(
       };
     }
   }
-  const held = await heldCall(grant, route.purpose, whole, contentEncoding);
   if (held !== "refused") return held;
   return {
     reply: WEB_SEARCH_OFF_REPLY,

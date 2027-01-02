@@ -49,7 +49,7 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 
 ## Web で決めるセッションルール [#웹에서-정하는-실행-한도]
 
-オーナーがコンソールの **ワークスペース設定 > 実行環境 > セッションルール**で決めます。ほかの画面で決めるものは、その行に画面を書いています。設置全体に一つです。**使っていないセッションの削除**の期間は、プライマリーオーナーだけが変えます。保存すると API はすぐに、他の replica とループ役割は `10` 秒以内に、整理の作業は次の実行から従います。
+オーナーがコンソールの **ワークスペース設定 > 実行環境 > セッションルール**で決めます。ほかの画面で決めるものは、その行に画面を書いています。設置全体に一つで、**成果物の保存期間**だけはワークスペースごとです。**使っていないセッションの削除**と**成果物の保存期間**は、プライマリーオーナーだけが変えます。保存すると API はすぐに、他の replica とループ役割は `10` 秒以内に、整理の作業は次の実行から従います。
 
 | 設定（キー） | 既定値 | 範囲・単位 | 超過・ブロック時の動作 |
 | --- | --- | --- | --- |
@@ -71,6 +71,7 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 | 終了したセッションの Slack 連携を解除（`slack_close_links`） | `true` | `true`・`false` | **接続 > Slack** で決める。`true` は自然に終わったセッションのスレッドの接続を切る。人が終了したセッションの接続は、この設定に関係なく切れる |
 | 監査ログのコピー（`audit_export_enabled`） | `false` | `true`・`false` | セッションルールではなく**監査ログ > 記録の保管**で決めます。`true` なら監査行を checkpoint bucket にコピー（[監査記録のコピー](/run-server/self-hosting/reference/storage#감사-기록의-사본)）。object store をオフにした設置ではオンにできません |
 | 使っていないセッションの削除（`session_cleanup_after_days`、変更はプライマリオーナーのみ） | `0`（オフ） | `0`（オフ）または `30`–`3650` 日 | 削除予定と通知 → `7` 日後に削除（[使っていないセッションの削除](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)） |
+| 成果物の保存期間（`output_retention_days`、ワークスペースごとにプライマリオーナーが決める） | `null`（削除しない） | `null`、`7`、`30`、`90` 日 | その後に集まった成果物を、期間が過ぎたら削除（[成果物の保存期間](/run-server/self-hosting/reference/storage#결과물-보존-기간)） |
 | 停止中のセッションの作業スペース保管期間（`workspace_stopped_ttl_sec`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 経過後に scheduler が workspace 回収（[ストレージ](/run-server/self-hosting/reference/storage)） |
 | 一時停止中のセッションの作業スペース保管期間（`workspace_paused_ttl_sec`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 復元可能な `paused` セッションの workspace 回収 |
 | 待機中のセッションの作業スペース保管期間（`workspace_detached_ttl_sec`） | `86400`（`1` 日） | `0`–`315360000` 秒 | worker が離れた開いたセッションのうち、最後のターンまで checkpoint が覆っているものの workspace 回収 |
@@ -115,6 +116,7 @@ scheduler が worker コンテナを作るときに読みます。user、パス�
 - **worker イメージ**: `WORKER_IMAGE` と `WORKER_IMAGE_RUNTIME` を対で書き、直前のイメージは `WORKER_IMAGE_PREVIOUS` と `WORKER_IMAGE_PREVIOUS_RUNTIME` に書きます。代わりに JSON 配列 `WORKER_IMAGES` を使えますが、併用はしません。配列には、エンジンごとに撤回していないイメージを `2` 件まで、`released_at` が新しいものから書きます。
 - **脆弱なイメージ**: 一覧から外さず `"retracted": true` を書きます。動いている worker が期限内に入れ替わります。続けられないセッションは `RESTORE_FAILED`（`runtime_retired`）か `NO_WORKER_IMAGE` で止まります。
 - **書いた runtime とイメージが違うと** `LAUNCH_FAILED`（`worker_image_mismatch`）で拒否します。自分でビルドしたイメージの値は下のコマンドで読みます。
+- **runtime を書かなければ**、Werft が続けられることを確認した前のエンジンのセッションも続きます。書いた場合は、その値の `restorableRuntimes` にある前のエンジンだけが続きます。リリースの値にはこの一覧が入っていて、下のコマンドの出力にはありません。
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \
@@ -237,6 +239,7 @@ Werft が自分で遮断するのは、自身の構成要素のアドレスだ�
 | `DATABASE_URL` | migrate, upgrade-check | 必須。表の所有者のrole |
 | `APP_DATABASE_URL` | api, scheduler, reconciler, slack, GC, metrics, archive, purge, cut-turn hook（それぞれの `DATABASE_URL` として）、migrate（パスワード） | 必須。role `werft_app`（[DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)） |
 | `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | 最小 `32` 文字の同一シークレット。Compose ファイルのローカルスタック用既定値だと api は起動を拒否します（`INSTALLATION_PROFILE=test` は例外） |
+| `EGRESS_AUTHORIZER_TOKEN_PREVIOUS` | api | 任意。[トークンを変える間](/run-server/self-hosting/recover#proxy-token)だけ置く前の値。長さと既定値の規則は上と同じです |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive | `secrets.objectStoreKeys: true` 時のみ（`false` は IRSA） |
 | `PLATFORM_SECRET_KEY` / `PLATFORM_SECRET_KEY_FILE` | api, slack | 必須 `64` 文字 hex master key（両方指定時は一致必須） |
 

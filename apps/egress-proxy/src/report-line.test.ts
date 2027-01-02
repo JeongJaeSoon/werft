@@ -272,15 +272,17 @@ describe("createReportLine", () => {
 
   test("stop names what is still in line", async () => {
     const logged: string[] = [];
-    const report = createReportLine<string>({
-      kind: "package hold",
-      logger: createProxyLogger("warn", (line) => logged.push(line)),
-      fieldsOf: (name) => ({ name }),
-      sentAtOnce: 1,
-      send: () => new Promise<Response>(() => {}),
-    });
-    report.stop();
+    const line = () =>
+      createReportLine<string>({
+        kind: "package hold",
+        logger: createProxyLogger("warn", (line) => logged.push(line)),
+        fieldsOf: (name) => ({ name }),
+        sentAtOnce: 1,
+        send: () => new Promise<Response>(() => {}),
+      });
+    line().stop();
     expect(logged).toEqual([]);
+    const report = line();
     for (const name of ["a", "b", "c"]) report(name);
     report.stop();
     expect(
@@ -291,8 +293,27 @@ describe("createReportLine", () => {
     ).toEqual([
       {
         message: "Reports left in line at shutdown",
-        fields: { kind: "package hold", waiting: 2, sending: 1 },
+        fields: { kind: "package hold", waiting: 2, sending: 1, dropped: 3 },
       },
     ]);
+  });
+
+  test("a wait for the line to settle ends in its time though nothing answers, and a stopped line sends no more", async () => {
+    const answers: Array<(response: Response) => void> = [];
+    const report = createReportLine<string>({
+      kind: "model call",
+      logger: createProxyLogger("error", () => undefined),
+      fieldsOf: (name) => ({ name }),
+      sentAtOnce: 1,
+      send: () => new Promise((resolve) => answers.push(resolve)),
+    });
+    for (const name of ["a", "b"]) report(name);
+    const began = performance.now();
+    await report.settled(50);
+    expect(performance.now() - began).toBeGreaterThanOrEqual(45);
+    report.stop();
+    answers[0]?.(new Response(null, { status: 204 }));
+    await report.settled();
+    expect(answers.length).toBe(1);
   });
 });

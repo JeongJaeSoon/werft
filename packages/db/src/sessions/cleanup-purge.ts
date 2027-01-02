@@ -121,6 +121,7 @@ export const PURGED_BY = {
   session_share_targets: "cascade",
   turn_continuations: "here",
   checkpoint_outputs: "session_id",
+  checkpoint_output_expiries: "session_id",
   checkpoint_output_objects: "cascade",
   checkpoints: "checkpoints",
   checkpoint_restore_check: "checkpoints",

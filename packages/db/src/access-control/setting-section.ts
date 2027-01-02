@@ -45,9 +45,11 @@ function written(receipt: string | null): string {
   return receipt;
 }
 
-/** The achievement judge is `sessions`' to write. */
+/** The achievement judge and the outputs' retention are `sessions`' to write. */
 const workspaceIds = movable(WORKSPACE_SETTINGS).filter(
-  (id) => id !== WORKSPACE_SETTINGS.achievement_judge.id,
+  (id) =>
+    id !== WORKSPACE_SETTINGS.achievement_judge.id &&
+    id !== WORKSPACE_SETTINGS.output_retention_days.id,
 );
 
 export const workspaceSettingsSection: SettingValueSection<Database> = {

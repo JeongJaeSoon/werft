@@ -2596,6 +2596,7 @@ describe("WorkerGateway", () => {
           protocolCalls.push(input);
           return {
             status: "ready",
+            endedOutputs: ["e".repeat(64)],
             request: {
               manifestRef:
                 "sessions/s/checkpoints/0000000004/att_1/manifest.json",
@@ -2625,6 +2626,7 @@ describe("WorkerGateway", () => {
       checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
       leave_out_remote: true,
       takes_cause: true,
+      ended_outputs: ["e".repeat(64)],
     });
     // The pointer the protocol sees is the one the fenced read returned.
     expect(protocolCalls).toEqual([

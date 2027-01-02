@@ -2432,6 +2432,26 @@ describe.skipIf(!existsSync("/proc/self/fd"))("files under out/", () => {
       outputs_inherited: 3,
       outputs_uploads: 0,
     });
+
+    // Past its end, a file still there is saved anew; the others are not.
+    const request = h.gateway.requestCheckpoint.bind(h.gateway);
+    h.gateway.requestCheckpoint = async (input) => {
+      const answer = await request(input);
+      return answer.status === "ready"
+        ? { ...answer, ended_outputs: [sha256(report)] }
+        : answer;
+    };
+    h.gateway.checkpointRevision = second.ref.revision;
+    const third = await manifestOf(await h.port.capture(ready, turn));
+    const keysOf = ({ manifest }: typeof first) =>
+      (manifest.outputs ?? []).map((output) =>
+        "key" in output ? output.key : null,
+      );
+    const anew = `${third.directory}outputs/${sha256(report)}`;
+    expect(keysOf(third)).toEqual([anew, anew, ...keysOf(first).slice(2)]);
+    expect(writes.filter((key) => key.includes("/outputs/")).slice(2)).toEqual([
+      anew,
+    ]);
   });
 
   test("outputs past the objects the manifest has left are dropped, not the checkpoint", async () => {

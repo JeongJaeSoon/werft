@@ -508,6 +508,10 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
           250)`);
   }
   await db.execute(sql`
+    INSERT INTO checkpoint_output_expiries (session_id, object_key,
+      path_sha256, expires_at)
+    VALUES (${id}, ${`sessions/${sessionId}/out/a.txt`}, 'path', now())`);
+  await db.execute(sql`
     INSERT INTO checkpoint_restore_check (session_id, revision,
       manifest_sha256, candidates_digest, image_digest, image_runtime,
       outcome)

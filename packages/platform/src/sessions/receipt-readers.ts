@@ -557,6 +557,7 @@ export const RECEIPT_READERS: Record<ReceiptOperation, Readers> = {
     { workspace: may("audit_slack_text.manage") },
     "set_audit_slack_text",
   ),
+  ...read({ workspace: may("session_cleanup.manage") }, "set_output_retention"),
   // The primary owner's alone, as what is of a person who left.
   ...read({ user: may("audit_retention.manage") }, "delete_departed_memory"),
 

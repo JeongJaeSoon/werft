@@ -56,7 +56,9 @@ test("the credential routes are given the model calls' reporter, and stopping wa
   const drained = stopped.findIndex((one) =>
     one.startsWith("await drainThenStop("),
   );
-  const told = stopped.indexOf("await modelCalls.settled();");
+  const told = stopped.indexOf(
+    "await modelCalls.settled(MODEL_CALLS_CLOSE_MS);",
+  );
   expect(drained).toBeGreaterThanOrEqual(0);
   expect(told).toBeGreaterThan(drained);
   expect(stopped.indexOf("modelCalls.stop();")).toBeGreaterThan(told);

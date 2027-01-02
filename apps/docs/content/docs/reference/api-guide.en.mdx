@@ -636,10 +636,10 @@ scripts/local.sh down
 ```
 */}
 
-- Each item has `path`, `bytes` and `sha256`. A file left out for its size has `omitted: "too_large"`.
+- Each item has `path`, `bytes` and `sha256`. A file left out for its size has `omitted: "too_large"`. A file whose [retention period](/run-server/self-hosting/reference/storage#결과물-보존-기간) is over has `expired: true` and a `null` `sha256`, and downloading it gets `404`.
 - Compare the file's `sha256` with the list to know you got all of it.
 - If a download breaks off, start it again from the beginning.
-- `409 CHECKPOINT_UNAVAILABLE`: there is no saved state to read.
+- `409 CHECKPOINT_UNAVAILABLE`: there is no saved state to read, or the file is not in the object store. The `message` says which.
 - Files requested in a message that was deleted in Slack are not listed, and downloading one gets `404`. `withheld` says why ([When a message is deleted](/integrations/slack-data#근거가-된-글이-지워지면)).
 
 To get only the files handed over with an answer, take the `id` from `sent_files` in the [turn](/reference/http-api/messages-and-turns/getSessionTurn) and call [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile). Files a person attached are in `files`.

@@ -167,6 +167,7 @@ import {
   OUTPUT_DIRECTORY,
   type OutputIndex,
   type OutputLimits,
+  reusableOutputs,
 } from "./workspace-outputs.ts";
 import { reportReuseDeclined, resumeSealedVolume } from "./workspace-reuse.ts";
 
@@ -1656,11 +1657,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       bound.committed?.revision === request.revision - 1
         ? bound.committed
         : undefined;
-    const earlierOutputs = new Map(
-      parent?.outputs
-        .filter((ref) => ref.version !== undefined)
-        .map((ref) => [ref.sha256, ref]),
-    );
+    const earlierOutputs = reusableOutputs(parent, request.ended_outputs);
     const uploadedOutputs = new Map<string, ObjectRef>();
     let outputsInherited = 0;
     // A workspace without out/ publishes and logs exactly what it did before.

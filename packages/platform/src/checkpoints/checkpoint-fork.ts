@@ -3,6 +3,7 @@ import {
   type CheckpointCodec,
   type CheckpointManifest,
   type CheckpointObjectStore,
+  type CheckpointOutput,
   ignoredPathsKey,
   type ObjectRef,
   storedOutputs,
@@ -187,7 +188,7 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
       manifestSha256: sha256(stored.bytes),
       manifestVersion: stored.version,
       model: fork.source.model,
-      outputs: checkpointOutputObjects(manifest.outputs),
+      outputs: [...checkpointOutputObjects(manifest.outputs)],
       outputsDigest: checkpointOutputsDigest(manifest.outputs),
       takenOutputs: changedOutputs([], manifest.outputs ?? []),
       runtime: manifest.runtime,
@@ -239,14 +240,23 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
     if (bytes === undefined) {
       return failed("source_missing", `${source.manifestRef} is gone`);
     }
-    const manifest =
+    const named =
       sha256(bytes) === source.manifestSha256 ? decode(bytes) : undefined;
-    if (manifest === undefined || manifest.sessionId !== source.sessionId) {
+    if (named === undefined || named.sessionId !== source.sessionId) {
       return failed(
         "source_damaged",
         `${source.manifestRef} is not the manifest the source pointer recorded`,
       );
     }
+    const ended = await store.endedOutputs(source.sessionId);
+    const { outputs: listed = [], ...rest } = named;
+    const outputs = listed.filter(
+      (output) => "omitted" in output || !ended.has(output.key),
+    );
+    const manifest: CheckpointManifest = { ...rest, outputs };
+    const outputRefs = new Set<ObjectRef>(storedOutputs(outputs));
+    const missing = (key: string) => failed("source_missing", `${key} is gone`);
+    const tokenOf = (ref: ObjectRef) => JSON.stringify([ref.key, ref.version]);
     type Wanted = {
       key: string;
       ref: ObjectRef;
@@ -256,7 +266,7 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
     const wanted = new Map<string, Wanted>();
     const claims = new Map<string, number>();
     for (const ref of everyRef(manifest)) {
-      const token = JSON.stringify([ref.key, ref.version]);
+      const token = tokenOf(ref);
       if (wanted.has(token)) continue;
       const key = forkedKey(source.sessionId, fork.id, ref.key);
       if (key === undefined || ref.version === undefined) {
@@ -275,8 +285,10 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
         { bytes: ref.bytes, key: ref.key, version },
         key,
       );
-      if (made === undefined) seen.gone = ref.key;
-      else copies.set(token, { key, version: made });
+      if (made !== undefined) copies.set(token, { key, version: made });
+      // The new session starts without an output that is not in the store,
+      // as it restores without one.
+      else if (!outputRefs.has(ref)) seen.gone = ref.key;
     };
     // What is not there yet, for as long as the pass has. A key two source
     // versions share is copied every time: its copy there may be the other's.
@@ -285,9 +297,7 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
       seen.late ||= now() > deadline;
       if (!seen.late) await copyOf(want);
     });
-    if (seen.gone !== undefined) {
-      return failed("source_missing", `${seen.gone} is gone`);
-    }
+    if (seen.gone !== undefined) return missing(seen.gone);
     if (seen.late) return { status: "pending" };
     // Every object is there: the versions of the copies earlier passes made.
     // Not cut by the pass's time, which would start it over each pass; what
@@ -305,9 +315,7 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
         }
       },
     );
-    if (seen.gone !== undefined) {
-      return failed("source_missing", `${seen.gone} is gone`);
-    }
+    if (seen.gone !== undefined) return missing(seen.gone);
     // Beside the manifest and named by no version: what .gitignore kept out.
     const ignored = ignoredPathsKey(source.manifestRef);
     const ignoredHead = await objects.head(ignored);
@@ -326,8 +334,15 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
     }
     const moved = <T extends ObjectRef>(ref: T): T => ({
       ...ref,
-      ...copies.get(JSON.stringify([ref.key, ref.version])),
+      ...copies.get(tokenOf(ref)),
     });
+    const carried = outputs.flatMap<CheckpointOutput>((output) =>
+      "omitted" in output
+        ? [output]
+        : copies.has(tokenOf(output))
+          ? [moved(output)]
+          : [],
+    );
     const revision = (value: TranscriptRevision): TranscriptRevision => {
       const parts = value.parts.map(moved);
       return { ...value, parts, sha256: digestParts(parts) };
@@ -335,18 +350,15 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
     const codec = own(codecs, manifest.engine) as CheckpointCodec;
     const kept = Object.fromEntries(
       Object.entries(manifest).filter(
-        ([part]) => !deps.store.leavesOut.some((left) => left === part),
+        ([part]) =>
+          part !== "outputs" &&
+          !deps.store.leavesOut.some((left) => left === part),
       ),
     ) as CheckpointManifest;
     const encoded = codec.encode({
       ...kept,
-      ...(manifest.outputs === undefined
-        ? {}
-        : {
-            outputs: manifest.outputs.map((output) =>
-              "omitted" in output ? output : moved(output),
-            ),
-          }),
+      // A manifest lists its outputs or has no list, never an empty one.
+      ...(carried.length > 0 && { outputs: carried }),
       revision: FORK_REVISION,
       sessionId: fork.id,
       transcripts: {

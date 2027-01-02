@@ -2911,9 +2911,7 @@ export function createWorkerGateway(
         preparation,
         ...(durable === null ? {} : { pendingReason: durable }),
         ...(durable === "workspace_too_large"
-          ? {
-              workspaceLimitBytes: await saving.workspaceLimitBytes(),
-            }
+          ? { workspaceLimitBytes: await saving.workspaceLimitBytes() }
           : {}),
       });
       if (state.outcome !== "ok") rejected(state);
@@ -2944,6 +2942,7 @@ export function createWorkerGateway(
         checkpoint_workspace_limit_bytes: await saving.workspaceLimitBytes(),
         leave_out_remote: true,
         takes_cause: true,
+        ...(decision.endedOutputs && { ended_outputs: decision.endedOutputs }),
       };
     },
 

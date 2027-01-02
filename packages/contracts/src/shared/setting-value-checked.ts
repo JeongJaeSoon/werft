@@ -39,6 +39,10 @@ export const CHECKED_VALUES = {
   channel_history_posts: number("posts", 1, 100),
   // The upper bound only keeps a typo from meaning forever.
   audit_retention_days: number("days", 30, TEN_YEARS_DAYS),
+  output_retention_days: number("days", 7, 90, {
+    empty: true,
+    only: [7, 30, 90],
+  }),
   achievement_judge: group({
     connection_id: { kind: "text", max: 200 },
     threshold: number("ratio", 0, 1, { fraction: true }),

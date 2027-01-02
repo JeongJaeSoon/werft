@@ -232,6 +232,7 @@ export {
   lockManager,
   newAgentPackages,
   setJudgeIfUnset,
+  writeOutputRetentionDays,
 } from "./workspace-settings.ts";
 export {
   agentWorkspaceStopHolds,

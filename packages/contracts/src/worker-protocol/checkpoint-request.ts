@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { saveCauseSchema } from "../domain/save-block.ts";
-import { revisionSchema } from "../shared/index.ts";
+import { revisionSchema, sha256HexSchema } from "../shared/index.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 import { workerScopeSchema } from "./worker-scope.ts";
 
@@ -42,6 +42,10 @@ export const checkpointRequestResponseSchema = z.discriminatedUnion("status", [
     leave_out_remote: z.literal(true).optional(),
     // A refusal may name its `cause`.
     takes_cause: z.literal(true).optional(),
+    // The sha256 of outputs the last checkpoint names whose time is over:
+    // upload one again if its file is still in out/, and never name the old
+    // object. An older worker names it, and the file stays expired.
+    ended_outputs: z.array(sha256HexSchema).optional(),
   }),
   z.object({ status: z.literal("blocked"), ...checkpointRefusalShape }),
 ]);

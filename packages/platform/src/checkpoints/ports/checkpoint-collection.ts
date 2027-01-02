@@ -78,8 +78,21 @@ export interface CheckpointCollectionStore
     options: { keep: readonly number[]; throughRevision: number },
   ): Promise<void>;
   /**
+   * Marks the session's outputs past their end as deleted, and returns the
+   * keys of every one marked by now, which no checkpoint keeps any more.
+   * Nothing takes a mark back. A dry run marks none, and returns those a
+   * real one would with them.
+   */
+  endOutputs(
+    sessionId: string,
+    options: { dryRun: boolean },
+  ): Promise<ReadonlySet<string>>;
+  /** Records that the objects `endOutputs` named are gone from the store. */
+  outputsPurged(sessionId: string, keys: ReadonlySet<string>): Promise<void>;
+  /**
    * Session ids in ascending order, strictly after `after` when given,
-   * leaving out the sessions `settleCollection` settled.
+   * leaving out the sessions `settleCollection` settled, but for those with
+   * an output to delete.
    */
   listSessionIds(options: {
     after: string | null;

@@ -445,6 +445,7 @@ domains:
       - docs/api/
       - docs/openapi.json
       - infra/
+      - scripts/backup.sh
       - scripts/lib/
       - scripts/prepare-xfs.sh
       - scripts/test-ops.sh

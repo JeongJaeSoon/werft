@@ -22,6 +22,7 @@ import {
   budgetExceeded,
   type ChangedOutput,
   type CheckpointChanges,
+  type CheckpointOutputObject,
   type CheckpointStateInput,
   type CheckpointStateResult,
   type ClaimCatalog,
@@ -119,7 +120,6 @@ import {
 import {
   approvalCheckpoints,
   attempts,
-  checkpointOutputs,
   checkpoints,
   events,
   executions,
@@ -232,6 +232,7 @@ import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryColumns, memoryHandedTo } from "./memory-turns.ts";
 import { queueHead } from "./next-turn.ts";
+import { recordCheckpointOutputs } from "./output-expiry.ts";
 import { parkAndRedraw, parkSession, recordParked } from "./park-and-redraw.ts";
 import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -533,8 +534,6 @@ async function probeFinalize(
  * The first commit since start_fresh that takes the transcript past the
  * warning threshold says so on the event stream, once.
  */
-const OUTPUT_ROWS_PER_INSERT = 5_000;
-
 export async function advanceCheckpointPointer(
   tx: Database,
   input: {
@@ -549,7 +548,7 @@ export async function advanceCheckpointPointer(
     runtime?: RuntimeFingerprint | undefined;
     // Absent when the verifier did not read the manifest's outputs; the row
     // then stays outputs_recorded = false and usage reports itself partial.
-    outputs?: readonly { key: string; bytes: number }[];
+    outputs?: readonly CheckpointOutputObject[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null | undefined;
     changedOutputs?: readonly ChangedOutput[] | undefined;
@@ -597,21 +596,14 @@ export async function advanceCheckpointPointer(
     remoteBaseCommit: input.remoteBaseCommit ?? null,
     remoteBaseAttached: input.remoteBaseAttached ?? null,
   });
-  // A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one
-  // statement for all of them would pass PostgreSQL's 65,535 bind parameters.
-  const outputs = input.outputs ?? [];
-  for (let start = 0; start < outputs.length; start += OUTPUT_ROWS_PER_INSERT) {
-    await tx.insert(checkpointOutputs).values(
-      outputs
-        .slice(start, start + OUTPUT_ROWS_PER_INSERT)
-        .map(({ key, bytes }) => ({
-          sessionId: input.fence.sessionId,
-          revision: input.checkpoint.revision,
-          objectKey: key,
-          bytes,
-        })),
-    );
-  }
+  const { manifest_ref: manifestRef } = input.checkpoint;
+  await recordCheckpointOutputs(tx, {
+    sessionId: input.fence.sessionId,
+    workspaceId: input.session.workspaceId,
+    revision: input.checkpoint.revision,
+    collectedUnder: manifestRef.slice(0, manifestRef.lastIndexOf("/") + 1),
+    outputs: input.outputs ?? [],
+  });
   const row = { sessionId: input.fence.sessionId, revision: next };
   await insertCheckpointFileChanges(tx, row, input.changes, parentRevision);
   if (

@@ -239,6 +239,38 @@ export const checkpointOutputs = pgTable(
   ],
 );
 
+// When an output object may be deleted: a row per path it was collected at
+// while its workspace had a period for outputs (output-expiry.ts). An object
+// with no row is never deleted for its age.
+export const checkpointOutputExpiries = pgTable(
+  "checkpoint_output_expiries",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    objectKey: text("object_key").notNull(),
+    // A path itself may be longer than an index row takes.
+    pathSha256: text("path_sha256").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    // Set before the object is deleted, and after which it is not given back.
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    // Set once the object is gone from the store.
+    purgedAt: timestamp("purged_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.sessionId, table.objectKey, table.pathSha256],
+    }),
+    index("checkpoint_output_expiries_due_idx")
+      .on(table.expiresAt, table.sessionId)
+      .where(sql`${table.purgedAt} IS NULL`),
+    check(
+      "checkpoint_output_expiries_purged_check",
+      sql`${table.purgedAt} IS NULL OR ${table.deletedAt} IS NOT NULL`,
+    ),
+  ],
+);
+
 // The files a revision changed, as its checkpoints row counted them, in the
 // order git listed them and at most CHECKPOINT_CHANGE_FILES_MAX of them. Only
 // names and counts, never content. They live as long as the checkpoint row:

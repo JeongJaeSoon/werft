@@ -424,6 +424,32 @@ test("a web DM try with no runtime waits 2 min in its queue, as a mention's: not
   expect(slack).toEqual([]);
 });
 
+test("a web input left unanswered when its turn was asked once more is not tried again, and its person reads that it could not be answered", async () => {
+  const asked = await world();
+  const clock = new Date(Date.now() + 24 * 60 * 60_000);
+  const { queue, webTurns, pass, slack } = harness(() => clock);
+  await webTurns.start(asked);
+  const leased = await queue.lease({
+    runtimeId,
+    now: clock,
+    leaseMs: CONVERSATION_TURN_LEASE_MS,
+  });
+  if (leased === null) throw new Error("not leased");
+  expect(leased.answer_expected).toBe(true);
+  await queue.report({
+    turnId: leased.turn_id,
+    leaseId: leased.lease_id,
+    runtimeId,
+    result: { outcome: "completed", text: "", unanswered: true },
+    now: clock,
+  });
+  await pass();
+  expect(await triesOf(asked.agentId)).toMatchObject([
+    { state: "no_decision", marked: true },
+  ]);
+  expect(slack).toEqual([]);
+});
+
 test("a web input's engine failures are tried again 10 s, 30 s, 1 min and 2 min after each ended, past three tries, and the try whose next would come past 30 min from the first is given up as gave_up_after_retries, nothing said in Slack", async () => {
   const asked = await world();
   const start = new Date(Date.now() + 24 * 60 * 60_000);
