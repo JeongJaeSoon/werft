@@ -1485,6 +1485,7 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "system aside-thread.ts",
     "system breathe.ts",
     "system canonical-json.ts",
+    "system fetched-files.ts",
     "system fresh-lookup.ts",
     "system git-runner.ts",
     "system index.ts",

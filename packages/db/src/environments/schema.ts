@@ -1,6 +1,7 @@
 import type {
   BlockedPackage,
   EnvironmentBuildState,
+  EnvironmentFile,
   EnvironmentPlan,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -118,6 +119,8 @@ export const environmentBuilds = pgTable(
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     // Its container is gone, and another may start.
     releasedAt: timestamp("released_at", { withTimezone: true }),
+    // What it downloaded was no longer the same: no session starts from it.
+    discardedAt: timestamp("discarded_at", { withTimezone: true }),
   },
   (table) => [
     uniqueIndex("environment_builds_one_at_a_time_idx")
@@ -141,6 +144,43 @@ export const environmentBuilds = pgTable(
     check(
       "environment_builds_ready_check",
       sql`${table.state} <> 'ready' OR (${table.arch} IS NOT NULL AND ${table.sha256} IS NOT NULL AND ${table.size} IS NOT NULL)`,
+    ),
+  ],
+);
+
+// What a preparation asked of addresses that are no package registry, and
+// what came. `compared` ones are downloaded again before a session starts from
+// it. The query of an address is kept here alone: it may hold a secret, so
+// nothing that leaves the server names `url` or `location` whole.
+export const environmentBuildFiles = pgTable(
+  "environment_build_files",
+  {
+    buildId: uuid("build_id")
+      .notNull()
+      .references(() => environmentBuilds.id, { onDelete: "cascade" }),
+    // Of everything below: proxies that saw the same say it once.
+    digest: text().notNull(),
+    verdict: text().$type<EnvironmentFile["verdict"]>().notNull(),
+    reason: text().$type<EnvironmentFile["reason"]>(),
+    method: text().notNull(),
+    url: text().notNull(),
+    userAgent: text("user_agent"),
+    accept: text(),
+    status: integer(),
+    // Where a redirect sent it on to.
+    location: text(),
+    // The headers a download is named by.
+    told: text(),
+    sha256: text(),
+  },
+  (table) => [
+    primaryKey({
+      name: "environment_build_files_pk",
+      columns: [table.buildId, table.digest],
+    }),
+    check(
+      "environment_build_files_verdict_check",
+      sql`${table.verdict} IN ('listed','compared','unverified','blocked')`,
     ),
   ],
 );

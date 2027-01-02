@@ -85,7 +85,7 @@ COPY --from=pruned /app /app
 COPY --from=web /app/apps/web/dist /app/apps/web/dist
 # The lists of package advisories and of tool versions too, when the build was
 # given them: see apps/egress-proxy/Dockerfile.
-COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] tool-versions-v1.g[z] ./
+COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] tool-versions-v1.g[z] fetched-files-v1.g[z] ./
 # The corresponding source of every Debian package in this image;
 # see apps/worker/Dockerfile.
 RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts \

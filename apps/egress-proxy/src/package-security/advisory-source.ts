@@ -1,5 +1,11 @@
 import { join } from "node:path";
 import {
+  FETCHED_FILES_FILE,
+  type FetchedFileList,
+  MAX_FETCHED_FILES_BYTES,
+  unpackFetchedFiles,
+} from "@werft-ai/system/fetched-files";
+import {
   type AdvisoryList,
   MAX_PACKAGE_ADVISORIES_BYTES,
   PACKAGE_ADVISORIES_FILE,
@@ -19,11 +25,13 @@ import { later } from "../unawaited.ts";
 
 export const PACKAGE_ADVISORIES_PATH = "/package-advisories";
 export const TOOL_VERSIONS_PATH = "/tool-versions";
+export const FETCHED_FILES_PATH = "/fetched-files";
 
 /** A list the image came with, beside its `src`. */
 const bundled = (file: string) => join(import.meta.dir, "../..", file);
 export const BUNDLED_ADVISORIES = bundled(PACKAGE_ADVISORIES_FILE);
 export const BUNDLED_TOOL_VERSIONS = bundled(TOOL_VERSIONS_FILE);
+export const BUNDLED_FETCHED_FILES = bundled(FETCHED_FILES_FILE);
 
 const ASK_MS = 10 * 60_000;
 const UNANSWERED_MS = 30_000;
@@ -76,6 +84,19 @@ export const startToolVersionSource = (options: SourceOptions) =>
         if (changed === null) return joinedVersions(held, next);
         throw new Error(`it says something else of ${changed}`);
       },
+    },
+    options,
+  );
+
+export const startFetchedFileSource = (options: SourceOptions) =>
+  startListSource<FetchedFileList>(
+    {
+      what: "fetched file list",
+      path: FETCHED_FILES_PATH,
+      bundled: BUNDLED_FETCHED_FILES,
+      maxBytes: MAX_FETCHED_FILES_BYTES,
+      unpack: unpackFetchedFiles,
+      madeAt: (list) => list.generated_at,
     },
     options,
   );

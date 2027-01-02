@@ -235,12 +235,15 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   outcome_refresh_quotas: "quota_key",
   package_advisory_list: "content sha256 checked_sha256",
   tool_version_list: "content sha256",
+  fetched_file_list: "content sha256",
   // Only what a public registry gave under that name: no private package's.
   package_alerts: "registry name version advisory_id",
   package_allowances: "registry name version",
   package_versions: "registry name version",
   // A repository's setup is its default branch's own, and what it printed is
   // of no session: no conversation is given to it.
+  environment_build_files:
+    "digest verdict reason method url user_agent accept location told sha256",
   environment_build_packages: "registry name version early",
   environment_builds:
     "repository_id commit_sha plan base_hash image operation_id nonce_hash token_hash trace_hash client hosts blocked log arch sha256",

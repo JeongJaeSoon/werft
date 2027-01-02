@@ -10,6 +10,7 @@
     "./approval-input-hash": "./src/approval-input-hash.ts",
     "./canonical-json": "./src/canonical-json.ts",
     "./entry-rules": "./src/entry-rules.ts",
+    "./fetched-files": "./src/fetched-files.ts",
     "./ip-address": "./src/ip-address.ts",
     "./log-forward": "./src/log-forward.ts",
     "./log-record": "./src/log-record.ts",

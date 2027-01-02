@@ -173,6 +173,7 @@
 | `repository_lockfiles` | `package-security` | Kiel. 저장소 기본 브랜치의 잠금 파일에 든 버전을 마지막으로 읽은 것. 저장소마다 한 행. 업데이트를 맡기는 동안 한 사람만 시작하도록 `update_claimed_at`을 적는다 |
 | `repository_vulnerable_packages` | `package-security` | Kiel. 그 버전 가운데 고친 버전이 있는 심각·높음 취약점. 잠금 파일이나 취약점 목록이 바뀔 때마다 다시 만든다 |
 | `session_package_notices` | `package-security` | Kiel. 에이전트가 새로 설치한 취약한 버전을 세션마다 패키지 하나에 한 번 알린 기록 |
+| `fetched_file_list` | `package-security` | Kiel. 한 행. 패키지 설치가 등록소 밖에서 받는 파일의 목록과, 새 목록을 마지막으로 받아 본 때와 그 결과 |
 | `tool_version_list` | `package-security` | Kiel. 한 행. 저장소에 적힌 버전으로 받을 수 있는 도구의 목록 파일과, 새 목록을 마지막으로 받아 본 때와 그 결과 |
 | `package_versions` | `package-security` | Kiel. 세션들이 설치한 공개 패키지의 버전마다 한 행. 세션을 적지 않고, 세션을 정리해도 남는다 |
 | `session_package_versions` | `package-security` | Kiel. 어느 세션이 어느 버전을 설치했나. 기다리는 기간 전에 받은 것은 그 까닭(고친 버전, 잠금 파일)도 둔다 |

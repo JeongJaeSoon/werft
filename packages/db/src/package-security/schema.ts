@@ -70,6 +70,27 @@ export const toolVersionList = pgTable(
   ],
 );
 
+// The files installs download from beside the package registries, kept as the
+// list of tool versions is.
+export const fetchedFileList = pgTable(
+  "fetched_file_list",
+  {
+    id: boolean().primaryKey().default(true),
+    content: bytea(),
+    sha256: text(),
+    generatedAt: timestamp("generated_at", { withTimezone: true }),
+    triedAt: timestamp("tried_at", { withTimezone: true }),
+    failing: boolean().notNull().default(false),
+  },
+  (table) => [
+    check("fetched_file_list_one_row_check", sql`${table.id}`),
+    check(
+      "fetched_file_list_content_check",
+      sql`(${table.content} IS NULL) = (${table.sha256} IS NULL) AND (${table.content} IS NULL) = (${table.generatedAt} IS NULL)`,
+    ),
+  ],
+);
+
 // Every version of a public package any session took. Names no session, so
 // it stays as sessions go.
 export const packageVersions = pgTable(
