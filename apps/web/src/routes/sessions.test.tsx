@@ -5372,7 +5372,7 @@ describe("a session waiting on a recovery decision", () => {
     await user.click(await screen.findByRole("button", FRESH));
     expect(
       await screen.findByText(
-        "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없습니다",
+        "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 도구를 쓸 수 없습니다.",
       ),
     ).toBeTruthy();
     expect(screen.queryByText(SENT)).toBeNull();
@@ -5409,7 +5409,7 @@ describe("a session waiting on a recovery decision", () => {
     await user.click(await screen.findByRole("button", ABANDON));
     expect(
       await screen.findByText(
-        "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 MCP 서버를 쓸 수 없습니다",
+        "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 MCP 서버를 쓸 수 없습니다.",
       ),
     ).toBeTruthy();
   });
@@ -5548,7 +5548,7 @@ describe("session runtime", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: /^허용: / }));
     const said =
-      "답을 보냈지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없습니다";
+      "답을 보냈지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 도구를 쓸 수 없습니다.";
     await waitFor(() =>
       expect(
         screen.queryByRole("article", { name: "Bash 도구 사용" }) === null,
@@ -6148,7 +6148,7 @@ describe("session runtime", () => {
     await user.click(await screen.findByRole("button", { name: "다시 시작" }));
     expect(
       await screen.findByText(
-        "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없습니다",
+        "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없습니다.",
       ),
     ).toBeTruthy();
   });

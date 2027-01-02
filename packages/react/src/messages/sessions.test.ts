@@ -24,11 +24,7 @@ const CATALOGS = [
 ] as const;
 
 // Slack tells the requester the same words; the web bundle takes no
-// contracts value, so the two catalogs are held equal here. Korean on the web
-// ends in 합니다체 where Slack ends in 해요체 (tests/korean-copy.test.ts).
-const inWebVoice = (locale: string, text: string) =>
-  locale === "ko" ? text.replace(/없어요$/, "없습니다") : text;
-
+// contracts value, so the two catalogs are held equal here.
 const SLACK_CALLER_LIMITED = {
   repository: "callerLimitedRepository",
   credential: "callerLimitedCredential",
@@ -38,13 +34,10 @@ const SLACK_CALLER_LIMITED = {
 
 describe("호출자 제한에 막힌 턴의 문구", () => {
   for (const { name, catalog } of CATALOGS) {
-    test(`${name}: 제한마다 Slack 안내와 같다(ko는 끝말 없어요를 없습니다로 바꿔 비교)`, () => {
+    test(`${name}: 제한마다 Slack 안내와 같다`, () => {
       for (const dimension of CALLER_LIMIT_DIMENSION_VALUES) {
         expect(catalog[`session.callerLimited.${dimension}`]).toBe(
-          inWebVoice(
-            name,
-            SLACK_NOTICE_MESSAGES[name][SLACK_CALLER_LIMITED[dimension]],
-          ),
+          SLACK_NOTICE_MESSAGES[name][SLACK_CALLER_LIMITED[dimension]],
         );
       }
     });

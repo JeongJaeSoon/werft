@@ -210,6 +210,8 @@ const READER_WAYS: Record<string, string> = {
   "surface/held-posts.ts": FIGURES,
   // Which event the answer was, and nothing in it.
   "surface/late-answers.ts": FIGURES,
+  // The answer that was not posted, in the session it was asked in.
+  "surface/web-own-account.ts": "the person whose own session it is",
   "usage/session-figures.ts": FIGURES,
   "waits/held-cause.ts": FIGURES,
   "waits/wait-arm.ts": ITSELF,
