@@ -829,8 +829,8 @@ scene_m1() { # mutation: without the docker Pod rule's binding, a privileged Pod
 }
 
 scene_n10_off() { # docker turned off while a session still runs in its namespace
-  # The chart reads the deployed scheduler's env: one that never runs stands in.
-  yq 'select(.kind == "Deployment" and .metadata.name == "werft-scheduler") | .spec.replicas = 0 | '"$HELM_OWNED" "$OUT_DIR/chart-on.yaml" |
+  # The chart reads the deployed scheduler's and api's env: ones that never run stand in.
+  yq 'select(.kind == "Deployment" and (.metadata.name == "werft-scheduler" or .metadata.name == "werft-api")) | .spec.replicas = 0 | '"$HELM_OWNED" "$OUT_DIR/chart-on.yaml" |
     kubectl apply -n "$RELEASE" -f -
   if ! render --set worker.vm.docker.enabled=false --dry-run=server >"$OUT_DIR/chart-off.yaml" 2>"$OUT_DIR/chart-off.err"; then
     row N10 "docker off: the chart renders" "$RELEASE" rendered "failed: $(tail -n 1 "$OUT_DIR/chart-off.err")"
