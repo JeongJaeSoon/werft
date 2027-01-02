@@ -4,6 +4,7 @@ import type {
   DiscoverConnectionModelsResponse,
   ListSettingsConnectionsResponse,
   ListSettingsModelPricesResponse,
+  ListSettingsRepositoriesResponse,
   SetConnectionModelBillingRequest,
   SettingsChangeResponse,
   SettingsConnection,
@@ -12,6 +13,7 @@ import type {
   SettingsEntryOrigin,
   SettingsEntryState,
   SettingsModelBilling,
+  SettingsRepository,
 } from "@werft-ai/contracts";
 import {
   CONNECTION_MODELS_MAX,
@@ -615,6 +617,40 @@ export function createSettingsConsoleService(deps: {
         credential_hosts: null,
         endpoint_defaults: { ...CONNECTION_ENDPOINT_DEFAULTS },
       };
+    },
+
+    /** The repositories in use that name their own GitHub App. */
+    async listRepositories(
+      caller: Caller,
+    ): Promise<ListSettingsRepositoriesResponse> {
+      await writer(caller, "repository");
+      const items = await rowItems<SettingsRepository>(
+        "repository",
+        (id, entry, meta) => {
+          const { url, auth } = entry as { url: string; auth?: unknown };
+          const app = (auth ?? {}) as {
+            app_id?: unknown;
+            installation_id?: unknown;
+          };
+          if (
+            meta.disabled_at !== null ||
+            typeof app.app_id !== "number" ||
+            typeof app.installation_id !== "number"
+          ) {
+            return null;
+          }
+          return {
+            id,
+            url,
+            app_id: app.app_id,
+            installation_id: app.installation_id,
+            state: meta.state,
+            credential: credentialOf(auth, meta.last4),
+            created_at: meta.created_at,
+          };
+        },
+      );
+      return { items };
     },
 
     async connectionImpact(

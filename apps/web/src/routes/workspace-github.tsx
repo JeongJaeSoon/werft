@@ -103,6 +103,7 @@ import {
   NewKeyDialog,
 } from "./workspace-github-app-dialogs.tsx";
 import { githubNavigation } from "./workspace-github-new-app.tsx";
+import { OwnAppRepositories } from "./workspace-github-own-apps.tsx";
 import {
   LateNote,
   ReceiveDialog,
@@ -397,6 +398,7 @@ function GitHubConnection({
                   {webhook}
                 </>
               )}
+              <OwnAppRepositories />
             </ConnectionParts>
           ),
         }}

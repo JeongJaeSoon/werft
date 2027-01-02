@@ -192,6 +192,12 @@ export const githubKo = {
   "github.table.approve": "GitHub에서 승인",
   "github.table.empty": "아직 GitHub App을 설치한 계정이 없습니다.",
   "github.table.readAt": "GitHub에서 읽음",
+  "github.ownApps.title": "자기 App을 쓰는 저장소",
+  "github.ownApps.hint":
+    "설정 파일로 가져온 저장소 중 자기 GitHub App으로 GitHub에 닿는 저장소입니다. 키를 바꿔도 저장소와 App, 설치는 그대로이고 실행 중인 세션은 멈추지 않습니다.",
+  "github.ownApps.app": "App ID {app} · 설치 ID {installation}",
+  "github.ownApps.stored": "개인 키 저장됨",
+  "github.ownApps.replace": "개인 키 바꾸기",
   "github.repos.title": "저장소",
   "github.repos.hint":
     "설치마다 GitHub가 허용한 저장소와, 브랜치와 저장소를 맡을 App을 정합니다.",
@@ -537,6 +543,12 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.table.approve": "Approve on GitHub",
   "github.table.empty": "No account has installed a GitHub App yet.",
   "github.table.readAt": "Read from GitHub",
+  "github.ownApps.title": "Repositories with their own App",
+  "github.ownApps.hint":
+    "Repositories from a settings file that reach GitHub with an App of their own. Replacing the key keeps the repository, its App and its installation, and stops no running session.",
+  "github.ownApps.app": "App ID {app} · installation ID {installation}",
+  "github.ownApps.stored": "private key saved",
+  "github.ownApps.replace": "Replace private key",
   "github.repos.title": "Repositories",
   "github.repos.hint":
     "The repositories GitHub allows on each installation, and which App handles their branches.",
@@ -883,6 +895,12 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.table.empty":
     "GitHub App をインストールしたアカウントはまだありません。",
   "github.table.readAt": "GitHub から読み取り",
+  "github.ownApps.title": "独自の App を使うリポジトリ",
+  "github.ownApps.hint":
+    "設定ファイルから取り込んだリポジトリのうち、独自の GitHub App で GitHub に接続するものです。キーを替えてもリポジトリと App、インストールはそのままで、実行中のセッションは止まりません。",
+  "github.ownApps.app": "App ID {app} · インストール ID {installation}",
+  "github.ownApps.stored": "秘密鍵は保存済み",
+  "github.ownApps.replace": "秘密鍵を変更",
   "github.repos.title": "リポジトリ",
   "github.repos.hint":
     "インストールごとに GitHub が許可したリポジトリと、ブランチとリポジトリを担当する App を決めます。",
