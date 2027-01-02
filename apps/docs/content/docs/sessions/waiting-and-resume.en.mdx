@@ -9,7 +9,7 @@ The person who asked for the work, agent managers, team members and owners can a
 
 ## The inbox [#inbox]
 
-What needs you is gathered here. Choose an approval or question and answer it on the spot. For an agent's proposal, **Start** opens a session and **Skip** removes it only from your list. Stopped work and settings an agent manager has to make show here too.
+What needs you is gathered here. Choose an approval or question and answer it on the spot. For an agent's proposal, **Start** opens a session and **Skip** removes it only from your list. Stopped work and settings an agent manager has to make show here too. A notice counts as read once you choose its row.
 
 ## Waiting requests [#requests]
 
@@ -23,11 +23,11 @@ On the session screen they show right above the message box. Open the row, read 
 | --- | --- |
 | After 5 minutes | The session pauses and gives up its slot. An answer goes on |
 | After 7 days | The request expires. The paused session stays, and a late answer or a new message goes on |
-| After 30 minutes (when it cannot be saved) | When the state cannot be saved, such as while another tool was running, the turn ends and says so. A new message goes on |
+| After 30 minutes (when it cannot be saved) | When the state cannot be saved, such as while another tool was running, the turn ends and says so. A new message goes on. What an MCP server asked counts as declined |
 
 Five minutes and 7 days are defaults that owners can change. Messages sent meanwhile are kept and handled after the answer. If an expiry left the result of outside work unconfirmed, the notice says why.
 
-When you allow a call that `auto` mode handed to a person after the session paused, it runs once when the agent makes the same call again. The same goes for a request a subagent made: that subagent hears the answer and carries on from where it was. If the work ends without running what you allowed, the conversation and the thread say so.
+When you allow a call that `auto` mode handed to a person after the session paused, it runs once when the agent makes the same call again. The same goes for a request a subagent made: that subagent hears the answer and carries on from where it was. If the work ends without running what you allowed, the conversation and the thread say so. A call that did not run because permissions changed meanwhile says why in its row of the conversation.
 
 ## A denial stops the work [#denial]
 
