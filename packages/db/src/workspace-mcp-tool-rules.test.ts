@@ -321,6 +321,24 @@ test("an agent may make no tool looser than the workspace has it, and keeps its 
   ]);
 });
 
+test("[보안] an agent keeps nothing of a server of another workspace", async () => {
+  const [elsewhere, theirs] = [randomUUID(), randomUUID()];
+  await client.query(
+    "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'elsewhere')",
+    [elsewhere, `ws-${elsewhere.slice(0, 8)}`],
+  );
+  await client.query(
+    "INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind, tools, tool_default) VALUES ($1, $2, 'theirs', 'https://theirs.example.com/mcp', 'none', $3, 'allow_all')",
+    [theirs, elsewhere, toolsOf(["look"])],
+  );
+  await expect(
+    agentService().putTools(owner(), agentId, theirs, {
+      permissions: { look: "block" },
+      expected_permissions: { look: "allow" },
+    }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
 test("a tool blocked after the session started is refused at the egress, which names who blocks it", async () => {
   await agentPut(
     { look: "allow", wipe: "allow" },

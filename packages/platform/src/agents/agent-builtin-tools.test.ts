@@ -26,7 +26,14 @@ const user = (id: string, role: WorkspaceRole) =>
   );
 const owner = user(OWNER, "owner");
 const manager = user(MANAGER, "member");
+const TEAM_MEMBER = crypto.randomUUID();
+const teamMember = user(TEAM_MEMBER, "member");
 const member = user(crypto.randomUUID(), "member");
+const notInConsole = callerFor(
+  userPrincipal(OWNER, WORKSPACE, "owner"),
+  { kind: "api" },
+  crypto.randomUUID(),
+);
 const ownerKey = callerFor(
   {
     kind: "api_key",
@@ -47,8 +54,11 @@ const agents: AgentAuthority = {
     resource.id === AGENT
       ? AGENT
       : null,
-  relationTo: async (_, agentId, userId) =>
-    agentId === AGENT && userId === MANAGER ? "manager" : null,
+  relationTo: async (_, agentId, userId) => {
+    if (agentId !== AGENT) return null;
+    if (userId === MANAGER) return "manager";
+    return userId === TEAM_MEMBER ? "team_member" : null;
+  },
 };
 
 function serviceWith(outcome: PutAgentBuiltinToolsResult["outcome"] = "saved") {
@@ -116,12 +126,18 @@ describe("[보안] an agent's built-in tools", () => {
   test("are saved by no one else, a key an owner made included, and their request is not read", async () => {
     const { block, bodies } = serviceWith();
     expect(await block(member)).toMatch(/^(NOT_FOUND|FORBIDDEN)$/);
-    expect(await block(ownerKey)).toBe("FORBIDDEN");
+    for (const caller of [teamMember, ownerKey, notInConsole]) {
+      expect(await block(caller)).toBe("FORBIDDEN");
+    }
     expect(bodies()).toBe(0);
   });
 
-  test("are not read by a member who does not manage it", async () => {
-    expect(await serviceWith().get(member)).toMatch(/^(NOT_FOUND|FORBIDDEN)$/);
+  test("are read by a member of its team, and by no member outside it", async () => {
+    const { get } = serviceWith();
+    expect(await get(teamMember)).toMatchObject({
+      permissions: { shell: "allow" },
+    });
+    expect(await get(member)).toMatch(/^(NOT_FOUND|FORBIDDEN)$/);
   });
 
   test.each([
