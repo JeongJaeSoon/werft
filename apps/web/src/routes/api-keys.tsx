@@ -788,7 +788,8 @@ function ScopePicker({
     <FieldSet className="w-full gap-3">
       <FieldLegend
         variant="label"
-        className={cn("mb-2", error && "text-destructive")}
+        className="mb-2"
+        data-invalid={error ? true : undefined}
       >
         {t("apiKeys.scopes")}
       </FieldLegend>

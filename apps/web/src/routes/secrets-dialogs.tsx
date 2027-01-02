@@ -78,6 +78,15 @@ const BASIC = "Authorization: Basic";
 export const changedOn = (locale: Locale, at: string) =>
   formatTableDateTime(at, locale, { now: Date.now(), dateAlone: true });
 
+/** The last day a request carried it, which is a UTC date. */
+export const lastUsedText = (t: Translate, locale: Locale, secret: Secret) =>
+  secret.last_used_on === null
+    ? t("secrets.never")
+    : formatTableDateTime(secret.last_used_on, locale, {
+        timeZone: "UTC",
+        dateAlone: true,
+      });
+
 /** When the value was last put in and by whom. */
 export const changedText = (t: Translate, locale: Locale, secret: Secret) =>
   `${changedOn(locale, secret.updated_at)} · ${secret.updated_by_name ?? t("secrets.unknownPerson")}`;
@@ -773,6 +782,10 @@ function ChangeSecret({
                 {[...new Set(secret.fields.map(placementText))].join(", ")}
               </Code>
             ),
+          },
+          {
+            label: t("secrets.column.last"),
+            value: lastUsedText(t, locale, secret),
           },
           {
             label: t("secrets.column.changed"),

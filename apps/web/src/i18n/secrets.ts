@@ -6,7 +6,7 @@ export const secretsKo = {
   "secrets.onlyOne":
     "한 에이전트만 쓰는 값은 그 에이전트의 비밀 값에서 넣습니다.",
   "secrets.elsewhere":
-    "MCP 서버의 키는 {mcp}에서, Slack의 토큰은 {integrations}에서, GitHub의 키는 GitHub에서 정합니다.",
+    "MCP 서버의 키는 {mcp}에서, Slack의 토큰은 {integrations}에서, GitHub의 키는 {github}에서 정합니다.",
   "secrets.workspaceValues.go": "워크스페이스 비밀 값",
   "secrets.column.name": "이름",
   "secrets.column.address": "주소",
@@ -189,7 +189,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.onlyOne":
     "A value only one agent needs goes in that agent's Secrets.",
   "secrets.elsewhere":
-    "Set MCP server keys in {mcp}, Slack tokens in {integrations}, and GitHub keys in GitHub.",
+    "Set MCP server keys in {mcp}, Slack tokens in {integrations}, and GitHub keys in {github}.",
   "secrets.workspaceValues.go": "Workspace secrets",
   "secrets.column.name": "Name",
   "secrets.column.address": "Address",
@@ -375,7 +375,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.onlyOne":
     "1つのエージェントだけが使う値は、そのエージェントのシークレットで登録します。",
   "secrets.elsewhere":
-    "MCP サーバーのキーは{mcp}、Slack のトークンは{integrations}、GitHub のキーは GitHub で設定します。",
+    "MCP サーバーのキーは{mcp}、Slack のトークンは{integrations}、GitHub のキーは {github} で設定します。",
   "secrets.workspaceValues.go": "ワークスペースのシークレット",
   "secrets.column.name": "名前",
   "secrets.column.address": "接続先",

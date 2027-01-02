@@ -128,12 +128,17 @@ describe("[보안] the workspace's secrets", () => {
       "12월 9일",
       "12월 2일 ·알 수 없음",
     ]);
-    // A phone reads one line, so each date says what it is.
+    // A phone reads one line, and its window says when.
     expect(
-      report?.querySelector("[data-slot=table-summary]")?.textContent,
-    ).toBe(
-      "report.example.com · 읽기만 · 마지막 사용 없음 · 변경일 12월 2일 · 정서윤",
-    );
+      report
+        ?.querySelector("[data-slot=table-summary]")
+        ?.textContent?.replace(/\s+/g, " "),
+    ).toBe("report.example.com · 읽기만");
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "SENTRY_TOKEN 변경" }));
+    expect(
+      (await screen.findByRole("dialog")).querySelector("dl")?.textContent,
+    ).toContain("마지막 사용12월 9일");
   });
 
   for (const [locale, label] of [
@@ -470,7 +475,9 @@ describe("[보안] the workspace's secrets", () => {
     const [row] = await rows();
     const user = await setupUser();
     await user.click(
-      within(row as HTMLElement).getByText("sentry.example.com"),
+      within(row as HTMLElement).getByText("sentry.example.com", {
+        selector: "code",
+      }),
     );
     const dialog = await screen.findByRole("dialog", { name: "SENTRY_TOKEN" });
     expect(within(dialog).getByLabelText("새 값")).toBeDefined();

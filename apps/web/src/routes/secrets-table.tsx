@@ -24,7 +24,7 @@ import {
   secretName,
   withoutValue,
 } from "./secrets-data.ts";
-import { changedOn, changedText } from "./secrets-dialogs.tsx";
+import { changedOn, changedText, lastUsedText } from "./secrets-dialogs.tsx";
 
 /** A UTC date, as the day it names wherever it is read. */
 export const dayText = (day: string, locale: Locale) =>
@@ -43,16 +43,15 @@ export interface SecretRow {
     | undefined;
   readonly notes?: readonly ReactNode[] | undefined;
   readonly actions?: ReactNode;
+  /** Its button opens the secret's window, which says all of it. */
+  readonly opens?: boolean | undefined;
 }
 
 /** How many agents a note names; the rest are a number. */
 const NAMED = 3;
 
 const lastText = (t: Translate, locale: Locale, { secret, state }: SecretRow) =>
-  state?.label ??
-  (secret.last_used_on === null
-    ? t("secrets.never")
-    : dayText(secret.last_used_on, locale));
+  state?.label ?? lastUsedText(t, locale, secret);
 
 export function SecretsTable({
   rows,
@@ -153,14 +152,30 @@ export function SecretsTable({
                 <TableCell
                   className="py-2 whitespace-normal"
                   summary={
-                    <TableFacts
-                      facts={[
-                        secretAddresses(secret),
-                        requests?.(secret),
-                        state ? last : `${t("secrets.column.last")} ${last}`,
-                        `${t("secrets.column.changed")} ${changedText(t, locale, secret)}`,
-                      ]}
-                    />
+                    row.opens ? (
+                      // Only a long address is cut.
+                      <span className="flex min-w-0">
+                        <span className="min-w-20 shrink-[1e4] truncate">
+                          {secretAddresses(secret)}
+                        </span>
+                        {[requests?.(secret), state?.label]
+                          .filter(Boolean)
+                          .map((fact) => (
+                            <span key={fact} className="min-w-0 truncate">
+                              &nbsp;· {fact}
+                            </span>
+                          ))}
+                      </span>
+                    ) : (
+                      <TableFacts
+                        facts={[
+                          secretAddresses(secret),
+                          requests?.(secret),
+                          state ? last : `${t("secrets.column.last")} ${last}`,
+                          `${t("secrets.column.changed")} ${changedText(t, locale, secret)}`,
+                        ]}
+                      />
+                    )
                   }
                 >
                   <span className="flex flex-wrap items-center gap-2">

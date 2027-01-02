@@ -121,7 +121,7 @@ export function FieldLegend({
       data-slot="field-legend"
       data-variant={variant}
       className={cn(
-        "mb-3 font-medium",
+        "mb-3 font-medium data-[invalid=true]:text-destructive",
         "data-[variant=legend]:text-body",
         "data-[variant=label]:text-control",
         className,
