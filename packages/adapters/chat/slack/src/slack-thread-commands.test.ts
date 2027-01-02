@@ -13,7 +13,8 @@ describe("slackWorkStatus", () => {
   test.each([
     ["stopping", 0, "workStopped"],
     ["stopped", 0, "workStopped"],
-    ["pausing", 0, "workPaused"],
+    ["pausing", 0, "workPausing"],
+    ["paused", 0, "workPaused"],
     ["recovery_required", 0, "needsPersonRecovery"],
     ["active", 2, "statusNeedsInput"],
   ] as const)(

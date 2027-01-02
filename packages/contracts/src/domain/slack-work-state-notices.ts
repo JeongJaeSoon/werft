@@ -32,6 +32,8 @@ const ko = {
   // is said for a post already deleted either.
   workStopped:
     "이 작업은 멈춰 있어요. 이어서 하려면 저를 멘션하거나 웹에서 다시 시작하세요.",
+  workPausing:
+    "이 작업은 멈추는 중이에요. 멈춘 뒤에 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
   workPaused:
     "이 작업은 일시 정지되어 있어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
   workPausedAwaitingInput:
@@ -88,6 +90,8 @@ export const SLACK_WORK_STATE_NOTICES: Record<
       "このスレッドの作業は終了しました。新しいスレッドで呼んでください",
     workStopped:
       "この作業は停止しています。続けるには、私をメンションするか、Webで再開してください。",
+    workPausing:
+      "この作業は停止中です。停止した後に、Webのセッションで再開すると続きます。メンションでは再開できません。",
     workPaused:
       "この作業は一時停止しています。Webのセッションで再開すると続きます。メンションでは再開できません。",
     workPausedAwaitingInput:
@@ -128,6 +132,8 @@ export const SLACK_WORK_STATE_NOTICES: Record<
     workEnded: "The task in this thread has ended. Call me in a new thread",
     workStopped:
       "This task is stopped. To continue, mention me or resume it on the web.",
+    workPausing:
+      "This task is stopping. Once it has stopped, it continues when it's resumed from its session on the web. A mention won't resume it.",
     workPaused:
       "This task is paused. It continues once it's resumed from its session on the web. A mention won't resume it.",
     workPausedAwaitingInput:

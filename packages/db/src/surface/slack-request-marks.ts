@@ -186,8 +186,8 @@ const emojiOf = (state: SQL) => sql`CASE
   WHEN ${state} LIKE 'idle:%:cut' THEN ${STUCK}
   WHEN ${state} LIKE 'idle:%' OR ${state} = '${FOLLOWING}' THEN ${DONE}
   WHEN ${state} LIKE 'recovery:%' OR ${state} LIKE 'halted:%' THEN ${STUCK}
-  WHEN ${state} LIKE 'source_deleted:%' OR ${state} LIKE 'paused:%'
-    OR ${state} LIKE 'stopped:%' THEN ${NONE}
+  WHEN ${state} LIKE 'source_deleted:%' OR ${state} LIKE 'pausing:%'
+    OR ${state} LIKE 'paused:%' OR ${state} LIKE 'stopped:%' THEN ${NONE}
   WHEN ${state} = 'needs_input' OR ${state} = 'waiting:0:slack_reply' THEN ${HAND}
   ELSE ${EYES} END`;
 

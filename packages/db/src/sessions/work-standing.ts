@@ -148,9 +148,9 @@ const startsOver = (session: SessionAlias, id: Expression) => sql`(
 
 /**
  * What holds `session` whatever its turns say, as a mark with its last turn:
- * source_deleted, recovery, paused, or halted for one stopped with no person's
- * stop to name. Null for none. A park for a person's answer is no hold: the
- * request says it.
+ * source_deleted, recovery, pausing until its worker has gone, then paused, or
+ * halted for one stopped with no person's stop to name. Null for none. A park
+ * for a person's answer is no hold: the request says it.
  */
 export const sessionHoldMark = (session: SessionAlias, id: Expression) => sql`(
   SELECT hold.mark || ':' || (${lastTurnSequence(id, "rt")})
@@ -161,7 +161,8 @@ export const sessionHoldMark = (session: SessionAlias, id: Expression) => sql`(
     WHEN ${session}.admission_state = 'recovery_required' THEN 'recovery'
     WHEN ${session}.admission_state IN ('stopping', 'stopped') THEN 'halted'
     WHEN ${session}.admission_state IN ('pausing', 'paused')
-      AND ${session}.pause_reason IS DISTINCT FROM 'awaiting_input' THEN 'paused'
+      AND ${session}.pause_reason IS DISTINCT FROM 'awaiting_input'
+      THEN ${session}.admission_state::text
     END AS mark) hold
   WHERE hold.mark IS NOT NULL)`;
 

@@ -242,6 +242,7 @@ export const SLACK_NOTICE_KINDS = {
   threadMovedOnAlone: log("note"),
   threadEndedHere: log("done"),
   workStopped: turn("stopped"),
+  workPausing: turn("waiting"),
   workPaused: turn("stopped"),
   workPausedAwaitingInput: turn("stopped"),
   workPausedInputHeld: turn("stopped"),

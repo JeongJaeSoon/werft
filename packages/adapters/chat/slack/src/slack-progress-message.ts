@@ -234,6 +234,8 @@ function progressLine(
         slackClock(row.since ?? nowSeconds),
         ...toGoOn,
       );
+    case "pausing":
+      return { text: line(say("pausing"), updated) };
     case "paused":
       return { text: line(say("paused"), ...link("resumeOnWeb")) };
     case "recovery":

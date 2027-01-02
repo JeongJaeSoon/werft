@@ -240,7 +240,7 @@ export function stoppedWorkNotice(
   if (stopped.pauseReason === "heavy_token_use") {
     return "workPausedHeavyTokenUse";
   }
-  return "workPaused";
+  return stopped.admission === "pausing" ? "workPausing" : "workPaused";
 }
 
 /** What a press on an earlier release's start-over button is told, by where the
@@ -277,6 +277,7 @@ export function startFreshPressNotice(
  */
 const CARRIES_ON: ReadonlySet<SlackNoticeMessage> = new Set([
   "workStopped",
+  "workPausing",
   "workPaused",
   "workPausedEmergencyStop",
   "workPausedHeavyTokenUse",
