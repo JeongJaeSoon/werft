@@ -458,7 +458,7 @@ test("a worker's first turn says what each stand-in is for, and no later one doe
   const first = await handed(worker, 1, key);
   expect(first).toStartWith("=== API connections: start ===\n");
   expect(first).toContain(
-    '- SERVICE_KEY: connection "Service", https://api.example.invalid, as `Authorization: Bearer $SERVICE_KEY`\n',
+    '- SERVICE_KEY: connection "Service", https://api.example.invalid, as `Authorization: Bearer $SERVICE_KEY`, saved by a workspace owner under Workspace settings > Connections > Secrets\n',
   );
   expect(first).toEndWith("\n\nhello");
   // A server with no key to make them from set none.

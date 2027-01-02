@@ -36,6 +36,11 @@ export const apiConnectionHeaderSchema = z
 
 const fieldSchema = z.discriminatedUnion("placement", [
   z.strictObject({ ...fieldShape, placement: z.literal("bearer") }),
+  /**
+   * The password of Basic credentials, whose user name the session picks. A
+   * `fake_prefix` with a colon makes the variable a whole `user:password`.
+   */
+  z.strictObject({ ...fieldShape, placement: z.literal("basic_password") }),
   z.strictObject({
     ...fieldShape,
     placement: z.literal("header"),

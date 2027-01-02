@@ -5,6 +5,7 @@ import { useWerft } from "@werft-ai/react";
 import {
   Button,
   Code,
+  CodeBlock,
   ConfirmDialog,
   Field,
   FieldDescription,
@@ -47,6 +48,11 @@ import {
   READ_ONLY,
 } from "./network-access-rules.tsx";
 import {
+  type Placement,
+  SECRET_KINDS,
+  type SecretKind,
+} from "./secret-kinds.ts";
+import {
   covers,
   names,
   neverUsed,
@@ -68,6 +74,8 @@ import { FormDialog } from "./settings-entries.tsx";
 export type SecretOwner = { readonly id: string; readonly name: string } | null;
 
 const BEARER = "Authorization: Bearer";
+
+const BASIC = "Authorization: Basic";
 
 export const changedOn = (locale: Locale, at: string) =>
   formatTableDateTime(at, locale, { now: Date.now(), dateAlone: true });
@@ -298,7 +306,10 @@ function AddSecret({
   const { problems, settle, clear } = useProblems();
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
-  const [header, setHeader] = useState(false);
+  const [placement, setPlacement] = useState<Placement>("bearer");
+  const [kind, setKind] = useState<SecretKind>("other");
+  const picked = SECRET_KINDS[kind];
+  const header = placement === "header";
   const [attached, setAttached] = useState<Attached>("read_only");
   const { error, pending, send } = useSecretWrite(
     owner,
@@ -312,12 +323,14 @@ function AddSecret({
             field_no: 1,
             env_name: name.trim(),
             value: String(form.get("value")),
-            ...(header
-              ? {
-                  placement: "header" as const,
-                  param_name: headerOf(form),
-                }
-              : { placement: "bearer" as const }),
+            ...(placement === "header"
+              ? { placement, param_name: headerOf(form) }
+              : {
+                  placement,
+                  ...(placement === "basic_password" && "prefix" in picked
+                    ? { fake_prefix: picked.prefix }
+                    : {}),
+                }),
           },
         ],
       };
@@ -391,6 +404,42 @@ function AddSecret({
         onInput={(event) => clear((event.target as HTMLInputElement).name)}
       >
         <Field>
+          <FieldLabel>{t("secrets.form.kind")}</FieldLabel>
+          <NativeSelect
+            name="kind"
+            value={kind}
+            onChange={(event) => {
+              const next = event.currentTarget.value as SecretKind;
+              const filled = SECRET_KINDS[next];
+              setKind(next);
+              setName(filled.name);
+              setAddress(filled.address);
+              setPlacement(filled.placement);
+              clear("name");
+              clear("address");
+            }}
+          >
+            {(Object.keys(SECRET_KINDS) as SecretKind[]).map((one) => (
+              <NativeSelectOption key={one} value={one}>
+                {t(SECRET_KINDS[one].label)}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          {"repository" in picked ? (
+            <>
+              <FieldDescription>{t("secrets.form.packages")}</FieldDescription>
+              <FieldDescription>
+                {t("secrets.form.packagesFile", {
+                  file: picked.repository.file,
+                })}
+              </FieldDescription>
+              <CodeBlock dir="ltr" translate="no">
+                {picked.repository.lines}
+              </CodeBlock>
+            </>
+          ) : null}
+        </Field>
+        <Field>
           <FieldLabel>{t("secrets.form.name")}</FieldLabel>
           <Input
             name="name"
@@ -449,16 +498,22 @@ function AddSecret({
           <FieldLabel>{t("secrets.form.placement")}</FieldLabel>
           <NativeSelect
             name="placement"
-            value={header ? "header" : "bearer"}
+            value={placement}
             onChange={(event) =>
-              setHeader(event.currentTarget.value === "header")
+              setPlacement(event.currentTarget.value as Placement)
             }
           >
             <NativeSelectOption value="bearer">{BEARER}</NativeSelectOption>
+            <NativeSelectOption value="basic_password">
+              {BASIC}
+            </NativeSelectOption>
             <NativeSelectOption value="header">
               {t("secrets.form.otherHeader")}
             </NativeSelectOption>
           </NativeSelect>
+          {placement === "basic_password" ? (
+            <FieldDescription>{t("secrets.form.basicHint")}</FieldDescription>
+          ) : null}
         </Field>
         {header ? (
           <Field>
@@ -486,8 +541,11 @@ const headerOf = (form: FormData) =>
     .trim()
     .toLowerCase();
 
-const placementText = (field: Secret["fields"][number]) =>
-  field.placement === "bearer" ? BEARER : (field.param_name ?? field.placement);
+const placementText = ({ placement, param_name }: Secret["fields"][number]) => {
+  if (placement === "bearer") return BEARER;
+  if (placement === "basic_password") return BASIC;
+  return param_name ?? placement;
+};
 
 /**
  * A new value for a saved secret, or its end; of a workspace's also which

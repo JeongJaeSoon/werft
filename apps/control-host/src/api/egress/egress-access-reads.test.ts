@@ -1855,12 +1855,20 @@ describe("the access log", () => {
     };
     const registry = "registry.npmjs.org";
     const model = "model.example.com";
-    const github = "npm.pkg.github.com";
+    const git = "git.example.com";
     await refused(
       sessionsOf.a1First,
       { minute: 4 },
-      ...[registry, model, github].map((host) => ({ minute: 5, host })),
+      ...[registry, model, git].map((host) => ({ minute: 5, host })),
     );
+    await db.insert(schema.catalogRepositories).values({
+      id: "log-repository",
+      owner: "acme",
+      name: "app",
+      url: `https://${git}/acme/app.git`,
+      branch: "main",
+      source: "seed",
+    });
     await db.insert(schema.providerConnections).values({
       id: "log-model",
       definition: {
@@ -1876,7 +1884,7 @@ describe("the access log", () => {
       [agentAdmin(), "request"],
     ] as const) {
       expect(await now(registry, reader)).toEqual(["packages_route", null]);
-      expect(await now(github, reader)).toEqual(["credential_route", null]);
+      expect(await now(git, reader)).toEqual(["credential_route", null]);
       expect(await now(model, reader)).toEqual([null, offered]);
       expect(await now(HOST, reader)).toEqual([null, offered]);
     }

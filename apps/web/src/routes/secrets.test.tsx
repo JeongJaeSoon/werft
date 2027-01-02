@@ -156,6 +156,7 @@ describe("[보안] the workspace's secrets", () => {
 
   for (const [header, sent] of [
     [null, { placement: "bearer" }],
+    [null, { placement: "basic_password" }],
     ["X-Api-Key", { placement: "header", param_name: "x-api-key" }],
   ] as const) {
     test(`adding one sends the name, the address and the value once (${sent.placement}), and the value is nowhere after`, async () => {
@@ -178,10 +179,8 @@ describe("[보안] the workspace's secrets", () => {
       expect(dialog.textContent).toContain(
         "저장하면 이 주소가 열립니다. 이 값을 붙인 요청에만 열립니다.",
       );
-      if (header !== null) {
-        await user.selectOptions(field("넣는 위치"), "header");
-        await user.type(field("헤더 이름"), header);
-      }
+      await user.selectOptions(field("넣는 위치"), sent.placement);
+      if (header !== null) await user.type(field("헤더 이름"), header);
       await save();
       expect(await rows()).toHaveLength(1);
       const writes = api.calls.filter(({ method }) => method === "POST");
@@ -207,6 +206,64 @@ describe("[보안] the workspace's secrets", () => {
       expect(document.documentElement.outerHTML).not.toContain(typed);
     });
   }
+
+  for (const [label, host, field, lines] of [
+    [
+      "GitHub Packages (npm)",
+      "npm.pkg.github.com",
+      { env_name: "NODE_AUTH_TOKEN", placement: "bearer" },
+      [
+        ".npmrc",
+        "@OWNER:registry=https://npm.pkg.github.com",
+        "//npm.pkg.github.com/:_authToken=",
+      ],
+    ],
+    [
+      "GitHub Packages (RubyGems)",
+      "rubygems.pkg.github.com",
+      {
+        env_name: "BUNDLE_RUBYGEMS__PKG__GITHUB__COM",
+        placement: "basic_password",
+        fake_prefix: "werft:werft_fake_",
+      },
+      ["Gemfile", 'source "https://rubygems.pkg.github.com/OWNER" do'],
+    ],
+  ] as const) {
+    test(`${label} fills in all but the token, and says what the token may do and what the repository needs`, async () => {
+      const { api } = renderAt(PAGE, {
+        ...routes([]),
+        [`POST ${WORKSPACE_LIST}`]: () => json(201, { id: ID }),
+      });
+      const { user, dialog, field: input, save } = await openAdd();
+      await user.selectOptions(input("종류"), label);
+      for (const text of ["read:packages", ...lines])
+        expect(dialog.textContent).toContain(text);
+      await user.type(input("값"), typed);
+      await save();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const [sent] = api.calls.filter(({ method }) => method === "POST");
+      expect(sent?.body).toEqual({
+        name: field.env_name,
+        hosts: [{ host, port: 443 }],
+        fields: [{ field_no: 1, value: typed, ...field }],
+        methods: null,
+      });
+    });
+  }
+
+  test("picking the type again empties what it had filled in", async () => {
+    renderAt(PAGE, routes([]));
+    const { user, dialog, field } = await openAdd();
+    await user.selectOptions(field("종류"), "GitHub Packages (RubyGems)");
+    await user.selectOptions(field("종류"), "직접 입력");
+    for (const [label, value] of [
+      ["이름", ""],
+      ["주소", ""],
+      ["넣는 위치", "bearer"],
+    ] as const)
+      expect((field(label) as HTMLInputElement).value).toBe(value);
+    expect(dialog.textContent).not.toContain("read:packages");
+  });
 
   test("what is wrong is each field's own reason, the first is said by the button, and nothing is sent", async () => {
     const { api } = renderAt(

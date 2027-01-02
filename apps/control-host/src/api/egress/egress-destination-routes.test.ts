@@ -34,6 +34,7 @@ import {
   createEgressDestinationService,
   type EgressDestinationService,
   type EgressDestinationServiceDeps,
+  PUBLIC_PACKAGE_HOSTS,
   SecretKey,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -81,7 +82,6 @@ const NAMES: Record<string, string[]> = {
   "static.crates.io": ["104.16.0.36"],
   "repo1.maven.org": ["104.16.0.37"],
   "objects.example.com": ["93.184.216.42"],
-  "npm.pkg.github.com": ["140.82.112.34"],
   "git.gone.example": ["93.184.216.43"],
 };
 
@@ -809,13 +809,18 @@ describe("what is never an allowed address", () => {
       "llm.example.com",
       "github.com",
       "objects.example.com",
-      "registry.npmjs.org",
+      ...PUBLIC_PACKAGE_HOSTS,
     ])
       expect([host, await register(host)]).toEqual([
         host,
         { reason_code: "credential_route_host" },
       ]);
-    for (const host of ["git.gone.example", "api.example.com"])
+    for (const host of [
+      "git.gone.example",
+      "api.example.com",
+      "npm.pkg.github.com",
+      "rubygems.pkg.github.com",
+    ])
       expect([host, await register(host)]).toEqual([host, "saved"]);
     // A model connection's address takes a key of one's own once it is allowed.
     await service.add(admin(), { host: "llm.example.com" });
@@ -950,11 +955,10 @@ describe("what is never an allowed address", () => {
     }
   });
 
-  test("[보안] a public registry, GitHub Packages and the object store are saved, told which route they take (notice), listed so and removed with receipts", async () => {
+  test("[보안] a public registry and the object store are saved, told which route they take (notice), listed so and removed with receipts", async () => {
     const added = [];
     for (const [host, notice] of [
       ["registry.npmjs.org", "packages_route"],
-      ["npm.pkg.github.com", "credential_route"],
       ["objects.example.com", "credential_route"],
     ] as const) {
       const { destination, created } = await service.add(admin(), { host });
@@ -974,7 +978,6 @@ describe("what is never an allowed address", () => {
         item.notice,
       ]),
     ).toEqual([
-      ["npm.pkg.github.com", 443, "credential_route"],
       ["objects.example.com", 443, "credential_route"],
       ["registry.npmjs.org", 443, "packages_route"],
       ["registry.npmjs.org", 8443, undefined],
@@ -989,11 +992,9 @@ describe("what is never an allowed address", () => {
       ]),
     ).toEqual([
       ["allow_egress_destination", "registry.npmjs.org"],
-      ["allow_egress_destination", "npm.pkg.github.com"],
       ["allow_egress_destination", "objects.example.com"],
       ["allow_egress_destination", "registry.npmjs.org"],
       ["remove_egress_destination", "registry.npmjs.org"],
-      ["remove_egress_destination", "npm.pkg.github.com"],
       ["remove_egress_destination", "objects.example.com"],
     ]);
   });

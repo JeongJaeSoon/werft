@@ -241,6 +241,7 @@ describe("a settings file's plan", () => {
       });
     for (const [placement, name] of [
       ["bearer", null],
+      ["basic_password", null],
       ["header", "x-pay-key"],
     ] as const) {
       expect(planWith(placement, name).plan.add).toHaveLength(1);
@@ -250,7 +251,7 @@ describe("a settings file's plan", () => {
       ["header", null],
       ["header", "host"],
       ["query", "key"],
-      ["basic_password", null],
+      ["basic_password", "x-pay-key"],
     ] as const) {
       expect(() => planWith(placement, name)).toThrow(
         "api_connections.Pay.fields",

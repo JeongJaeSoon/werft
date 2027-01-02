@@ -300,6 +300,54 @@ test("a stand-in becomes its connection's key, the agent's or the workspace's, a
   );
 });
 
+test("[보안] Basic credentials keep their user name and get the key as the password, only where the stand-in was the password", async () => {
+  const basic = (pair: string) =>
+    `Basic ${Buffer.from(pair).toString("base64")}`;
+  const value = realValue();
+  const keys = { workspace: new Map([[1, value]]) };
+  const alone = field({ placement: "basic_password" });
+  // What Bundler reads from its variable is the whole pair.
+  const pair = field({
+    placement: "basic_password",
+    fakePrefix: "werft:werft_fake_",
+  });
+  const standIn = standInOf(alone);
+  for (const [of, sent, user] of [
+    [alone, basic(`reader:${standIn}`), "reader"],
+    [alone, basic(`:${standIn}`).replace("Basic", "basic"), ""],
+    [pair, basic(standInOf(pair)), "werft"],
+  ] as const) {
+    const { ask, rows } = setUp({ fields: [of], keys });
+    expect(await ask({ authorization: sent })).toEqual({
+      decision: "allow",
+      headers: { authorization: basic(`${user}:${value}`) },
+      request_id: "row-1",
+    });
+    expect(rows.map(({ key }) => key?.version)).toEqual([5]);
+  }
+  for (const sent of [
+    basic(standIn),
+    basic(`${standIn}:`),
+    basic(`reader:${standIn}x`),
+    basic(`reader:other:${standIn}`),
+    basic("reader:mine"),
+    `Basic reader:${standIn}`,
+    `Bearer ${standIn}`,
+    standIn,
+  ]) {
+    const { ask, read } = setUp({ fields: [alone], keys });
+    expect(await ask({ authorization: sent })).toEqual({
+      decision: "deny",
+      reason: "foreign_key",
+    });
+    expect(read).toEqual([]);
+  }
+  const bearer = setUp({ fields: [field()], keys });
+  expect(
+    await bearer.ask({ authorization: basic(`reader:${standIn}`) }),
+  ).toEqual({ decision: "deny", reason: "foreign_key" });
+});
+
 test("a named header is swapped, and its stand-in is masked out of the recorded path", async () => {
   const header = field({ placement: "header", paramName: "x-api-key" });
   const value = realValue();
