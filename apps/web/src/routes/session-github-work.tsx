@@ -21,6 +21,7 @@ import {
 import { Tag, Upload } from "lucide-react";
 import { useState } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { Ghost, SameWidth } from "../components/same-width.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { OutputRow, OutputRows } from "./session-output-row.tsx";
 
@@ -146,6 +147,8 @@ function RefGroup({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [latest, ...earlier] = pushes;
+  const hide = t("session.github.hideEarlier");
+  const show = t("session.github.showEarlier", { count: earlier.length });
   const render = (push: SessionPush) => (
     <PushRow key={push.id} push={push} names={names} />
   );
@@ -162,9 +165,9 @@ function RefGroup({
             aria-expanded={open}
             onClick={() => setOpen((was) => !was)}
           >
-            {open
-              ? t("session.github.hideEarlier")
-              : t("session.github.showEarlier", { count: earlier.length })}
+            <SameWidth alike={<Ghost text={open ? show : hide} />}>
+              {open ? hide : show}
+            </SameWidth>
           </Button>
         </li>
       )}
