@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/core";
 import {
@@ -754,12 +755,7 @@ function issuer(
   credentials: GitHubCredentials,
   logger: Logger | undefined,
 ): {
-  issue: (
-    installationId: number,
-    repos: RepoBundle,
-    permissions: GitHubPermissions,
-    numbered: (repo: Required<RepoRef>) => void,
-  ) => Promise<GitCredential>;
+  issue: Parameters<typeof createInstallationCredentials>[0]["issue"];
   /** The App installation covering `repo`. */
   findInstallation: (repo: RepoRef) => ReturnType<typeof installationFor>;
   granted: NonNullable<GitHubConnection["grantedPermissions"]>;
@@ -1708,9 +1704,8 @@ export function createRegisteredGitHubConnections(
 
 /**
  * The connection behind each catalog repository: a GitHub App repository's
- * own App (one connection each), the console's App for `{ kind: github_app }`,
- * Only `{ kind: github_app }`
- * repositories have a reviewer: the console's reviewer App.
+ * own App (one connection each), the console's App for `{ kind: github_app }`.
+ * Only these have a reviewer: the console's reviewer App.
  */
 export function connectionsOf(
   catalog: SessionCatalog,
@@ -1722,32 +1717,39 @@ export function connectionsOf(
   } = {},
 ): GitHubConnections {
   const { registered, numbered, ...connectionOptions } = options;
-  const connections = new Map<string, GitHubConnection>();
+  type Held = { app: object; connection: GitHubConnection };
+  let connections = new Map<string, Held>();
   let previous: SessionCatalog["repositories"] | undefined;
   function refresh(): void {
     const repositories = catalog.repositories;
     if (repositories === previous) return;
     previous = repositories;
-    connections.clear();
+    const before = connections;
+    connections = new Map();
     for (const [id, repository] of Object.entries(repositories)) {
       const { auth } = repository;
       // Only App entries carry credentials; the migration report still feeds
       // the gate a catalog with the legacy URL entries it reports on.
       if (auth?.kind !== "github_app" || "registered" in auth) continue;
-      connections.set(
-        id,
+      const app = {
+        apiBase: auth.api_base,
+        credentials: {
+          kind: "app" as const,
+          appId: auth.app_id,
+          installationId: auth.installation_id,
+          privateKey: auth.value,
+        },
+      };
+      // Kept with its tokens while its App is the same.
+      const held = before.get(id);
+      const kept = isDeepStrictEqual(held?.app, app) ? held : undefined;
+      const made = () =>
         createGitHubConnection({
           ...connectionOptions,
+          ...app,
           numbered: ({ githubId }) => numbered?.({ id, githubId }),
-          apiBase: auth.api_base,
-          credentials: {
-            kind: "app",
-            appId: auth.app_id,
-            installationId: auth.installation_id,
-            privateKey: auth.value,
-          },
-        }),
-      );
+        });
+      connections.set(id, kept ?? { app, connection: made() });
     }
   }
   // Installation settings and console repositories refresh while the API runs.
@@ -1760,6 +1762,6 @@ export function connectionsOf(
       return { kind: "registered", candidates: registered?.(role) ?? [] };
     }
     const fixed = role === "author" ? connections.get(id) : undefined;
-    return fixed === undefined ? null : { kind: "fixed", connection: fixed };
+    return fixed ? { kind: "fixed", connection: fixed.connection } : null;
   };
 }

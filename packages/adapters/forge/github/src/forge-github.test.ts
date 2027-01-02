@@ -1133,6 +1133,64 @@ describe("connectionsOf", () => {
     changing.repositories = catalog.repositories;
     expect(fixedOf(connections("app", "author"))).not.toBe(first);
   });
+
+  test("a connection stays while its App does, whatever else of the settings is read again", () => {
+    const { app } = catalog.repositories;
+    if (app?.auth?.kind !== "github_app" || "registered" in app.auth) {
+      throw new Error("no App of its own");
+    }
+    const { auth } = app;
+    const changing = { ...catalog };
+    const connections = connectionsOf(changing);
+    const read = (next: SessionCatalog["repositories"]) => {
+      changing.repositories = structuredClone(next);
+      return fixedOf(connections("app", "author"));
+    };
+    const first = read({ app });
+    expect(first).not.toBeNull();
+    expect(read({ app: { ...app, githubId: 41 } })).toBe(first);
+    expect(read({ app, other: { ...app, githubId: 42 } })).toBe(first);
+    expect(fixedOf(connections("other", "author"))).not.toBe(first);
+
+    const other = generateKeyPairSync("rsa", { modulusLength: 2048 })
+      .privateKey.export({ type: "pkcs1", format: "pem" })
+      .toString();
+    for (const change of [
+      { app_id: 102 },
+      { installation_id: 203 },
+      { api_base: "https://ghe.example.com/api/v3" },
+      { value: other },
+    ]) {
+      const before = read({ app });
+      const after = read({ app: { ...app, auth: { ...auth, ...change } } });
+      expect([change, after === before]).toEqual([change, false]);
+    }
+  });
+
+  test("a repository with another number gets no token of the connection that stays", async () => {
+    const { app } = catalog.repositories;
+    const entry = {
+      ...app,
+      auth: { ...app?.auth, installation_id: 1, api_base: github.origin },
+    } as SessionCatalog["repositories"][string];
+    const changing = { ...catalog, repositories: { app: entry } };
+    const told: number[] = [];
+    const connections = connectionsOf(changing, {
+      numbered: ({ githubId }) => told.push(githubId),
+    });
+    const ask = (githubId?: number) => {
+      changing.repositories = { app: { ...entry, githubId } };
+      const connection = fixedOf(connections("app", "author"));
+      if (connection === null) throw new Error("no connection");
+      return connection.credential({ ...repo, githubId }, READ, "session");
+    };
+    expect((await ask()).fresh).toBe(true);
+    const [number = 0] = told;
+    expect((await ask(number)).fresh).toBe(false);
+    await expect(ask(number + 1)).rejects.toBeInstanceOf(
+      RepositoryReplacedError,
+    );
+  });
 });
 
 function registeredFor({

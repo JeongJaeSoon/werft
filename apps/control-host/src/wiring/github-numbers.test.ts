@@ -52,7 +52,7 @@ const numberOf = async (id: string) =>
     )
   ).rows[0]?.number;
 
-test("the first token of a repository without a number keeps GitHub's, with the console's App and with one of its own", async () => {
+test("the first token of a repository without a number keeps GitHub's, and is the next turn's too, with the console's App and with one of its own", async () => {
   const logger = new StructuredLogger({ sinks: [] });
   const registry = wireGitHubRegistry({
     db,
@@ -91,12 +91,13 @@ test("the first token of a repository without a number keeps GitHub's, with the 
       },
     },
   };
+  const catalog = { connections: {}, repositories };
   const connections = wireGitHubConnections({
     db,
     logger,
     fetch,
     registry,
-    catalog: { connections: {}, repositories },
+    catalog,
   });
   const connectionOf = (id: string): GitHubConnection | undefined => {
     const found = connections(id, "author");
@@ -106,14 +107,29 @@ test("the first token of a repository without a number keeps GitHub's, with the 
   };
   for (const [id, entry] of Object.entries(repositories)) {
     expect([id, await numberOf(id)]).toEqual([id, null]);
-    const repo = catalogRepoRef(entry);
-    if (repo === null) throw new Error("no repository");
-    await connectionOf(id)?.credential(repo, { contents: "read" }, "session");
+    const turn = async () => {
+      const repo = catalogRepoRef(catalog.repositories[id] ?? entry);
+      if (repo === null) throw new Error("no repository");
+      const asked = await connectionOf(id)?.credential(
+        repo,
+        { contents: "read" },
+        "session",
+      );
+      return { number: repo.githubId, fresh: asked?.fresh };
+    };
+    expect(await turn()).toEqual({ number: undefined, fresh: true });
     // Written beside the token, which does not wait for it.
     for (let tries = 0; (await numberOf(id)) === null && tries < 100; tries++) {
       await Bun.sleep(10);
     }
-    expect([id, typeof (await numberOf(id))]).toEqual([id, "number"]);
+    const number = await numberOf(id);
+    if (typeof number !== "number") throw new Error(`no number of ${id}`);
+    // The settings are read again once it is written: every entry is new.
+    catalog.repositories = structuredClone({
+      ...catalog.repositories,
+      [id]: { ...entry, githubId: number },
+    });
+    expect([id, await turn()]).toEqual([id, { number, fresh: false }]);
   }
   expect(await numberOf("console")).not.toBe(await numberOf("own"));
 });
