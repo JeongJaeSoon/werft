@@ -11,6 +11,8 @@ export const sessionComposerKo = {
   "session.composer.queued": "기다리는 메시지",
   "session.answer.paused": "멈춘 세션입니다. 다시 시작하면 답할 수 있습니다.",
   "session.composer.inactive": "멈춘 세션입니다. 다시 시작한 뒤 보내세요.",
+  "session.composer.stopping":
+    "멈추는 중입니다. 멈춘 뒤에 다시 시작해 보내세요.",
   "session.composer.held":
     "세션이 멈춰 있어 메시지를 받지 않습니다. 세션이 다시 이어지면 쓸 수 있습니다.",
   "session.composer.adminStopped":
@@ -34,6 +36,8 @@ export const sessionComposerEn: Record<keyof typeof sessionComposerKo, string> =
     "session.answer.paused": "This session is stopped. Resume it to answer.",
     "session.composer.inactive":
       "This session is stopped. Resume it, then send.",
+    "session.composer.stopping":
+      "This session is stopping. Once it has stopped, resume it, then send.",
     "session.composer.held":
       "The session is on hold and takes no messages. You can write once it goes on again.",
     "session.composer.adminStopped":
@@ -58,6 +62,8 @@ export const sessionComposerJa: Record<keyof typeof sessionComposerKo, string> =
     "session.answer.paused": "停止したセッションです。再開すると回答できます。",
     "session.composer.inactive":
       "停止したセッションです。再開してから送ってください。",
+    "session.composer.stopping":
+      "停止中です。停止してから再開して送ってください。",
     "session.composer.held":
       "セッションが止まっているため、メッセージを受け付けません。セッションが再び続くと書けます。",
     "session.composer.adminStopped":

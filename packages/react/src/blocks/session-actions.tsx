@@ -1197,12 +1197,14 @@ export function SessionComposer({
         ? t(
             CLOSING_ADMISSION_STATES.includes(session.admission_state)
               ? "session.composer.closed"
-              : ENDED_ADMISSION_STATES.includes(session.admission_state) ||
-                  session.available_actions?.includes("resume")
-                ? "session.composer.inactive"
-                : unopenedOf(session)
-                  ? "session.composer.unopened"
-                  : "session.composer.held",
+              : session.admission_state === "stopping"
+                ? "session.composer.stopping"
+                : ENDED_ADMISSION_STATES.includes(session.admission_state) ||
+                    session.available_actions?.includes("resume")
+                  ? "session.composer.inactive"
+                  : unopenedOf(session)
+                    ? "session.composer.unopened"
+                    : "session.composer.held",
           )
         : undefined);
   const rootRef = useRef<HTMLDivElement>(null);

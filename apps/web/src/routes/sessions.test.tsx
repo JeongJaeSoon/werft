@@ -6674,6 +6674,33 @@ describe("session runtime", () => {
     ).toBeNull();
   });
 
+  test.each([
+    ["stopping", "ko", "멈추는 중입니다. 멈춘 뒤에 다시 시작해 보내세요."],
+    [
+      "stopping",
+      "en",
+      "This session is stopping. Once it has stopped, resume it, then send.",
+    ],
+    ["stopping", "ja", "停止中です。停止してから再開して送ってください。"],
+    ["stopped", "ko", "멈춘 세션입니다. 다시 시작한 뒤 보내세요."],
+    ["stopped", "en", "This session is stopped. Resume it, then send."],
+    ["stopped", "ja", "停止したセッションです。再開してから送ってください。"],
+  ] as const)(
+    "a %s session says when a message can go, in %s",
+    async (admission_state, locale, text) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        detailWith({
+          admission_state,
+          status: admission_state === "stopped" ? "stopped" : "running",
+          current_turn_id: null,
+        }),
+        locale,
+      );
+      expect(await screen.findByText(text)).toBeTruthy();
+    },
+  );
+
   test("a stopped session offers resume and takes no message", async () => {
     renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...detailWith({
