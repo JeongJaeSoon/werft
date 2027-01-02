@@ -45,7 +45,10 @@ const listing = (error: Error) => {
       throw error;
     };
   return givingTools(
-    { store: { hand: never, answer: never }, agents: { listUsableAgents } },
+    {
+      store: { hand: never, split: never, answer: never },
+      agents: { listUsableAgents },
+    },
     {
       turnOf: async () => turn,
       givenBy: async () => null,
@@ -62,6 +65,9 @@ test("an answer goes by the person whose turn it is, and a turn of another's is 
       store: {
         hand: async () => {
           throw new Error("nothing is handed on");
+        },
+        split: async () => {
+          throw new Error("nothing is split");
         },
         answer: async (_id, by) => {
           asked.push(by);
@@ -119,7 +125,7 @@ test("the agents to hand work to and the work handed on are told twenty at a tim
   };
   const { listAgents, readHandoffs } = givingTools(
     {
-      store: { hand: never, answer: never },
+      store: { hand: never, split: never, answer: never },
       agents: {
         listUsableAgents: async () =>
           ({ items: agents }) as unknown as ListUsableAgentsResponse,

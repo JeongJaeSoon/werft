@@ -36,10 +36,10 @@ import { endTold, moveHandoff } from "./handoff-rows.ts";
 // session that does the work.
 
 const STOPPED_WORK_LINE =
-  "Work you handed to other agents was stopped before it was finished, and no answer from it will come. Do not wait for one, and do not say that it is done. Hand it on again only if the new request asks for it. It was:";
+  "Work you handed to other agents, or split into pieces, was stopped before it was finished, and no answer from it will come. Do not wait for one, and do not say that it is done. Hand it on again only if the new request asks for it. It was:";
 
 const UNDONE_WORK_LINE =
-  "Work you handed to other agents for the message taken out is below. What they did outside, such as a pull request or a post, is still there: do not say that it was undone. Tell the person which of it is still being done, and what is left of the rest:";
+  "Work you handed to other agents, or split into pieces, for the message taken out is below. What they did outside, such as a pull request or a post, is still there: do not say that it was undone. Tell the person which of it is still being done, and what is left of the rest:";
 
 /** How many of them are named; there may be more, and the line says so. */
 const STOPPED_WORK_NAMED = 20;

@@ -170,6 +170,7 @@ describe("returnsDue", () => {
     id: handoffIdSchema.parse(crypto.randomUUID()),
     state,
     endReason,
+    piece: false,
     told,
   });
 
@@ -196,6 +197,19 @@ describe("returnsDue", () => {
       gone.id,
     ]);
   });
+
+  test.each(["declined", "failed", "stopped", "no_budget"] as const)(
+    "a piece of the agent's own work that is %s waits for the rest, and a question does not",
+    (reason) => {
+      const gone = { ...back("ended", reason), piece: true };
+      const going = { ...back("working"), piece: true };
+      const asks = { ...back("asking"), piece: true };
+      expect(returnsDue([gone, going])).toEqual([]);
+      expect(returnsDue([gone, going, asks])).toEqual([asks.id]);
+      const done = { ...going, state: "ended", endReason: "done" } as const;
+      expect(returnsDue([gone, done])).toEqual([gone.id, done.id]);
+    },
+  );
 
   test("a question comes at once, and once", () => {
     const asked = back("asking");

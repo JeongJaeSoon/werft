@@ -17,6 +17,7 @@ import {
   type HandoffLineWork,
   handoffLineHead,
   handoffOver,
+  pieceStanding,
 } from "@werft-ai/platform";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
@@ -59,6 +60,7 @@ function headOf(
 ): string {
   const words = SLACK_HANDOFF_MESSAGES[locale];
   if (kind === "request" && work.title !== null) {
+    if (work.piece) return work.title;
     return handoffLineWords(locale, words.requestOf, {
       agent: work.receiverName,
       title: work.title,
@@ -84,6 +86,39 @@ const richText = (text: string, head?: string) => ({
     },
   ],
 });
+
+const PIECE_STATUS = {
+  done: "complete",
+  failed: "error",
+  atWork: "in_progress",
+  queued: "pending",
+} as const;
+
+/** A piece of the agent's own work: one row, and how it stands. */
+function pieceTask({ locale, consoleOrigin }: Drawn, work: HandoffLineWork) {
+  const words = SLACK_HANDOFF_MESSAGES[locale];
+  const url =
+    work.sessionId === null
+      ? undefined
+      : sessionUrl(consoleOrigin, work.sessionId);
+  const standing = pieceStanding(work);
+  return {
+    task_id: `${work.id}:piece`,
+    title: clip(
+      work.title ?? work.receiverName ?? words.someAgent,
+      TITLE_MAX,
+      "…",
+    ),
+    status: PIECE_STATUS[standing],
+    ...(standing === "failed" &&
+      work.failure !== null && {
+        details: richText(words.failure[work.failure]),
+      }),
+    ...(url !== undefined && {
+      sources: [{ type: "url", url, text: words.see }],
+    }),
+  };
+}
 
 function tasksOf(drawn: Drawn, work: HandoffLineWork, max: number) {
   const { locale, consoleOrigin } = drawn;
@@ -166,7 +201,10 @@ export function slackHandoffLineBlocks(
     0,
   );
   const max = Math.min(SAID_MAX, Math.floor(SAID_ALL_MAX / Math.max(1, count)));
-  const all = line.works.flatMap((work) => tasksOf(input, work, max));
+  const head = handoffLineHead(line);
+  const all = line.works.flatMap((work) =>
+    head.pieces === null ? tasksOf(input, work, max) : [pieceTask(input, work)],
+  );
   const left = all.length - PLAN_TASKS_MAX;
   const tasks =
     left <= 0
@@ -187,7 +225,7 @@ export function slackHandoffLineBlocks(
       // The same in every edit, though Slack's reference asks for a new one: a
       // new one closes the plan on whoever has it open.
       block_id: `handoff_line:${lineId}`,
-      title: handoffLineTitle(locale, handoffLineHead(line)),
+      title: handoffLineTitle(locale, head),
       tasks,
     },
     ...(waits === undefined || !isSafeLink(waits)

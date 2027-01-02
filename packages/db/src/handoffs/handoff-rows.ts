@@ -33,6 +33,11 @@ export const askerOf = (
   auth: requesterAuthSchema.safeParse(row.askedAuth).data ?? null,
 });
 
+/** Whether it is a piece of what the agent does, done by itself elsewhere. */
+export const isPiece = (
+  row: Pick<HandoffRow, "giverAgentId" | "receiverAgentId">,
+): boolean => row.giverAgentId === row.receiverAgentId;
+
 type HandoffKey =
   | { id: HandoffId }
   | { receiverSessionId: NonNullable<HandoffRow["receiverSessionId"]> };

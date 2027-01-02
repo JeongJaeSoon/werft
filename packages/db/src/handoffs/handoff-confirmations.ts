@@ -1,4 +1,5 @@
 import {
+  type HandoffId,
   type SessionId,
   WRITES_TO_AGENT,
   writingToAgent,
@@ -8,6 +9,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   agentHandoffs,
+  agentReleases,
   approvalSpends,
   pendingRequests,
   sessions,
@@ -17,17 +19,30 @@ import {
   ownAccountOf,
   spendCallApproval,
 } from "../sessions/index.ts";
+import { isPiece } from "./handoff-rows.ts";
 import { ownAccountsHeldIn, ownAccountsReadIn } from "./own-account-reads.ts";
 
-/** The agent the session writes to; null for a handoff that is not its own. */
-async function receiverOf(
+/** What a session writes to: an agent, or a piece of its own work. */
+type Written = { agentId: string } | { piece: HandoffId | "new" };
+
+/** Null for a handoff that is not the session's own. */
+async function writtenTo(
   db: Database,
   sessionId: string,
   to: WrittenTo,
-): Promise<string | null> {
-  if ("agentId" in to) return to.agentId;
+): Promise<Written | null> {
+  if ("agentId" in to) {
+    const [own] = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+      .where(
+        and(eq(sessions.id, sessionId), eq(agentReleases.agentId, to.agentId)),
+      );
+    return own === undefined ? to : { piece: "new" };
+  }
   const [handoff] = await db
-    .select({ agentId: agentHandoffs.receiverAgentId })
+    .select()
     .from(agentHandoffs)
     .where(
       and(
@@ -35,15 +50,23 @@ async function receiverOf(
         eq(agentHandoffs.giverSessionId, sessionId as SessionId),
       ),
     );
-  return handoff?.agentId ?? null;
+  if (handoff === undefined) return null;
+  return isPiece(handoff)
+    ? { piece: handoff.id }
+    : { agentId: handoff.receiverAgentId };
 }
 
-/** Who allowed the session to write to the agent: each allow was used for it. */
+/**
+ * Who allowed the session to write there: each allow was used for it. Another
+ * agent is allowed once. Each piece of its own work is a session of its own,
+ * so an allow for one is none for the next.
+ */
 async function allowedBy(
   db: Database,
   sessionId: string,
-  agentId: string,
+  to: Written,
 ): Promise<Set<string | null>> {
+  if ("piece" in to && to.piece === "new") return new Set();
   const rows = await db
     .select({
       tool: pendingRequests.tool,
@@ -64,22 +87,25 @@ async function allowedBy(
       ),
     );
   if (rows.length === 0) return new Set();
-  const handoffs = await db
-    .select({ id: agentHandoffs.id })
-    .from(agentHandoffs)
-    .where(
-      and(
-        eq(agentHandoffs.giverSessionId, sessionId as SessionId),
-        eq(agentHandoffs.receiverAgentId, agentId),
-      ),
-    );
+  const handoffs =
+    "piece" in to
+      ? [{ id: to.piece }]
+      : await db
+          .select({ id: agentHandoffs.id })
+          .from(agentHandoffs)
+          .where(
+            and(
+              eq(agentHandoffs.giverSessionId, sessionId as SessionId),
+              eq(agentHandoffs.receiverAgentId, to.agentId),
+            ),
+          );
   const taken = new Set<string>(handoffs.map(({ id }) => id));
-  // The agent an allow is for is the one its card named.
+  // What an allow is for is what its card named.
   const named = ({ tool, input }: (typeof rows)[number]) => {
     const shown = writingToAgent(tool ?? "", input);
     if (shown === null) return false;
     return "agent_id" in shown
-      ? shown.agent_id.toLowerCase() === agentId
+      ? "agentId" in to && shown.agent_id.toLowerCase() === to.agentId
       : taken.has(shown.handoff_id.toLowerCase());
   };
   return new Set(
@@ -129,9 +155,9 @@ export function createHandoffConfirmationStore(
     async awaiting(sessionId, to) {
       const users = await usersOf(sessionId);
       if (users.length === 0) return [];
-      const agentId = await receiverOf(db, sessionId, to);
-      if (agentId === null) return [];
-      const allowed = await allowedBy(db, sessionId, agentId);
+      const written = await writtenTo(db, sessionId, to);
+      if (written === null) return [];
+      const allowed = await allowedBy(db, sessionId, written);
       return users.filter((user) => !allowed.has(user));
     },
 

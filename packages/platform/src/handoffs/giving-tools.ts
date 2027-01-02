@@ -37,6 +37,7 @@ import {
   HAND_OFF_TOOL,
   HANDOFF_AGENTS_TOOL,
   READ_HANDOFFS_TOOL,
+  SPLIT_WORK_TOOL,
 } from "./handoff-tool-names.ts";
 import type { GivenHandoff, GivingTurn } from "./ports/handoff-calls.ts";
 import type { WrittenTo } from "./ports/handoff-confirmations.ts";
@@ -111,6 +112,40 @@ const TOOLS = {
     }),
   },
 } as const;
+
+const pieceTitle = z
+  .string()
+  .trim()
+  .min(1)
+  .max(HANDOFF_TITLE_MAX)
+  .describe(
+    "A short name of the piece, in the person's language. People who may see the work read it.",
+  );
+
+/** A session's alone: a conversation has its work done in sessions anyway. */
+const SPLIT = {
+  name: SPLIT_WORK_TOOL,
+  description: [
+    "Splits this session's work into pieces that you do at the same time, each in a session of its own with a branch and a pull request of its own.",
+    "It fits only where all three hold: no piece waits for another, no two change the same file, and each is of use by itself. Two to five pieces are usual.",
+    'When all three hold and the person did not say how to do it, ask them once, before you begin: say into how many pieces it splits, that those done first can be used first, and that it costs more as each piece reads everything from the start. Offer two choices, in their language: to split it, with the number ("셋으로 나누기" in Korean), and to do it all at once ("한 번에 하기").',
+    "When they said to split it, split it without asking. Where pieces wait for each other, or change the same files, say why and do the work in one go, unless they tell you to split it all the same.",
+    "Each piece sees only its `request`: not this conversation, your files or your memory. Never write a password, key or token in it.",
+    "Then finish this turn and say what goes on. Do not wait or ask how it goes: a new turn starts here once all of them are over, or at once when one asks you something.",
+  ].join(" "),
+  input: z.strictObject({
+    pieces: z
+      .array(
+        z.strictObject({
+          title: pieceTitle,
+          request: handoffWriting.describe(
+            "All the piece is told: what to do, what it needs to know, which files or repository are its own, which belong to the other pieces and stay as they are, and what to answer.",
+          ),
+        }),
+      )
+      .min(2),
+  }),
+};
 
 /** What the tools take that ask a person first: an allow is for this very text. */
 export const askedInputs = {
@@ -261,7 +296,7 @@ export type GivingPlace<Call> = {
   holds?(
     call: Call,
     writing: {
-      does: "handOff" | "answer";
+      does: "handOff" | "split" | "answer";
       turn: GivingTurn;
       to: WrittenTo;
       /** Every argument that says to whom and what is written. */
@@ -271,7 +306,7 @@ export type GivingPlace<Call> = {
 };
 
 export type GivingDeps = {
-  store: Pick<HandoffStore, "hand" | "answer">;
+  store: Pick<HandoffStore, "hand" | "split" | "answer">;
   agents: {
     listUsableAgents(
       caller: Caller,
@@ -287,7 +322,7 @@ export type GivingDeps = {
 export function givingTools<Call>(
   { store, agents }: GivingDeps,
   place: GivingPlace<Call>,
-): Record<keyof typeof TOOLS, WerftMcpTool<Call>> {
+): Record<keyof typeof TOOLS | "split", WerftMcpTool<Call>> {
   type Handing = GivingTurn & { asker: HandoffAsker };
 
   /** The turn, once it may hand work on; else what the agent is told. */
@@ -412,6 +447,60 @@ export function givingTools<Call>(
                     .join(", "),
                 },
               }),
+            );
+          case "repeats":
+            return refusedFor("repeats");
+          case "stopped":
+            return noTurn();
+        }
+      },
+    }),
+
+    split: werftTool({
+      ...SPLIT,
+      async call({ pieces }, call: Call) {
+        const turn = await handingTurn(call);
+        if ("content" in turn) return turn;
+        const { agentId } = turn;
+        const held = await place.holds?.(call, {
+          does: "split",
+          turn,
+          to: { agentId },
+          written: Object.fromEntries(
+            pieces.flatMap(({ title, request }, at) => [
+              [`title ${at}`, title],
+              [`request ${at}`, request],
+            ]),
+          ),
+        });
+        if (held) return held;
+        const split = await store.split({
+          workspaceId: turn.workspaceId,
+          giverAgentId: agentId,
+          giver: turn.giver,
+          asker: turn.asker,
+          personWroteAt: turn.personWroteAt,
+          toldChannels: turn.toldChannels,
+          pieces: await Promise.all(
+            pieces.map(async ({ title, request }, at) => ({
+              title: (await checkedAside(() => maskSecrets(title))).slice(
+                0,
+                HANDOFF_TITLE_MAX,
+              ),
+              request: await writingOf(request, agentId, String(at)),
+            })),
+          ),
+        });
+        switch (split.outcome) {
+          case "split":
+            return said(
+              split.before
+                ? "This work was split already, and nothing was started now. Its pieces, by handoff:"
+                : "Split. Its pieces, by handoff:",
+              ...split.pieces.map(
+                ({ id, title }) => `- ${id}: ${JSON.stringify(title)}`,
+              ),
+              "Finish this turn: a new one starts here with what comes back.",
             );
           case "repeats":
             return refusedFor("repeats");

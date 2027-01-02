@@ -21,6 +21,7 @@ import {
   agents,
   agentWorkReads,
   approvalSpends,
+  createPostgresGitHubMcpStore,
   createPostgresPendingRequests,
   createPostgresWorkerPendingStore,
   type Database,
@@ -46,6 +47,7 @@ import {
   type Caller,
   createAuthorizationPolicy,
   HAND_OFF_TOOL,
+  SPLIT_WORK_TOOL,
   USER_INTERACTION_MARK,
   type WorkerGateway,
 } from "@werft-ai/platform";
@@ -822,6 +824,105 @@ describe("the tools that ask", () => {
     expect(text).toContain("without that tool nothing goes to that agent");
     await expect(call(CONFIRMED_HAND_OFF_TOOL, work())).rejects.toThrow(
       "Unknown tool",
+    );
+  });
+});
+
+describe("[보안] pieces of the session's own work", () => {
+  const pieces = ["web", "app"].map((name) => ({
+    title: `The ${name}`,
+    request: `Move the ${name}.`,
+  }));
+
+  test("are not split off once it used its person's account, allowed before or not", async () => {
+    await shownTo("workspace");
+    expect((await call(SPLIT_WORK_TOOL, { pieces })).isError).toBe(false);
+    const other = (
+      await world.sessions.createSession(world.asker, {
+        idempotencyKey: randomUUID(),
+        body: { agent_id: world.giver.agentId, message: "Another thing." },
+      })
+    ).session_id as SessionId;
+    await connected();
+    await called(undefined, { sessionId: other });
+    await shownTo("workspace", other);
+    const { isError, text } = await call(SPLIT_WORK_TOOL, { pieces }, other);
+    expect(isError).toBe(true);
+    expect(text).toContain('"code":"handoff_asks_first"');
+    expect(await handedOn(other)).toEqual([]);
+  });
+
+  test("are answered on an allow for that very piece, not for another", async () => {
+    await shownTo("workspace");
+    await call(SPLIT_WORK_TOOL, { pieces });
+    await endLastTurn(db, world.giverSessionId, "completed", { result: "Ok." });
+    const pass = () => passOf(db, world.sessions).runOnce();
+    await pass();
+    const made = (await handedOn()).map(({ id }) => id);
+    for (const id of made) {
+      const theirs = await receiverSessionOf(db, id);
+      await call(ASK_GIVER_TOOL, { question: "Gross or net?" }, theirs);
+      await endLastTurn(db, theirs, "completed", { result: "I asked." });
+    }
+    await pass();
+    await shownTo("private");
+    await ownAccountUsed();
+    const [first, second] = made.map((handoff_id) => ({
+      handoff_id,
+      answer: "Net.",
+    })) as [Record<string, unknown>, Record<string, unknown>];
+    expect((await allowed(CONFIRMED_ANSWER_TOOL, first)).isError).toBe(false);
+    expect((await call(ANSWER_HANDOFF_TOOL, second)).isError).toBe(true);
+    // Nor is that an allow for work split after the session is shown again.
+    await shownTo("workspace");
+    await endLastTurn(db, world.giverSessionId, "completed", { result: "Ok." });
+    await world.sessions.appendMessage(world.asker, world.giverSessionId, {
+      idempotencyKey: randomUUID(),
+      body: { message: "Split the rest as well.", mode: "enqueue" },
+    });
+    expect((await call(SPLIT_WORK_TOOL, { pieces })).isError).toBe(true);
+    expect(await handedOn()).toHaveLength(2);
+  });
+
+  test("have none of what their person allowed for the whole session", async () => {
+    const tool = "mcp__tracker__create_issue";
+    const { worker, turnId } = await running(world.giverSessionId);
+    const requestId = `req_${randomUUID()}`;
+    await gateway.registerPending(worker.principal, {
+      ...worker.scope,
+      turn_id: turnId,
+      request_id: requestId,
+      input_hash: approvalInputHash(tool, {}),
+      request: {
+        kind: "permission",
+        tool,
+        input: {},
+        remember_offer: [{ tool_name: tool }],
+      },
+      announce: { tool_use_id: `toolu_${requestId}`, tool },
+    });
+    expect(await answers(requestId, "allow", { remember: true })).toBe("ok");
+    await shownTo("workspace");
+    await call(SPLIT_WORK_TOOL, { pieces });
+    await passOf(db, world.sessions).runOnce();
+    const [piece] = await handedOn();
+    if (piece === undefined) throw new Error("nothing was split off");
+    const approvalIn = async (sessionId: SessionId) => {
+      const { worker: its } = await running(sessionId);
+      const asked = {
+        sessionId,
+        attemptId: its.scope.attempt_id,
+        tool,
+        inputHash: approvalInputHash(tool, { title: "Another" }),
+        shownHash: null,
+        askedInAuto: true,
+      };
+      const store = createPostgresGitHubMcpStore(db);
+      return (await store.spendApproval(asked)).kind;
+    };
+    expect(await approvalIn(world.giverSessionId)).toBe("kept");
+    expect(await approvalIn(await receiverSessionOf(db, piece.id))).toBe(
+      "none",
     );
   });
 });

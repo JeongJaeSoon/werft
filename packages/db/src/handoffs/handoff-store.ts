@@ -58,6 +58,7 @@ import {
   awaitAsker,
   endTold,
   type HandoffRow,
+  isPiece,
   lockHandoff,
   moveHandoff,
   readByGiver,
@@ -155,6 +156,82 @@ async function holdGiver(
   return { turn: ofTurns([turnSequence]), cutOff: ofTurns(cutOff) };
 }
 
+/** Where the work is handed on from, as its row says it. */
+const placeOf = (giver: NewHandoff["giver"]) =>
+  giver.at === "session"
+    ? {
+        giverSessionId: giver.sessionId,
+        giverTurnSequence: giver.turnSequence,
+        giverTopicId: null,
+      }
+    : {
+        giverSessionId: null,
+        giverTopicId: giver.topicId,
+        giverTurnId: giver.turnId,
+        giverSourceTs: giver.sourceTs,
+        conversationId: giver.conversationId,
+        shareScope: giver.shareScope,
+      };
+
+/** What the turn, and those it runs again, handed the agent, in their order. */
+const madeBy = (
+  tx: Database,
+  from: { turn: SQL; cutOff: SQL },
+  receiverAgentId: string,
+) =>
+  tx
+    .select({
+      id: agentHandoffs.id,
+      title: agentHandoffs.title,
+      sendKey: agentHandoffs.sendKey,
+      ownTurn: sql<boolean>`${from.turn}`,
+    })
+    .from(agentHandoffs)
+    .where(
+      and(
+        or(from.turn, from.cutOff),
+        eq(agentHandoffs.receiverAgentId, receiverAgentId),
+      ),
+    )
+    .orderBy(asc(agentHandoffs.createdAt), asc(agentHandoffs.id));
+
+/** Writes the handoff down, with its request and the line of its thread. */
+async function record(tx: Database, input: NewHandoff): Promise<HandoffId> {
+  const { workspaceId, giver, giverAgentId, receiverAgentId } = input;
+  const id = randomUUID() as HandoffId;
+  await tx.insert(agentHandoffs).values({
+    id,
+    workspaceId,
+    giverAgentId,
+    receiverAgentId,
+    ...placeOf(giver),
+    toldChannels: input.toldChannels,
+    sendKey: input.request.key,
+    title: input.title,
+    askedByUserId: input.asker.userId,
+    askedAuth: input.asker.auth,
+    personWroteAt: input.personWroteAt,
+    nextOpenAt: DB_NOW,
+    createdAt: DB_NOW,
+  });
+  await writeMessage(tx, id, {
+    kind: "request",
+    writtenKey: "request",
+    text: input.request.text,
+    read: await readByGiver(tx, giver),
+  });
+  await startLine(tx, input);
+  await insertAgentActReceipt(tx, {
+    operation: "hand_off_work",
+    workspaceId,
+    agentId: giverAgentId,
+    askedBy: { kind: "user", id: input.asker.userId },
+    at: giver,
+    result: { handoff_id: id, receiver_agent_id: receiverAgentId },
+  });
+  return id;
+}
+
 /** Handoffs and what is written of them. */
 export function createPostgresHandoffStore(
   db: Database,
@@ -213,41 +290,12 @@ export function createPostgresHandoffStore(
 
     hand: (input) =>
       db.transaction(async (tx) => {
-        const { giver } = input;
-        const place =
-          giver.at === "session"
-            ? {
-                giverSessionId: giver.sessionId,
-                giverTurnSequence: giver.turnSequence,
-                giverTopicId: null,
-              }
-            : {
-                giverSessionId: null,
-                giverTopicId: giver.topicId,
-                giverTurnId: giver.turnId,
-                giverSourceTs: giver.sourceTs,
-                conversationId: giver.conversationId,
-                shareScope: giver.shareScope,
-              };
+        const { receiverAgentId } = input;
         // The place is held: of two calls at once the second reads what the
         // first made, and a stop comes before them or finds what they made.
         const from = await holdGiver(tx, input, parts.conversationTurnRuns);
         if (from === null) return { outcome: "stopped" };
-        const made = await tx
-          .select({
-            id: agentHandoffs.id,
-            title: agentHandoffs.title,
-            sendKey: agentHandoffs.sendKey,
-            ownTurn: sql<boolean>`${from.turn}`,
-          })
-          .from(agentHandoffs)
-          .where(
-            and(
-              or(from.turn, from.cutOff),
-              eq(agentHandoffs.receiverAgentId, input.receiverAgentId),
-            ),
-          )
-          .orderBy(asc(agentHandoffs.createdAt), asc(agentHandoffs.id));
+        const made = await madeBy(tx, from, receiverAgentId);
         const same = made.find(
           ({ sendKey, ownTurn }) =>
             sendKey === input.request.key && (ownTurn || !input.again),
@@ -262,42 +310,38 @@ export function createPostgresHandoffStore(
         }
         const verdict = await talkVerdict(
           tx,
-          { ...place, receiverAgentId: input.receiverAgentId },
+          { ...placeOf(input.giver), receiverAgentId },
           input.personWroteAt,
         );
         if (verdict === "wait_for_person") return { outcome: "repeats" };
-        const id = randomUUID() as HandoffId;
-        await tx.insert(agentHandoffs).values({
-          id,
-          workspaceId: input.workspaceId,
-          giverAgentId: input.giverAgentId,
-          receiverAgentId: input.receiverAgentId,
-          ...place,
-          toldChannels: input.toldChannels,
-          sendKey: input.request.key,
-          title: input.title,
-          askedByUserId: input.asker.userId,
-          askedAuth: input.asker.auth,
-          personWroteAt: input.personWroteAt,
-          nextOpenAt: DB_NOW,
-          createdAt: DB_NOW,
-        });
-        await writeMessage(tx, id, {
-          kind: "request",
-          writtenKey: "request",
-          text: input.request.text,
-          read: await readByGiver(tx, giver),
-        });
-        await startLine(tx, input);
-        await insertAgentActReceipt(tx, {
-          operation: "hand_off_work",
-          workspaceId: input.workspaceId,
-          agentId: input.giverAgentId,
-          askedBy: { kind: "user", id: input.asker.userId },
-          at: giver,
-          result: { handoff_id: id, receiver_agent_id: input.receiverAgentId },
-        });
-        return { outcome: "handed", id };
+        return { outcome: "handed", id: await record(tx, input) };
+      }),
+
+    split: ({ pieces, ...input }) =>
+      db.transaction(async (tx) => {
+        const receiverAgentId = input.giverAgentId;
+        const from = await holdGiver(tx, input, parts.conversationTurnRuns);
+        if (from === null) return { outcome: "stopped" };
+        const made = await madeBy(tx, from, receiverAgentId);
+        if (made.length > 0) {
+          return {
+            outcome: "split",
+            before: true,
+            pieces: made.map(({ id, title }) => ({ id, title })),
+          };
+        }
+        const verdict = await talkVerdict(
+          tx,
+          { ...placeOf(input.giver), receiverAgentId },
+          input.personWroteAt,
+        );
+        if (verdict === "wait_for_person") return { outcome: "repeats" };
+        const split: { id: HandoffId; title: string }[] = [];
+        for (const piece of pieces) {
+          const id = await record(tx, { ...input, ...piece, receiverAgentId });
+          split.push({ id, title: piece.title });
+        }
+        return { outcome: "split", before: false, pieces: split };
       }),
 
     async claimToOpen({ limit, leaseMs }) {
@@ -416,6 +460,7 @@ export function createPostgresHandoffStore(
         .select({
           handoff: agentHandoffs,
           giverAgentId: agentHandoffs.giverAgentId,
+          receiverAgentId: agentHandoffs.receiverAgentId,
           messageId: handoffMessages.id,
           text: handoffMessages.body,
           sources: handoffMessages.sources,
@@ -494,7 +539,11 @@ export function createPostgresHandoffStore(
         if (written === null) return NOT_OPEN;
         const { handoff, again } = written;
         if (again) return { outcome: "written", state: handoff.state };
-        const verdict = await talkVerdict(tx, handoff, handoff.personWroteAt);
+        const verdict = await talkVerdict(
+          tx,
+          isPiece(handoff) ? { ...handoff, only: handoff.id } : handoff,
+          handoff.personWroteAt,
+        );
         const state = verdict === "run" ? "asking" : "held";
         await moveHandoff(tx, handoff, { state });
         return { outcome: "written", state };

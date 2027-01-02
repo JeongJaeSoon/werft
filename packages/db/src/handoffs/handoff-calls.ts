@@ -16,9 +16,11 @@ import {
   inArray,
   isNull,
   lte,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
+import { shareScope } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentHandoffs,
@@ -153,6 +155,24 @@ export const createHandoffCallStore = (
       .from(sessions)
       .where(eq(sessions.id, sessionId));
     return (session?.by ?? null) !== null;
+  },
+
+  async maySplit(sessionId) {
+    const [session] = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+      .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          ne(agents.kind, "assistant"),
+          sql`${shareScope} <> 'private'`,
+          sql`NOT EXISTS (SELECT 1 FROM conversations dm
+            WHERE dm.id = ${sessions.parentConversationId} AND dm.kind = 'dm')`,
+        ),
+      );
+    return session !== undefined;
   },
 
   isThreadAttached: (sessionId) => threadAttachedOf(db, sessionId),

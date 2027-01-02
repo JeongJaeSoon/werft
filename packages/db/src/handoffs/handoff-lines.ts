@@ -41,6 +41,7 @@ import {
   endReasonOf,
   type HandoffMessageRow,
   type HandoffRow,
+  isPiece,
 } from "./handoff-rows.ts";
 import { handoffUnconfirmed } from "./silent-handoffs.ts";
 
@@ -249,6 +250,8 @@ type LineWork = {
   handoff: HandoffRow;
   receiverName: string | null;
   standing: HandoffLineStanding;
+  /** As `HandoffLineWork.piece`. */
+  piece: { queued: boolean } | undefined;
   messages: Pick<HandoffMessageRow, "id" | "kind" | "body">[];
 };
 
@@ -261,8 +264,8 @@ export type LineContent = {
   works: LineWork[];
   /**
    * Names what an edit is made for: work handed on, a person waited for and no
-   * more, a question asked, work nobody can say the end of, an end, and a text
-   * emptied. All else that changes waits for the next of them.
+   * more, a question asked, work nobody can say the end of, an end, a text emptied,
+   * and a piece of the giver's own work that starts. All else that changes waits for the next of them.
    */
   look: string;
   /**
@@ -297,6 +300,9 @@ export async function lineContent(
       awaitsApproval: sql<boolean>`(${sessions.id} IS NOT NULL
         AND EXISTS (${actionableOfSession(db)}))`,
       unconfirmed: handoffUnconfirmed(sql`agent_handoffs`),
+      queued: sql<boolean>`NOT EXISTS (SELECT 1 FROM turns rt
+        WHERE rt.session_id = ${agentHandoffs.receiverSessionId}
+          AND rt.started_at IS NOT NULL)`,
       giverAtWork: sql<boolean>`EXISTS (SELECT 1 FROM turns gt
         WHERE gt.session_id = ${agentHandoffs.giverSessionId}
           AND gt.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`,
@@ -331,6 +337,7 @@ export async function lineContent(
       handoff,
       receiverName: row.receiverName,
       messages: said,
+      piece: isPiece(handoff) ? { queued: row.queued } : undefined,
       standing: handoffStanding({
         state: handoff.state,
         endReason: endReasonOf(handoff),
@@ -355,13 +362,14 @@ export async function lineContent(
         JSON.stringify(
           works
             .filter((_, index) => !rows[index]?.opening)
-            .map(({ handoff, standing, messages: said }) => [
+            .map(({ handoff, standing, piece, messages: said }) => [
               handoff.id,
               (handoffOver(standing) || standing === "unconfirmed") && standing,
               said.filter(({ kind }) => kind === "question").length,
               said.flatMap(({ id, body }) => (body === null ? [id] : [])),
               // Only while it waits: any other line keeps the look it had.
               ...(standing === "approval" ? [standing] : []),
+              ...(piece?.queued && !handoffOver(standing) ? ["queued"] : []),
             ]),
         ),
       )
@@ -384,7 +392,7 @@ export const lineShown = (
 ): HandoffLine => ({
   giverName,
   askerName,
-  works: works.map(({ handoff, receiverName, standing, messages }) => {
+  works: works.map(({ handoff, receiverName, standing, piece, messages }) => {
     const { id, title, receiverAgentId, receiverSessionId } = handoff;
     const readable = receiverSessionId !== null && seen.has(receiverSessionId);
     return {
@@ -392,6 +400,7 @@ export const lineShown = (
       receiverId: receiverAgentId,
       receiverName,
       standing,
+      piece,
       readable,
       title: readable && title !== null ? maskSecrets(title) : null,
       failure: handoffFailure(endReasonOf(handoff)),

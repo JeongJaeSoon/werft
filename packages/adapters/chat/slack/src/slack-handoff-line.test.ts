@@ -385,6 +385,50 @@ describe("[보안] a line not everyone in the channel may read", () => {
     ]);
   });
 
+  test("of pieces has one row for each: its title, its session and how it stands", () => {
+    const piece = (over: Partial<HandoffLineWork>, queued = false) =>
+      work({ piece: { queued }, receiverName: "Planner", ...over });
+    const { plan, rest } = drawn(
+      lineOf(
+        piece({ title: "The shop", standing: "done" }),
+        piece({ title: "The app" }),
+        piece({ title: "The mails" }, true),
+        piece({ title: "The ads", standing: "failed", failure: "no_budget" }),
+      ),
+    );
+    expect(plan.title).toBe(
+      "Doing the work in four pieces · 1 done, 1 failed, 1 in progress, 1 waiting in line",
+    );
+    expect(plan.tasks.map(({ title, status }) => [title, status])).toEqual([
+      ["The shop", "complete"],
+      ["The app", "in_progress"],
+      ["The mails", "pending"],
+      ["The ads", "error"],
+    ]);
+    for (const { sources } of plan.tasks) {
+      expect(sources).toMatchObject([
+        { url: `https://werft.example/sessions/${SESSION}` },
+      ]);
+    }
+    expect(wordsOf(plan.tasks[3])).toBe(words.failure.no_budget);
+    expect(rest).toEqual([]);
+  });
+
+  test("[보안] of pieces not everyone may read has no title, session or link", () => {
+    const { plan, rest } = drawn(
+      lineOf(
+        closed({ piece: { queued: false }, receiverName: "Planner" }),
+        closed({ piece: { queued: false }, receiverName: "Planner" }),
+      ),
+    );
+    expect(plan.tasks).toMatchObject([
+      { title: "Planner", status: "in_progress" },
+      { title: "Planner", status: "in_progress" },
+    ]);
+    expect(JSON.stringify(plan)).not.toContain("https://");
+    expect(rest).toHaveLength(1);
+  });
+
   test("of two agents shows the words of the one all may read, and the button", () => {
     const { plan, rest } = drawn(lineOf(work(), closed()));
     expect(plan.title).toBe("Work handed to 2 agents · 2 messages");

@@ -13,6 +13,7 @@ import {
   READ_HANDOFFS_TOOL,
   type ReadBy,
   type SessionViewer,
+  SPLIT_WORK_TOOL,
   type TurnRecord,
 } from "@werft-ai/platform";
 import { and, inArray, type SQL, sql } from "drizzle-orm";
@@ -34,6 +35,7 @@ const WORDED_TOOLS: ReadonlySet<string> = new Set([
   HAND_OFF_TOOL,
   ANSWER_HANDOFF_TOOL,
   READ_HANDOFFS_TOOL,
+  SPLIT_WORK_TOOL,
   CONFIRMED_HAND_OFF_TOOL,
   CONFIRMED_ANSWER_TOOL,
 ]);

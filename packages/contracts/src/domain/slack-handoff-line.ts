@@ -34,6 +34,16 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       head: Readonly<Record<HandoffLineStanding, string>>;
       /** In place of `done`, where some of it was not: `{count}` of them. */
       partly: string;
+      /**
+       * In place of both, of work the agent split into pieces and does itself:
+       * into how many, and how many of them stand how.
+       */
+      split: Readonly<
+        Record<
+          "going" | "over" | "done" | "failed" | "atWork" | "queued" | "and",
+          string
+        >
+      > & { into: readonly string[]; intoMany: string };
       /** Why it ended, after how it ended. */
       failure: Readonly<Record<HandoffFailure, string>>;
       /** Of one who asked but whose name is not known. */
@@ -78,6 +88,17 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       stopped: "{agents}에게 맡긴 일이 멈춤",
     },
     partly: "{agents}에게 맡긴 일 끝남 · {count}개는 하지 못함",
+    split: {
+      going: "{into} 나눠서 하는 중",
+      over: "{into} 나눈 일",
+      into: ["둘로", "셋으로", "넷으로", "다섯으로"],
+      intoMany: "{count}개로",
+      done: "{count}개 마침",
+      failed: "{count}개 실패",
+      atWork: "{count}개 진행 중",
+      queued: "{count}개 차례를 기다림",
+      and: ", ",
+    },
     failure: {
       agent_unavailable: "부탁한 사람이 쓸 수 없는 에이전트입니다.",
       agent_paused: "에이전트가 멈춰 있습니다.",
@@ -140,6 +161,17 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       stopped: "Work handed to {agents} stopped",
     },
     partly: "Work handed to {agents} is over · {count} not done",
+    split: {
+      going: "Doing the work in {into} pieces",
+      over: "Work split into {into} pieces",
+      into: ["two", "three", "four", "five"],
+      intoMany: "{count}",
+      done: "{count} done",
+      failed: "{count} failed",
+      atWork: "{count} in progress",
+      queued: "{count} waiting in line",
+      and: ", ",
+    },
     failure: {
       agent_unavailable: "The person who asked cannot use the agent.",
       agent_paused: "The agent is paused.",
@@ -202,6 +234,17 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       stopped: "{agents} に依頼した作業が止まりました",
     },
     partly: "{agents} への依頼が終了 · {count}件は未完了",
+    split: {
+      going: "{into}に分けて進めています",
+      over: "{into}に分けた作業",
+      into: ["2つ", "3つ", "4つ", "5つ"],
+      intoMany: "{count}個",
+      done: "{count}件完了",
+      failed: "{count}件失敗",
+      atWork: "{count}件進行中",
+      queued: "{count}件は順番待ち",
+      and: "、",
+    },
     failure: {
       agent_unavailable: "依頼した方が使えないエージェントです。",
       agent_paused: "エージェントが停止しています。",
@@ -314,11 +357,32 @@ export function handoffLineTells(
   }
 }
 
+/** How many pieces of split work stand how. */
+export type SplitCounts = Readonly<
+  Record<"done" | "failed" | "atWork" | "queued", number>
+>;
+
+/** Work split into pieces: into how many, and how many of them stand how. */
+function splitTitle(locale: UserLocale, pieces: SplitCounts): string {
+  const words = SLACK_HANDOFF_MESSAGES[locale].split;
+  const { done, failed, atWork, queued } = pieces;
+  const all = done + failed + atWork + queued;
+  const into =
+    words.into[all - 2] ?? filled(words.intoMany, { count: String(all) });
+  const how = (["done", "failed", "atWork", "queued"] as const)
+    .filter((one) => pieces[one] > 0)
+    .map((one) => filled(words[one], { count: String(pieces[one]) }))
+    .join(words.and);
+  const head = atWork + queued > 0 ? words.going : words.over;
+  return `${filled(head, { into })} · ${how}`;
+}
+
 /** The line's first words: how the work stands, and how much was said. */
 export function handoffLineTitle(
   locale: UserLocale,
-  line: HandoffHead & { messages: number },
+  line: HandoffHead & { messages: number; pieces?: SplitCounts | null },
 ): string {
+  if (line.pieces) return splitTitle(locale, line.pieces);
   const words = SLACK_HANDOFF_MESSAGES[locale];
   const head = handoffStandingText(locale, line);
   const count =

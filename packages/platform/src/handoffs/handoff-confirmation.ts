@@ -21,6 +21,11 @@ const ASKING = {
     tool: CONFIRMED_HAND_OFF_TOOL,
     request: CONFIRMED_HAND_OFF_REQUEST_TOOL,
   },
+  // Its person is asked in no session that may be split: it is refused there.
+  split: {
+    tool: CONFIRMED_HAND_OFF_TOOL,
+    request: CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  },
   answer: {
     tool: CONFIRMED_ANSWER_TOOL,
     request: CONFIRMED_ANSWER_REQUEST_TOOL,
@@ -70,13 +75,19 @@ export function handoffConfirmation(store: HandoffConfirmationStore): {
   return {
     async unasked({ sessionId }, writing) {
       const judged = await judge(sessionId, writing);
-      return judged === "ask"
-        ? errorResult(
-            agentError("HANDOFF_ASKS_FIRST", {
-              fill: { tool: ASKING[writing.does].tool },
-            }),
-          )
-        : judged;
+      if (judged !== "ask") return judged;
+      const asksFirst = errorResult(
+        agentError("HANDOFF_ASKS_FIRST", {
+          fill: { tool: ASKING[writing.does].tool },
+        }),
+      );
+      if (writing.does !== "split") return asksFirst;
+      const text =
+        "This session has no such tool, so its work is not split: do it here in one go.";
+      return {
+        ...asksFirst,
+        content: [...asksFirst.content, { type: "text", text }],
+      };
     },
 
     async asked({ call: { sessionId, attemptId }, sent }, writing) {

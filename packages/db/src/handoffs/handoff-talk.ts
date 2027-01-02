@@ -10,7 +10,10 @@ import type { HandoffRow } from "./handoff-rows.ts";
 export type HandoffPair = Pick<
   HandoffRow,
   "giverSessionId" | "giverTopicId" | "receiverAgentId"
->;
+> & {
+  /** Of this handoff alone: a piece's words are not its siblings'. */
+  only?: HandoffId;
+};
 
 const BY_GIVER = new Set(["request", "answer"]);
 
@@ -41,6 +44,7 @@ export async function talkVerdict(
           ? eq(agentHandoffs.giverTopicId, pair.giverTopicId ?? "")
           : eq(agentHandoffs.giverSessionId, pair.giverSessionId),
         eq(agentHandoffs.receiverAgentId, pair.receiverAgentId),
+        pair.only === undefined ? undefined : eq(agentHandoffs.id, pair.only),
         gte(handoffMessages.createdAt, personWroteAt),
       ),
     )

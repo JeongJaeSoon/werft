@@ -78,6 +78,11 @@ export type GivenHandoff = {
 export interface HandoffCallStore {
   /** Whether another agent handed the session its work. */
   isHanded(sessionId: string): Promise<boolean>;
+  /**
+   * Whether the session's work may be done in pieces: not the assistant's, a
+   * DM's or one person's alone, where nobody else would see what became of it.
+   */
+  maySplit(sessionId: string): Promise<boolean>;
   /** Whether it is a person's own session attached to a Slack thread. */
   isThreadAttached(sessionId: string): Promise<boolean>;
   /**

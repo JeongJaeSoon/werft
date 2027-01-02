@@ -169,6 +169,12 @@ export function handoffPart(deps: {
     tools: [
       { ...giving.listAgents, availableTo: gives },
       { ...giving.handOff, writes: true, availableTo: gives },
+      {
+        ...giving.split,
+        writes: true,
+        availableTo: async (call) =>
+          (await gives(call)) && (await store.maySplit(call.sessionId)),
+      },
       { ...giving.readHandoffs, availableTo: gives },
       { ...giving.answer, writes: true, availableTo: gives },
       askedFirst("handOff", CONFIRMED_HAND_OFF_TOOL),

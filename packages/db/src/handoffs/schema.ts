@@ -148,9 +148,15 @@ export const agentHandoffs = pgTable(
       "agent_handoffs_state_check",
       sql`${table.state} IN (${sqlLiterals(HANDOFF_STATE_VALUES)})`,
     ),
+    // An agent hands itself work only as a piece of what one of its sessions
+    // does, and no session gets its own.
     check(
       "agent_handoffs_agents_check",
-      sql`${table.giverAgentId} <> ${table.receiverAgentId}`,
+      sql`${table.giverAgentId} <> ${table.receiverAgentId} OR ${table.giverSessionId} IS NOT NULL`,
+    ),
+    check(
+      "agent_handoffs_sessions_check",
+      sql`${table.giverSessionId} <> ${table.receiverSessionId}`,
     ),
     check(
       "agent_handoffs_place_check",

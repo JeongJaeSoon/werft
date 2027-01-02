@@ -13,6 +13,7 @@ import {
   handoffLineHead,
   handoffLineKept,
   handoffStanding,
+  pieceStanding,
 } from "./handoff-line.ts";
 
 const facts = (over: Partial<HandoffLineFacts>): HandoffLineFacts => ({
@@ -119,6 +120,87 @@ describe("the line as it stays in Slack till its next edit", () => {
     expect(title(work("North", "handed"), work("South", "done", 2))).toBe(
       "Work handed to North · 3 messages",
     );
+  });
+});
+
+describe("the first words of a line of pieces", () => {
+  const piece = (standing: HandoffLineStanding, queued = false) => ({
+    ...work("Planner", standing),
+    piece: { queued },
+  });
+  const inEach = (...works: HandoffLineWork[]) =>
+    (["ko", "en", "ja"] as const).map((locale) =>
+      handoffLineTitle(
+        locale,
+        handoffLineHead({ giverName: "Planner", askerName: "Kim", works }),
+      ),
+    );
+
+  test.each<[string, HandoffLineWork[], string[]]>([
+    [
+      "none has started",
+      [piece("handed", true), piece("handed", true)],
+      [
+        "둘로 나눠서 하는 중 · 2개 차례를 기다림",
+        "Doing the work in two pieces · 2 waiting in line",
+        "2つに分けて進めています · 2件は順番待ち",
+      ],
+    ],
+    [
+      "all are at work, one waiting for a person",
+      [piece("handed"), piece("approval"), piece("asked")],
+      [
+        "셋으로 나눠서 하는 중 · 3개 진행 중",
+        "Doing the work in three pieces · 3 in progress",
+        "3つに分けて進めています · 3件進行中",
+      ],
+    ],
+    [
+      "one is done and one waits for its turn",
+      [
+        piece("done"),
+        piece("handed"),
+        piece("handed"),
+        piece("handed"),
+        piece("handed", true),
+      ],
+      [
+        "다섯으로 나눠서 하는 중 · 1개 마침, 3개 진행 중, 1개 차례를 기다림",
+        "Doing the work in five pieces · 1 done, 3 in progress, 1 waiting in line",
+        "5つに分けて進めています · 1件完了、3件進行中、1件は順番待ち",
+      ],
+    ],
+    [
+      "all are over, one of them failed before its turn came",
+      [piece("done"), piece("done"), piece("failed", true)],
+      [
+        "셋으로 나눈 일 · 2개 마침, 1개 실패",
+        "Work split into three pieces · 2 done, 1 failed",
+        "3つに分けた作業 · 2件完了、1件失敗",
+      ],
+    ],
+    [
+      "there are more than five",
+      Array.from({ length: 6 }, () => piece("done")),
+      [
+        "6개로 나눈 일 · 6개 마침",
+        "Work split into 6 pieces · 6 done",
+        "6個に分けた作業 · 6件完了",
+      ],
+    ],
+  ])("when %s", (_, works, titles) => {
+    expect(inEach(...works)).toEqual(titles);
+  });
+
+  test("name the agent where the turn handed another one work too", () => {
+    expect(title(piece("handed"), work("North", "handed"))).toBe(
+      "Work handed to 2 agents · 2 messages",
+    );
+  });
+
+  test("say of a piece in the line that it waits, and of one over that it is", () => {
+    expect(pieceStanding(piece("handed", true))).toBe("queued");
+    expect(pieceStanding(piece("stopped", true))).toBe("failed");
   });
 });
 

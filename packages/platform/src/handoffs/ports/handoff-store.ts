@@ -58,6 +58,20 @@ export type NewHandoff = {
   again?: boolean;
 };
 
+/** One piece of a session's work, done by its own agent in another session. */
+export type WorkPiece = { title: string; request: HandoffWriting };
+
+/** As `HandedOn`, of all of the pieces or of none. */
+export type SplitInto =
+  /** `before`: the turn, or the one it runs again, had split it already. */
+  | {
+      outcome: "split";
+      pieces: { id: HandoffId; title: string | null }[];
+      before: boolean;
+    }
+  | { outcome: "repeats" }
+  | { outcome: "stopped" };
+
 export type HandedOn =
   | { outcome: "handed"; id: HandoffId }
   /** The two said the same to each other too often since a person wrote. */
@@ -92,6 +106,7 @@ export type HandoffAnswer = {
   messageId: string;
   workspaceId: string;
   giverAgentId: string;
+  receiverAgentId: string;
   sessionId: SessionId;
   asker: HandoffAsker;
   /** Null once what it was written from is deleted. */
@@ -195,6 +210,16 @@ export interface HandoffStore {
    * A turn that runs a cut-off one again is given that one's too.
    */
   hand(input: NewHandoff): Promise<HandedOn>;
+  /**
+   * Records the pieces a session's turn splits its work into, all at once and
+   * once for the turn: again, whatever is asked, those there are.
+   */
+  split(
+    input: Omit<
+      NewHandoff,
+      "receiverAgentId" | "title" | "request" | "again"
+    > & { pieces: readonly WorkPiece[] },
+  ): Promise<SplitInto>;
   /** The handoffs whose session is due, each leased to this caller. */
   claimToOpen(input: {
     limit: number;

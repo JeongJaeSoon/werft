@@ -7,6 +7,7 @@ import {
   type HandoffMessageKind,
   type HandoffState,
   type SessionId,
+  type SplitCounts,
 } from "@werft-ai/contracts";
 
 /** One handoff of those a turn made, as the thread's line tells of it. */
@@ -15,6 +16,11 @@ export type HandoffLineWork = {
   receiverId: string;
   receiverName: string | null;
   standing: HandoffLineStanding;
+  /**
+   * Set for a piece of the giver's own work, done in another session of its
+   * agent: whether it waits for its turn to start.
+   */
+  piece?: { queued: boolean } | undefined;
   /**
    * Whether those the line is drawn for may read what was said: false leaves
    * who wrote and how it ended, and neither title, text nor session.
@@ -146,6 +152,8 @@ export function handoffLineHead({ giverName, askerName, works }: HandoffLine): {
   person: string | null;
   notDone: number;
   messages: number;
+  /** Set where all of it is pieces of the giver's own work. */
+  pieces: SplitCounts | null;
 } {
   const standing =
     SAID_FIRST.find((one) => works.some((work) => work.standing === one)) ??
@@ -169,5 +177,23 @@ export function handoffLineHead({ giverName, askerName, works }: HandoffLine): {
       (work) => work.standing === "failed" || work.standing === "stopped",
     ).length,
     messages: works.reduce((sum, { messages }) => sum + messages.length, 0),
+    pieces: piecesOf(works),
   };
+}
+
+/** How a piece stands, as its line counts it. */
+export function pieceStanding({
+  standing,
+  piece,
+}: Pick<HandoffLineWork, "standing" | "piece">): keyof SplitCounts {
+  if (standing === "done") return "done";
+  if (handoffOver(standing)) return "failed";
+  return piece?.queued ? "queued" : "atWork";
+}
+
+function piecesOf(works: readonly HandoffLineWork[]): SplitCounts | null {
+  if (works.length === 0 || works.some(({ piece }) => !piece)) return null;
+  const counts = { done: 0, failed: 0, atWork: 0, queued: 0 };
+  for (const work of works) counts[pieceStanding(work)] += 1;
+  return counts;
 }

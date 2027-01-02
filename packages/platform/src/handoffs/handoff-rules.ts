@@ -117,6 +117,8 @@ export type HandoffReturn = {
   id: HandoffId;
   state: HandoffState;
   endReason: HandoffEndReason | null;
+  /** One of the pieces the giver split its own work into. */
+  piece: boolean;
   /** A turn of the giver took what came back last, or none ever will. */
   told: boolean;
 };
@@ -125,6 +127,8 @@ export type HandoffReturn = {
  * Which of the handoffs one turn made wake their giver now: a question and
  * an end with no result at once, results together once none is worked on. One
  * that waits for an answer holds no result back: a person may never give it.
+ * A piece of the giver's own work that came to nothing waits as a result
+ * does: what was done and what was not is told of together.
  */
 export function returnsDue(made: readonly HandoffReturn[]): HandoffId[] {
   const atWork = ({ state }: HandoffReturn) =>
@@ -135,7 +139,9 @@ export function returnsDue(made: readonly HandoffReturn[]): HandoffId[] {
       (one) =>
         !one.told &&
         !atWork(one) &&
-        (noneAtWork || one.state !== "ended" || one.endReason !== "done"),
+        (noneAtWork ||
+          one.state !== "ended" ||
+          (one.endReason !== "done" && !one.piece)),
     )
     .map(({ id }) => id);
 }

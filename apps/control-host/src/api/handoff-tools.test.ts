@@ -34,6 +34,7 @@ import {
   HAND_OFF_TOOL,
   HANDOFF_AGENTS_TOOL,
   READ_HANDOFFS_TOOL,
+  SPLIT_WORK_TOOL,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, desc, eq } from "drizzle-orm";
@@ -178,6 +179,7 @@ describe("which session has which tools", () => {
     expect(await toolsOf(db, world, world.giverSessionId)).toEqual([
       HANDOFF_AGENTS_TOOL,
       HAND_OFF_TOOL,
+      SPLIT_WORK_TOOL,
       READ_HANDOFFS_TOOL,
       ANSWER_HANDOFF_TOOL,
     ]);

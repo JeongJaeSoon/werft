@@ -28,12 +28,15 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { approvalWait } from "../testing/approval-wait.ts";
 import { testCatalog } from "../testing/catalog.ts";
 import {
+  authOfTurn,
   endLastTurn,
   handIn,
   hidingBy,
   makeReceiverPrivate,
   receiverSessionOf,
+  runLastTurn,
   silentFor,
+  storeOf,
 } from "../testing/handoffs.ts";
 import {
   type ThreadHandoffs,
@@ -322,8 +325,8 @@ const askerNow = () =>
     randomUUID(),
   );
 
-/** Work that a session the person started handed on, its thread in `channel`. */
-async function handedInSession(channel: string) {
+/** A session the person started, its thread in `channel`. */
+async function sessionIn(channel: string) {
   const asker = askerNow();
   const { session_id } = await h.sessions.createSession(asker, {
     idempotencyKey: randomUUID(),
@@ -349,6 +352,12 @@ async function handedInSession(channel: string) {
      WHERE id = $1`,
     sessionId,
   );
+  return { asker, sessionId };
+}
+
+/** Work that it handed on. */
+async function handedInSession(channel: string) {
+  const { asker, sessionId } = await sessionIn(channel);
   await handIn(
     w.db,
     {
@@ -455,6 +464,64 @@ describe("the line of handed-on work", () => {
     expect(holds(all, "The south sold 212.")).toBe(true);
     // The post, its words, and one edit for each that answered.
     expect(await lines()).toMatchObject([{ version: 4 }]);
+  });
+
+  test("of work split into pieces counts them as they start and end, and says when it is over", async () => {
+    const { asker, sessionId } = await sessionIn(FOLLOW_UP_CHANNEL);
+    const split = await storeOf(w.db).split({
+      workspaceId: w.world.workspaceId,
+      giverAgentId: w.world.agentId,
+      giver: { at: "session", sessionId, turnSequence: 1 },
+      asker: {
+        userId: idOf(asker),
+        auth: await authOfTurn(w.db, sessionId),
+      },
+      personWroteAt: new Date(0),
+      toldChannels: null,
+      pieces: ["web", "app", "ads"].map((name) => ({
+        title: `The ${name}`,
+        request: { text: `Move the ${name}.`, key: name },
+      })),
+    });
+    if (split.outcome !== "split") throw new Error(split.outcome);
+    const [web, app, ads] = split.pieces.map(({ id }) => id) as [
+      HandoffId,
+      HandoffId,
+      HandoffId,
+    ];
+    await h.apiPass();
+    const first = await posted();
+    expect(first.title).toBe(
+      "Doing the work in three pieces · 3 waiting in line",
+    );
+    for (const id of [web, app]) {
+      await runLastTurn(w.db, await receiverSessionOf(w.db, id));
+    }
+    const started = only(await soon());
+    expect(started.id).toBe(first.id);
+    expect(started.title).toBe(
+      "Doing the work in three pieces · 2 in progress, 1 waiting in line",
+    );
+    expect(started.tasks.map(({ title, status }) => [title, status])).toEqual([
+      ["The web", "in_progress"],
+      ["The app", "in_progress"],
+      ["The ads", "pending"],
+    ]);
+    expect(await soon()).toEqual([]);
+
+    await finished(web);
+    expect(only(await soon()).title).toBe(
+      "Doing the work in three pieces · 1 done, 1 in progress, 1 waiting in line",
+    );
+    await endLastTurn(w.db, await receiverSessionOf(w.db, app), "failed");
+    await finished(ads);
+    const over = only(await soon());
+    expect(over.title).toBe("Work split into three pieces · 2 done, 1 failed");
+    expect(over.tasks.map(({ status }) => status)).toEqual([
+      "complete",
+      "error",
+      "complete",
+    ]);
   });
 
   test("waits for the session of an agent the same turn hands work later, and is edited once", async () => {
