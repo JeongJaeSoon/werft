@@ -394,7 +394,8 @@ function readByIds<Page>(
 
 /** Every item of a paged list, in the same shape as a single page. */
 async function readEveryPage<
-  Page extends { items: unknown[]; next_cursor: string | null },
+  // No cursor is an API from before the list had pages: that is all of it.
+  Page extends { items: unknown[]; next_cursor?: string | null | undefined },
 >(
   read: (query: { cursor?: string; limit: number }) => Promise<Page>,
 ): Promise<{ items: Page["items"]; next_cursor: null }> {
@@ -406,7 +407,7 @@ async function readEveryPage<
       limit: READ_ALL_PAGE_LIMIT,
     });
     items.push(...page.items);
-    cursor = page.next_cursor;
+    cursor = page.next_cursor ?? null;
   } while (cursor);
   return { items, next_cursor: null };
 }
@@ -993,7 +994,6 @@ interface SessionParts {
   "carried-turns": ListCarriedTurnsResponse;
   carry: ListCarriedTurnsResponse;
   handoffs: ListSessionHandoffsResponse;
-  outcomes: ListSessionOutcomesResponse;
   "pending-requests": ListPendingRequestsResponse;
   pushes: ListSessionPushesResponse;
   restarts: ListSessionRestartsResponse;
@@ -1031,6 +1031,7 @@ function sessionPartQuery<P extends keyof SessionParts>(
 interface PagedSessionParts {
   "egress-denials": ListSessionEgressDenialsResponse;
   "launch-records": ListLaunchRecordsResponse;
+  outcomes: ListSessionOutcomesResponse;
   turns: ListTurnsResponse;
 }
 
@@ -1039,6 +1040,10 @@ function everySessionPartQuery<P extends keyof PagedSessionParts>(
   client: ApiClient,
   id: string,
   part: P,
+  options?: ReadOptions<
+    PagedSessionParts[P],
+    readonly [...ReturnType<ReturnType<typeof queryKeysOf>["session"]>, P]
+  >,
 ) {
   return queryOptions(
     [...queryKeysOf(client).session(id), part] as const,
@@ -1050,6 +1055,7 @@ function everySessionPartQuery<P extends keyof PagedSessionParts>(
           }),
         ),
       ) as Promise<PagedSessionParts[P]>,
+    options,
   );
 }
 
@@ -1131,7 +1137,7 @@ export function sessionUsageQuery(client: ApiClient, id: string) {
 
 /** The session's pull requests and reviews, as last read from GitHub. */
 export function sessionOutcomesQuery(client: ApiClient, id: string) {
-  return sessionPartQuery(client, id, "outcomes", {
+  return everySessionPartQuery(client, id, "outcomes", {
     // GitHub changes a pull request after the session has stopped, and the
     // server's refresher reads it once a minute, so no session event says when.
     refetchInterval: 60_000,

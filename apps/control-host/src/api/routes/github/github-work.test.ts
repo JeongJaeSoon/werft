@@ -1022,7 +1022,7 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
     reason_code: "github_disabled",
     created_at: "2026-10-31T00:30:00.000Z",
   };
-  const asked: Array<[string, string, number?]> = [];
+  const asked: unknown[][] = [];
   const answer = <T>(owner: string, session: string, items: T[]) => {
     if (session === DOWN) {
       throw Object.assign(new Error("connection refused"), {
@@ -1056,9 +1056,10 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
         createSessionOutcomeService({
           authorization: createAuthorizationPolicy(),
           store: {
-            list: async (owner, session) => {
-              asked.push([owner, session]);
-              return answer(owner, session, [outcome, review]);
+            list: async (owner, session, page) => {
+              asked.push([owner, session, page]);
+              const items = answer(owner, session, [outcome, review]);
+              return items && { items, next_cursor: null };
             },
             refusals: async (owner, session, limit) => {
               asked.push([owner, session, limit]);
@@ -1092,6 +1093,7 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
     expect(outcomes.status).toBe(200);
     expect(listSessionOutcomesResponseSchema.parse(outcomes.json)).toEqual({
       items: [outcome, review],
+      next_cursor: null,
     });
     const refusals = await read(
       `/v1/sessions/${SESSION}/github/refusals`,
@@ -1102,9 +1104,14 @@ describe("GET /v1/sessions/{id}/outcomes and …/github/refusals", () => {
       listSessionGitHubRefusalsResponseSchema.parse(refusals.json),
     ).toEqual({ items: [refusal] });
     expect(asked.slice(-2)).toEqual([
-      [OWNER_A, SESSION],
+      [OWNER_A, SESSION, { limit: 50 }],
       [OWNER_A, SESSION, 10],
     ]);
+    const over = await read(
+      `/v1/sessions/${SESSION}/outcomes?limit=101`,
+      "out_reader",
+    );
+    expect(over.status).toBe(400);
   });
 
   test("an unseen session is 404; any key 403 web_session_required; no key 401; a store outage 503", async () => {

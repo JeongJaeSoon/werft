@@ -456,7 +456,7 @@ export const sessionRepositorySchema = z.object({
   }),
   branch: z.string().min(1).meta({
     description:
-      "The branch the session's workspace was cloned from. Not the branch a push writes to (`agent/<session-id>`).",
+      "The branch the session's workspace was cloned from. Not the branches it pushes: the agent names those, and `GET /v1/sessions/{id}/pushes` lists them.",
   }),
 });
 

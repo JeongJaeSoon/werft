@@ -16,6 +16,11 @@ import {
 import type { ClaimedOutcome, SessionOutcomeStore } from "@werft-ai/platform";
 import { and, asc, eq, ne, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
+import {
+  decodeCreatedAtCursor,
+  encodeCreatedAtCursor,
+  rethrowCursorCastError,
+} from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import { outcomeRefreshQuotas, sessionOutcomes, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -432,21 +437,41 @@ export function createPostgresSessionOutcomes(
         });
     },
 
-    async list(ownerId, rawSessionId) {
+    async list(ownerId, rawSessionId, { cursor, limit }) {
       const sessionId = rawSessionId.toLowerCase();
       if (!(await owned(ownerId, sessionId))) return null;
+      const after = cursor ? decodeCreatedAtCursor(cursor) : null;
       const rows = await db
-        .select()
+        .select({
+          outcome: sessionOutcomes,
+          cursorAt: sql<string>`${sessionOutcomes.createdAt}::text`,
+        })
         .from(sessionOutcomes)
         .where(
           and(
             eq(sessionOutcomes.ownerId, ownerId),
             eq(sessionOutcomes.sessionId, sessionId),
             ne(sessionOutcomes.type, UNREAD_PULL_REQUEST),
+            after
+              ? sql`(${sessionOutcomes.createdAt}, ${sessionOutcomes.id}) > (${after.created_at}::timestamptz, ${after.id}::uuid)`
+              : undefined,
           ),
         )
-        .orderBy(asc(sessionOutcomes.createdAt), asc(sessionOutcomes.id));
-      return rows.map(publicOutcome);
+        .orderBy(asc(sessionOutcomes.createdAt), asc(sessionOutcomes.id))
+        .limit(limit + 1)
+        .catch(rethrowCursorCastError);
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        items: page.map(({ outcome }) => publicOutcome(outcome)),
+        next_cursor:
+          rows.length > limit && last
+            ? encodeCreatedAtCursor({
+                created_at: last.cursorAt,
+                id: last.outcome.id,
+              })
+            : null,
+      };
     },
 
     async refusals(ownerId, rawSessionId, limit) {

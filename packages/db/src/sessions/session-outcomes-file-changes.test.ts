@@ -72,8 +72,9 @@ describe("a session's pull request outcomes carry their merge's file changes", (
     const listed = await createPostgresSessionOutcomes(db).list(
       owner,
       sessionId,
+      { limit: 50 },
     );
-    const pulls = (listed ?? []).flatMap((entry) =>
+    const pulls = (listed?.items ?? []).flatMap((entry) =>
       entry.type === "github_pull_request"
         ? [[entry.state, entry.metadata.file_changes]]
         : [],
@@ -90,11 +91,32 @@ describe("a session's pull request outcomes carry their merge's file changes", (
     const listed = await createPostgresSessionOutcomes(db).list(
       owner,
       sessionId,
+      { limit: 50 },
     );
-    const review = listed?.find((entry) => entry.type === "github_review");
+    const review = listed?.items.find(
+      (entry) => entry.type === "github_review",
+    );
     expect(
       review === undefined ? [] : Object.keys(review.metadata),
     ).not.toContain("file_changes");
     expect(review).toBeDefined();
+  });
+
+  test("a page holds `limit`, and its cursor reads the rest, each once", async () => {
+    const store = createPostgresSessionOutcomes(db);
+    const first = await store.list(owner, sessionId, { limit: 4 });
+    expect(first?.items).toHaveLength(4);
+    const cursor = first?.next_cursor ?? undefined;
+    expect(cursor).toBeDefined();
+    const second = await store.list(owner, sessionId, { limit: 4, cursor });
+    expect(second).toMatchObject({
+      items: [{ type: "github_review" }],
+      next_cursor: null,
+    });
+    const whole = await store.list(owner, sessionId, { limit: 5 });
+    expect(whole?.next_cursor).toBeNull();
+    expect([...(first?.items ?? []), ...(second?.items ?? [])]).toEqual(
+      whole?.items ?? [],
+    );
   });
 });
