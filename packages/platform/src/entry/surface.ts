@@ -74,6 +74,7 @@ export * from "../surface/shadow-day.ts";
 export * from "../surface/shadow-day-result-service.ts";
 export * from "../surface/spoke-first.ts";
 export * from "../surface/stop-request.ts";
+export * from "../surface/stopped-work-line.ts";
 export * from "../surface/surface-binding-service.ts";
 export * from "../surface/system-notices.ts";
 export * from "../surface/thread-command.ts";

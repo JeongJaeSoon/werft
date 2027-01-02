@@ -138,7 +138,7 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
     // Each turn here ends with nothing left to run, so every mode but none
     // posts both replies (the modes differ on a turn the work
     // goes on past). progress adds its message, from the first turn it sees
-    // unfinished; notify_only its one start line.
+    // unfinished; notify_only no start line, the call having its emoji.
     [
       "report_mode progress on the link",
       () => db.update(sessionLinks).set({ reportMode: "progress" }),
@@ -156,7 +156,7 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
     [
       "report_mode notify_only on the channel, unset on the link",
       () => db.update(surfaceBindings).set({ reportMode: "notify_only" }),
-      ["input_notice:2", "instruction:2", "reply:1", "reply:2", "work_start"],
+      ["input_notice:2", "instruction:2", "reply:1", "reply:2"],
     ],
     [
       "report_mode none",
@@ -223,7 +223,7 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
   test.each([
     ["per_step", ["failure_notice:2", "reply:1", "reply:3"]],
     ["progress", ["failure_notice:2", "reply:3"]],
-    ["notify_only", ["failure_notice:2", "reply:3", "work_start"]],
+    ["notify_only", ["failure_notice:2", "reply:3"]],
   ] as const)(
     "%s: what a task of three turns reports",
     async (reportMode, expected) => {

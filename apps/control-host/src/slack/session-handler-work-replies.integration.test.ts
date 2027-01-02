@@ -2215,7 +2215,7 @@ describe.each(ENGINES)(
         expect(await threadLines()).toEqual([
           {
             dedupeKey: expect.stringMatching(/:stop:100\.000400:100\.000200$/),
-            text: "Stopped the task as you asked. 1 waiting messages were not processed either. Mention me again to carry on.",
+            text: "I stopped the task as you asked; 1 waiting messages were not processed either. To carry on, mention me again.",
           },
         ]);
         expect(await admissionOf(sessionId)).toBe("active");
@@ -2512,7 +2512,7 @@ describe.each(ENGINES)(
                     dialect: { sqlToQuery(q: SQL): { sql: string } };
                   }
                 ).dialect.sqlToQuery(query).sql;
-                if (!began && text.includes("AS receipt_id")) {
+                if (!began && text.includes("AS by_person")) {
                   began = true;
                   await target
                     .update(sessions)
@@ -3270,7 +3270,7 @@ describe.each(ENGINES)(
         await deliver(fixture, reply(2, "anyone there?"));
         await drain(handle);
         expect(await told(fixture)).toEqual([inThread(LINES[line])]);
-        expect(LINES[line]).toContain("A mention won't resume it");
+        expect(LINES[line]).toContain("its session on the web");
         expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
         expect(await judgments()).toEqual([]);
         expect((await rowOf(sessionId)).admission).toBe("paused");
@@ -3401,7 +3401,7 @@ describe.each(ENGINES)(
 
     describe("work paused for heavy token use (T14)", () => {
       const OVER_BUDGET =
-        "This work has reached the limit an owner set, so it can't continue. Ask an owner to raise the limit.";
+        "This task reached the limit set for it, so it can't go on. Ask a workspace owner to raise the limit.";
       /** Paused at ten million tokens, its spend `costUsd` (the limit is 25). */
       const tokenPaused = async (
         sessionId: string,
@@ -3430,9 +3430,7 @@ describe.each(ENGINES)(
         await deliver(fixture, reply(2, "anyone there?"));
         await drain(handle);
         expect(await told(fixture)).toEqual([
-          inThread(
-            "This work has used a lot of tokens. Reply here to keep going.",
-          ),
+          inThread(LINES.workPausedHeavyTokenUse),
         ]);
         expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
         expect((await rowOf(sessionId)).admission).toBe("paused");

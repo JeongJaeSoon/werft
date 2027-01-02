@@ -178,6 +178,14 @@ const CONTROLS = {
   ],
 } as const;
 const SUBMITS = {
+  "going on with a token pause": [
+    "went_on",
+    (by: Caller) =>
+      createPostgresSessionControl(db).resumeAtomic({
+        ...control(by),
+        expectedRevision: "heavy_token_use",
+      }),
+  ],
   "recovery decided by a writer": [
     "turn_not_unknown",
     (by: Caller) => abandon(by, { asWriter: true }),

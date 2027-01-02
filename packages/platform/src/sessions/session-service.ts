@@ -441,6 +441,32 @@ export function createSessionService(deps: SessionServiceDeps) {
       return recoveryDecided(result);
     },
 
+    /**
+     * Lifts a pause for heavy token use, as a message of whoever may write to
+     * the session does; `went_on` once nothing of it is left to lift.
+     */
+    async continuePaused(
+      actor: Caller,
+      sessionId: string,
+      input: { idempotencyKey: string },
+    ): Promise<"continued" | "went_on"> {
+      await requirePermitted(authorization, actor, "session.submit", {
+        kind: "session",
+        id: sessionId,
+      });
+      await observePlace({ sessionId });
+      const result = await controls.resumeAtomic({
+        principal: actor,
+        sessionId,
+        idempotencyKey: input.idempotencyKey,
+        payloadHash: payloadHash({ lifts: "heavy_token_use" }),
+        expectedRevision: "heavy_token_use",
+        now: now(),
+        limits: await inputLimits(),
+      });
+      return accepted(result).outcome === "went_on" ? "went_on" : "continued";
+    },
+
     async resumeSession(
       actor: Caller,
       sessionId: string,
@@ -460,6 +486,9 @@ export function createSessionService(deps: SessionServiceDeps) {
         now: now(),
         limits: await inputLimits(),
       });
+      if (result.outcome === "went_on") {
+        throw new Error("a resume at a revision answered went_on");
+      }
       return accepted(result, {
         rejected: (refused) =>
           new SessionServiceError(...RESUME_REJECTIONS[refused.admissionState]),

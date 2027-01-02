@@ -775,7 +775,7 @@ describe("a worker that went with the work and said nothing of it", () => {
     expect(await passes()).toEqual([]);
     expect(await progress(at)).toBe(HALTED);
     expect(await notices(at)).toEqual([
-      "<@U0ASKER> 배경 작업이 끝나기 전에 멈췄습니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
+      "<@U0ASKER> 배경 작업이 끝나기 전에 멈췄습니다. 필요하면 다시 띄워 달라고 요청해 주세요.",
     ]);
   });
 

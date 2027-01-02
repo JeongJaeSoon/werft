@@ -50,6 +50,7 @@ import { slackFactLines } from "./slack-turn-facts.ts";
 import { slackUrlRefs } from "./slack-url-refs.ts";
 import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
 import { slackWerftSaid } from "./slack-werft-said.ts";
+import { workContinueActions } from "./slack-work-continue.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
 export const SLACK_TEXT_MAX = 40_000;
@@ -303,7 +304,8 @@ export function slackWerftNoticeEphemeral(
 }
 
 export function slackOutboxPresentation(
-  claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
+  claim: Pick<SurfaceOutboxClaim, "kind" | "body"> &
+    Partial<Pick<SurfaceOutboxClaim, "sessionId" | "sessionLinkId">>,
   guard?: SlackTextGuard,
   label?: SlackAiLabel,
 ):
@@ -461,6 +463,7 @@ export function slackOutboxPresentation(
         ...withDockerActions([...said, ...lines], claim.body, locale),
         ...button,
         ...addressAskActions(claim.body, locale),
+        ...workContinueActions(claim),
         ...(claim.body.by_dm && foot !== undefined
           ? [slackContextLine(foot)]
           : []),

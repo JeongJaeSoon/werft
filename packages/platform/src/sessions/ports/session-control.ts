@@ -168,7 +168,12 @@ export type ResumeSessionInput = {
   sessionId: string;
   idempotencyKey: string;
   payloadHash: string;
-  expectedRevision: number;
+  /**
+   * `heavy_token_use`: lifts that pause alone, for whoever may write to the
+   * session, as a message of theirs does, whatever its revision is. A session
+   * it no longer holds answers `went_on`.
+   */
+  expectedRevision: number | "heavy_token_use";
   now: Date;
   /**
    * Asked only of a session paused for heavy token use, which stays paused
@@ -180,6 +185,7 @@ export type ResumeSessionInput = {
 
 export type ResumeSessionResult =
   | { outcome: "accepted" | "replayed"; response: ResumeSessionResponse }
+  | { outcome: "went_on" }
   | { outcome: "conflict" }
   | CallerRefused
   | { outcome: "revision_conflict"; currentRevision: number }

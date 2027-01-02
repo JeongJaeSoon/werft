@@ -15,6 +15,10 @@ import type {
 } from "@werft-ai/platform";
 import type { Pressed } from "./slack-press-host.ts";
 import { stoppedNotice } from "./slack-stopped-work.ts";
+import {
+  type PausedWorkContinuer,
+  workContinueRefusal,
+} from "./slack-work-continue.ts";
 
 export type WorkPressDeps = {
   /** Stops the work of a progress message from its button. */
@@ -23,6 +27,8 @@ export type WorkPressDeps = {
   tasks?: Pick<TaskClose, "close">;
   /** Moves the work to a code channel, and knows one as it is pressed in. */
   codeChannels?: Pick<CodeChannelStore, "ask" | "isOpen" | "audienceOfRow">;
+  /** Goes on with work paused for heavy token use. */
+  pausedWork?: PausedWorkContinuer;
 };
 
 const CLOSES: Readonly<Record<string, RequesterCloseReason>> = {
@@ -71,6 +77,8 @@ export function createWorkPress(
       value: SlackInteractionValue,
     ): Promise<{ caller: Caller } | { refused: string }>;
     tell(pressed: Pressed, said: SlackSaid): Promise<void>;
+    /** Draws the message pressed again, as it stands now. */
+    settle(pressed: Pressed, messageTs: string): Promise<void>;
     newRequestId(): string;
   },
 ) {
@@ -147,11 +155,43 @@ export function createWorkPress(
       : `code_channel_${asked.outcome}`;
   };
 
+  const goOn = async (
+    pausedWork: PausedWorkContinuer,
+    pressed: Pressed,
+    caller: Caller,
+    sessionId: string,
+    messageTs: string,
+  ): Promise<string> => {
+    try {
+      const went = await pausedWork(caller, {
+        sessionId,
+        channelId: pressed.channelId,
+        messageTs,
+        slackUserId: pressed.userId,
+      });
+      await host.settle(pressed, messageTs);
+      return `work_${went}`;
+    } catch (error) {
+      const refused = workContinueRefusal(error);
+      if (refused === null) throw error;
+      await notice(pressed, refused);
+      return `refused:${refused.message}`;
+    }
+  };
+
   return async (
     pressed: Pressed,
     actionId: string,
     value: SlackInteractionValue,
+    messageTs: string,
   ): Promise<string | null> => {
+    if (actionId === SLACK_INTERACTION_ACTIONS.workContinue) {
+      if (deps.pausedWork === undefined) return "ignored";
+      const admitted = await host.admit(pressed, value);
+      return "refused" in admitted
+        ? `refused:${admitted.refused}`
+        : goOn(deps.pausedWork, pressed, admitted.caller, value.s, messageTs);
+    }
     if (actionId === SLACK_INTERACTION_ACTIONS.codeChannelOpen) {
       if (deps.codeChannels === undefined) return "ignored";
       const admitted = await host.admit(pressed, value);

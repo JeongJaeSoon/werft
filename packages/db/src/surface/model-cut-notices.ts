@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
+  formatSurfaceRef,
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   type ReleaseUnappliedReason,
@@ -38,7 +39,9 @@ import {
   savesFailingDedupeKey,
   savesFailingNoticeText,
   seatStopDedupeKey,
+  stoppedWorkLineKey,
   surfaceOutboxSaid,
+  threadLineDedupeKey,
   turnWaitsForSaveDedupeKey,
   unrestoredPathsList,
   unsavedDrainDedupeKey,
@@ -61,6 +64,7 @@ import {
   recordEvent,
   type SavesFailing,
   type SessionThreadNotices,
+  stoppedWork,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import {
@@ -277,6 +281,35 @@ export function enqueueTranscriptNearFullNotices(
     ...line("transcript.near_full", {}),
     dedupeKey: (workspaceId, linkId) =>
       checkpointTranscriptNearFullDedupeKey(workspaceId, sessionId, linkId),
+  });
+}
+
+/**
+ * The thread hears that its work paused for heavy token use, with the button
+ * that goes on. Keyed as the line a reply to paused work gets, so the thread
+ * has one.
+ */
+async function enqueueTokenPauseNotice(
+  tx: Database,
+  sessionId: string,
+): Promise<number> {
+  const paused = await stoppedWork(tx, sessionId);
+  if (paused === null) return 0;
+  return enqueueThreadNotice(tx, sessionId, {
+    kind: "failure_notice",
+    ...line("workPausedHeavyTokenUse", {}),
+    dedupeKey: (_workspaceId, _linkId, link) =>
+      threadLineDedupeKey(
+        stoppedWorkLineKey(
+          {
+            installationId: link.installationId,
+            surfaceRef: formatSurfaceRef(link.channelId, link.threadTs),
+            sessionId,
+          },
+          paused.episode,
+          "paused",
+        ),
+      ),
   });
 }
 
@@ -652,6 +685,7 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueCheckpointStorageLimitNotices,
   enqueueCheckpointRefusalNotices,
   enqueueTranscriptNearFullNotices,
+  enqueueTokenPauseNotice,
   enqueueCheckpointUnrestoredNotices,
   enqueueSeatStopNotices,
   enqueueBackgroundLostNotice,
@@ -711,7 +745,13 @@ export async function enqueueThreadNotice(
     text: (locale: UserLocale) => string;
     /** The addresses `text` links (`SurfaceOutboxBody.own_links`). */
     links?: readonly string[];
-    dedupeKey: (workspaceId: string, linkId: string) => string;
+    /** `model_notice` unless given. */
+    kind?: "failure_notice";
+    dedupeKey: (
+      workspaceId: string,
+      linkId: string,
+      link: { installationId: string; channelId: string; threadTs: string },
+    ) => string;
   },
 ): Promise<number> {
   const link = await sessionNoticeThread(
@@ -745,7 +785,7 @@ export async function enqueueThreadNotice(
       slackAppId: link.slackAppId,
       installationId: link.installationId,
       ...surfaceOutboxSaid({
-        kind: "model_notice",
+        kind: notice.kind ?? "model_notice",
         body: {
           tells: notice.tells,
           text: called === null ? text : `<@${called}> ${text}`,
@@ -759,7 +799,7 @@ export async function enqueueThreadNotice(
       slackUserId: null,
       sessionId,
       sessionLinkId: link.id,
-      dedupeKey: notice.dedupeKey(link.workspaceId, link.id),
+      dedupeKey: notice.dedupeKey(link.workspaceId, link.id, link),
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });

@@ -106,4 +106,9 @@ export const LINE_PARTS = {
   ),
   addressAskSend: say("허용 요청", "Ask to allow", "許可を依頼"),
   workPausedContinue: say("계속하기", "Continue", "続ける"),
+  workPausedContinued: say(
+    "{who} 님이 계속하기를 눌렀습니다.",
+    "{who} pressed Continue.",
+    "{who}さんが「続ける」を押しました。",
+  ),
 } as const;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MESSAGE_MAX_BYTES, slackNoticeText } from "@werft-ai/contracts";
+import { MESSAGE_MAX_BYTES } from "@werft-ai/contracts";
 import type { StoppedWork } from "@werft-ai/platform";
 import {
   BOT_TALK_HELD_MORE_LINE,

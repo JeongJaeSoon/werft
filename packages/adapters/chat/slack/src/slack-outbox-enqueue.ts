@@ -44,6 +44,7 @@ import {
   askAgainAfter,
   asWerftNotice,
   surfaceEveryoneRow,
+  threadLineDedupeKey,
 } from "@werft-ai/platform";
 import {
   SlackApiError,
@@ -342,7 +343,7 @@ export const SESSION_CLEANUP_NOTICE_KEY_PREFIX = "session_cleanup_notice:";
 export function slackThreadNoticeDedupeKey(onceKey: string): string {
   return onceKey.startsWith(SESSION_CLEANUP_NOTICE_KEY_PREFIX)
     ? onceKey
-    : `thread_notice:${onceKey}`;
+    : threadLineDedupeKey(onceKey);
 }
 
 const noticeLines = (

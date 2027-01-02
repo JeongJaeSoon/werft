@@ -1122,7 +1122,12 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
       if (actionId === SLACK_INTERACTION_ACTIONS.turnStartFresh) {
         return ok(await tellStartFresh(pressed, payload.message.ts, value));
       }
-      const work = await pressWork(pressed, actionId, value);
+      const work = await pressWork(
+        pressed,
+        actionId,
+        value,
+        payload.message.ts,
+      );
       if (work !== null) return ok(work);
       if (actionId === SLACK_INTERACTION_ACTIONS.permissionAllowNote) {
         await notice(pressed, "noteRetired");
@@ -1254,6 +1259,7 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
         "session.submit",
       ),
     tell,
+    settle,
     newRequestId,
   });
 

@@ -156,6 +156,8 @@ export type SessionThreadNotices = {
     tx: Database,
     sessionId: string,
   ): Promise<number>;
+  /** The session paused for heavy token use, once per pause. */
+  enqueueTokenPauseNotice(tx: Database, sessionId: string): Promise<number>;
   enqueueCheckpointUnrestoredNotices(
     tx: Database,
     input: {

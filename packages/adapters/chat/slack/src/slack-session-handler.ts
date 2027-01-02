@@ -40,6 +40,7 @@ import {
   RETRYABLE_SESSION_CODES,
   SessionServiceError,
   shareScopeOf,
+  stoppedWorkLineKey,
   type TableHandling,
 } from "@werft-ai/platform";
 import {
@@ -130,7 +131,6 @@ import {
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
   stoppedWorkHandling,
-  stoppedWorkLineKey,
   stoppedWorkLocale,
   stoppedWorkNotice,
   tellKept,

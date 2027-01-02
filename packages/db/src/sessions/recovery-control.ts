@@ -90,6 +90,7 @@ import {
   settledResultJson,
   stoppedBeforeAnswer,
 } from "./stopped-before-answer.ts";
+import { HEAVY_TOKEN_USE } from "./token-pause.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
 import { type CancelledTurnReason, cancelledFor } from "./turn-stops.ts";
 import { contextOfRow, nothingSaved } from "./unanswered.ts";
@@ -1171,9 +1172,10 @@ export function resumeAtomic(
     const existing = await findIdempotent(tx, scope);
     const replay = controlReplay(existing, input.payloadHash);
     if (replay) return replay;
+    const lifts = input.expectedRevision === HEAVY_TOKEN_USE;
     const writer = await lockSessionWriter(tx, {
       principal: input.principal,
-      action: "session.control",
+      action: lifts ? "session.submit" : "session.control",
     });
     const session = await lockSessionForControl(tx, {
       sessionId,
@@ -1192,7 +1194,18 @@ export function resumeAtomic(
     if (session.admissionState === "closed") {
       return { outcome: "rejected", admissionState: "closed" };
     }
-    if (session.revision !== input.expectedRevision) {
+    // Paused for another reason since, its pause is not this one's to lift.
+    if (
+      lifts &&
+      !(
+        (session.admissionState === "paused" ||
+          session.admissionState === "pausing") &&
+        session.pauseReason === HEAVY_TOKEN_USE
+      )
+    ) {
+      return { outcome: "went_on" };
+    }
+    if (!lifts && session.revision !== input.expectedRevision) {
       return {
         outcome: "revision_conflict",
         currentRevision: session.revision,

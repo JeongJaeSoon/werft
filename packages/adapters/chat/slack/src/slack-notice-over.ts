@@ -44,8 +44,10 @@ function resultOf(
   }
   if (
     over !== undefined &&
-    // Who asked the run to go on is what its line says from then on.
-    (standing !== "went_on" || body.continue_run_id !== undefined)
+    // Who had it go on is what its line says from then on.
+    (standing !== "went_on" ||
+      body.continue_run_id !== undefined ||
+      tells === "workPausedHeavyTokenUse")
   ) {
     const { mention_user_ids = [] } = body;
     return {

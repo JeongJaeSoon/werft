@@ -11,6 +11,7 @@ import {
   type Caller,
   isStopRequest,
   type StoppedWork,
+  stoppedWorkLineKey,
   unaskedTurnText,
 } from "@werft-ai/platform";
 import type { SlackThreadMessage } from "./slack-config-api.ts";
@@ -404,19 +405,6 @@ export function stoppedWorkHandling(post: {
   // Only stopped work comes back by a mention: a pause is lifted where its
   // line says, and work still stopping has nothing to resume yet.
   return post.admission === "stopped" ? "resume" : "tell_alone";
-}
-
-/**
- * The thread line's once-key: one line a stop (`episode`) for its kind, so a
- * stop and a pause in one episode each have theirs. `held`: the line a call
- * the session's limits hold gets (stoppedWorkKeptNotice).
- */
-export function stoppedWorkLineKey(
-  place: { installationId: string; surfaceRef: string; sessionId: string },
-  episode: string,
-  kind: "stopped" | "paused" | "held",
-): string {
-  return `${place.installationId}:${place.surfaceRef}:stopped_work:${place.sessionId}:${episode}:${kind}`;
 }
 
 /**

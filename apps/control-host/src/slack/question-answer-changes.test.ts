@@ -267,7 +267,7 @@ describe("an answer with no mention", () => {
     expect(await lastMessage()).toBe(`${REQUEST}\n\nacme/web`);
   });
 
-  test("waits for that work to close unsaid, where a mention is told so", async () => {
+  test("waits for that work to close unsaid, as a mention does", async () => {
     const a = await agentInSlack();
     await withWork(a, 200);
     await client().query("UPDATE sessions SET admission_state = 'closing'");
@@ -278,7 +278,7 @@ describe("an answer with no mention", () => {
     await client().query("DELETE FROM slack_inbound_events");
     await a.comes(mention(200, { ts: at(260) }));
     expect(await a.pass()).toMatchObject({ claimed: 1, processed: 0 });
-    expect((await a.sent()).length).toBe(told.length + 1);
+    expect(await a.sent()).toEqual(told);
   });
 
   test("resumes no stopped work", async () => {

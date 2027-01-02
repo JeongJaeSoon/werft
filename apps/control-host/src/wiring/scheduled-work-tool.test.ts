@@ -848,7 +848,7 @@ describe("the line of a paused routine, once it is back on", () => {
 });
 
 describe("a look back", () => {
-  test("ends at once for whoever asked for it, and the line says what it was and when", async () => {
+  test("ends at once for whoever asked for it, and the line says who turned off what, and when", async () => {
     await lines();
     const id = await lookBack();
     expect(await said(people.maker, { action: "stop", id })).toEqual({
@@ -858,8 +858,8 @@ describe("a look back", () => {
     const [line, ...more] = await lines();
     expect(more).toEqual([]);
     const text = String(line?.body.text);
+    expect(text).toContain("turned off the reminder at <!date^");
     expect(text).toContain("See how the release went");
-    expect(text).toContain(String(Date.UTC(2099, 0, 5, 10) / 1000));
     expect(text).toContain(`<@${people.maker.slackUserId}>`);
     expect(line?.body).not.toHaveProperty("stop_follow_up_id");
   }, 30_000);

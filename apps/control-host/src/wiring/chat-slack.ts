@@ -95,6 +95,7 @@ export {
   type HomeScheduled,
   type HomeWaiting,
   type ListenChanger,
+  type PausedWorkContinuer,
   PROPOSAL_NOTICES,
   type ProposalPress,
   postSlackSentFiles,

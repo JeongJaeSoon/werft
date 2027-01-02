@@ -80,10 +80,13 @@ test.each(NAMES)(
   },
 );
 
-const lapses = (name: SlackStandingName) =>
-  (
-    STANDING_RULES[slackNoticeUntil(name)] as readonly (readonly string[])[]
-  ).some(([fact]) => fact === "ask_lapsed");
+const lapses = (name: SlackStandingName) => {
+  const until = slackNoticeUntil(name);
+  const rules: readonly (readonly string[])[] = until
+    ? STANDING_RULES[until]
+    : [];
+  return rules.some(([fact]) => fact === "ask_lapsed");
+};
 
 test.each(NAMES.filter(lapses))(
   "%s: a day on, its post says what is needed and nothing of what an answer brings, with nothing to press",
