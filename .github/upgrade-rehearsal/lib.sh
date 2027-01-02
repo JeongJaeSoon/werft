@@ -176,6 +176,28 @@ judged() { # <label> <checkout> <image>
     sed -E 's/[0-9a-f]{8}-[0-9a-f-]{27}(@[0-9]+)?/{id}/g; s/[0-9a-f]{12,}/{hex}/g' | cut -c1-300 | sort | uniq -c | sort -rn | head -8
 }
 
+# What the check says of each saved session, by the talks' names.
+why_refused() { # <label> <log>
+  local image from args
+  grep -hE '^upgrade (impact|previous):' "$2" | sort | uniq -c | sed "s|^|SEEN $1: |" | cut -c1-300
+  for image in $(grep -oE 'plans asked for image [^ ]+' "$2" | awk '{print $NF}' | sort -u); do
+    from="src-$FROM"
+    args=()
+    if [ "$image" = "$(jq -r .images.worker "$R/release-new.json")" ]; then
+      from=target
+      jq -c '.workerRuntime.restorableRuntimes' "$W/.github/upgrade-rehearsal/release-manifest.json" >"$R/restorable.json"
+      args=(--restorable-runtimes "$R/restorable.json")
+    fi
+    (cd "$W/$from" && scripts/verify-restore.sh --project "$PROJECT" --bucket claude-sessions --object-store localstack --image "$image" ${args[@]+"${args[@]}"}) >"$R/judged.log" 2>&1 || true
+    echo "SEEN $1: asked $from for ${image##*:}: $(grep -cE '^PASS .* plan: ' "$R/judged.log" || true) plans pass, $(grep -c '^FAIL ' "$R/judged.log" || true) lines fail"
+    jq -r '.talks | to_entries[] | "\(.value.id) \(.key)"' "$R/talks.json" >"$R/names"
+    { grep '^FAIL ' "$R/judged.log" || true; } | while read -r line; do
+      while read -r id name; do line="${line//$id/<$name>}"; done <"$R/names"
+      echo "SEEN $1: $line"
+    done | sed -E 's/[0-9a-f]{12,}/{hex}/g' | cut -c1-420 | head -40
+  done
+}
+
 # The guide's step for an exit 3 that names sessions: review the list, then
 # the same command with a file of exactly those ids. Sets APPROVE.
 approval_of() { # <label> <log>
@@ -185,6 +207,7 @@ approval_of() { # <label> <log>
   [ -s "$list" ] || return 1
   APPROVE="$R/approved.txt"
   cp "$list" "$APPROVE"
+  why_refused "$1" "$2" || echo "SEEN $1: why it was refused could not be read"
   echo "SEEN $1: refused with exit 3, $(grep -c . "$list") of $(psql_ -c 'SELECT count(DISTINCT session_id) FROM checkpoints WHERE collected_at IS NULL') saved sessions named; run again with the list approved"
 }
 

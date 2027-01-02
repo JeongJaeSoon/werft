@@ -407,6 +407,30 @@ jobs:
           errors "run again" "$(cat "$R/since")"
           no_password "run again"
 
+      # ---- what the check before an upgrade says of each kind of session ----
+      - name: Each kind of saved session before an upgrade
+        if: matrix.scene == 'gate'
+        run: |
+          fake_model
+          fake_git
+          docker restart "$(cid api)" >/dev/null
+          healthy "the git host is known"
+          talks make
+          talks coder installed
+          talks start installed kept outsold paused chosen::coder::chosen attached::coder::attached
+          talks pause installed paused
+          talks wait installed waiting
+          quiet
+          upgraded "upgrade" up "$(new_migrations)"
+          SKIP=kept talks turns "after upgrade"
+          quiet
+          rolled_back "going back"
+          talks tried "after going back" goes kept
+          talks tried "after going back" stops outsold chosen attached paused
+          quiet
+          upgraded "upgrade again" again 0
+          talks revive "after the second upgrade" outsold chosen attached paused
+
       # ---- two agents with one bot token ----
       - name: A bot token two agents share
         if: matrix.scene == 'shared-token'
