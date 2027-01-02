@@ -15,7 +15,7 @@ outcome: "게시 chart로 운영 서버를 설치한다"
 
 | 항목 | 요구 |
 | --- | --- |
-| 클러스터 | NetworkPolicy를 강제하는 CNI가 있는 Kubernetes |
+| 클러스터 | NetworkPolicy를 강제하는 CNI가 있는 Kubernetes. [worker Pod의 규칙](#worker-pod-rules)까지 쓰려면 1.30 이상 |
 | 도구 | `helm` 3, `kubectl`, `curl` |
 | PostgreSQL | 16(클러스터 안에서 닿는 주소) |
 | S3 호환 object store | versioning·Object Lock·SSE-S3(`AES256`)가 켜진 bucket 하나 |
@@ -194,8 +194,8 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 
 새 설치는 worker를 `<release namespace>-workers`라는 다른 namespace에 둔다. 그대로 두는 것을 권한다.
 
-<Callout type="warn" title="worker를 release namespace에 두면 worker를 띄우는 권한으로 서버의 키를 읽을 수 있다">
-  `worker.namespace.name`에 release namespace 이름을 넣으면, scheduler가 그 namespace의 Secret(master key 포함)과 Pod 로그를 읽고 Secret·Pod·PVC를 만들고 지울 수 있다. 다른 ServiceAccount(IRSA 포함)로 Pod를 띄우고, 서버 Pod의 이미지를 바꾸거나 지우고, 서버로 오는 연결을 받고, PVC의 내용을 읽을 수도 있다. worker 라벨을 단 Pod에는 egress proxy와 api로 가는 길도 열린다.
+<Callout type="warn" title="worker를 release namespace에 두면 worker를 띄우는 권한이 서버에도 닿는다">
+  `worker.namespace.name`에 release namespace 이름을 넣으면, scheduler가 그 namespace의 Pod 로그를 읽고, 서버의 것을 포함한 Pod와 PVC를 지울 수 있고, PVC의 내용을 읽을 수 있다. [worker Pod의 규칙](#worker-pod-rules)이 없는 Kubernetes 1.30 미만에서는 서버의 Secret(master key 포함)이나 다른 ServiceAccount(IRSA 포함)를 쓰는 Pod를 띄우고, 서버 Pod의 이미지를 바꾸고, 서버로 오는 연결을 받을 수도 있다. worker 라벨을 단 Pod에는 egress proxy와 api로 가는 길도 열린다.
 </Callout>
 
 worker namespace를 따로 두면 다음을 확인한다.
@@ -231,6 +231,41 @@ kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
   | sed -n 's/.*"repository":"\([^"]*\)","digest":"\([^"]*\)".*/\1@\2/p'
 sudo crictl pull '<worker-image>'
+```
+
+### worker Pod의 규칙 [#worker-pod-rules]
+
+worker는 자기 Pod의 ServiceAccount token으로 등록한다. token은 Werft에 등록하는 데만 쓸 수 있다. scheduler의 Role에는 `secrets`가 없다.
+
+Kubernetes 1.30 이상에서는 chart가 worker Pod의 규칙(ValidatingAdmissionPolicy와 binding 하나씩)도 만든다. scheduler의 계정이 worker namespace에 만드는 Pod에 걸리고, 다음과 다른 Pod는 만들지 못한다.
+
+| 항목 | 만들 수 있는 Pod |
+| --- | --- |
+| 라벨 | Werft worker의 라벨이 있다. 만든 뒤에 뗄 수 없다. |
+| 컨테이너 | `worker` 하나 |
+| 이미지 | `images.workers`에서 `retracted`가 아닌 이미지, 또는 `images.worker` |
+| 계정 | `<fullname>-worker`. 기본 token은 붙이지 않는다. |
+| 보안 설정 | root가 아니고, root 파일 시스템은 읽기 전용이다. capability와 권한 상승이 없고 seccomp는 `RuntimeDefault`다. |
+| volume | PVC, ephemeral volume, `emptyDir`, 등록하는 token |
+| 환경 변수 | 값을 직접 적은 것 |
+| 이미지를 받는 Secret | `images.pullSecrets`에 적은 것 |
+| 자원 | `cpu`, `memory`, `ephemeral-storage` |
+| 노드 | 호스트의 네트워크·PID·IPC·port를 쓰지 않고, 노드를 이름으로 고르지 않는다. |
+| probe와 hook | 명령을 실행하는 readiness probe |
+| 만든 뒤의 변경 | 라벨과 annotation |
+
+Docker 세션의 namespace에서는 그 자리의 규칙이 컨테이너, 보안 설정, volume을 따로 정한다.
+
+- 설치하는 계정에 `validatingadmissionpolicies`와 `validatingadmissionpolicybindings`(`admissionregistration.k8s.io`)를 만들고 고치고 지울 권한이 있어야 한다.
+- Kubernetes 1.30 미만에서는 규칙을 만들지 않고, 설치가 끝날 때 나오는 안내에 그렇게 적는다. worker는 똑같이 돈다.
+- Pod에 컨테이너, volume, Secret에서 읽는 환경 변수를 끼워 넣는 admission webhook은 worker namespace에서 뺀다. 규칙이 그 Pod를 거절해 세션이 시작되지 않는다.
+- pull Secret은 `<fullname>-worker` ServiceAccount에 직접 붙이지 않고 `images.pullSecrets`에 적는다.
+
+규칙이 있는지 확인한다. 두 줄이 나온다.
+
+```bash
+kubectl get validatingadmissionpolicies,validatingadmissionpolicybindings -o name \
+  -l app.kubernetes.io/instance=werft | grep worker-pods
 ```
 
 ## 5. AWS 밖 클러스터의 콘솔 접속

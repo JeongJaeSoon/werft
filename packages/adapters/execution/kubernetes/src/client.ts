@@ -204,7 +204,7 @@ export class KubernetesClient {
           ? {}
           : { gracePeriodSeconds: options.gracePeriodSeconds }),
         preconditions: { uid: options.uid },
-        // Dependents (the Pod's nonce Secret) go with it, in the background.
+        // Dependents (an ephemeral volume's claim) go with it, in the background.
         propagationPolicy: "Background",
       },
     });

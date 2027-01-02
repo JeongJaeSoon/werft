@@ -24,7 +24,7 @@ export type WorkerObjectStoreAccess = { bucket: string; region: string };
 export type Toleration = Record<string, unknown>;
 
 export type KubernetesBackendConfig = {
-  /** Where worker Pods, their nonce Secrets and workspace PVCs live. */
+  /** Where worker Pods and their workspace PVCs live. */
   namespace: string;
   /**
    * Where they lived before the chart moved them to `namespace`. Read until
@@ -136,7 +136,7 @@ export type KubernetesBackendConfig = {
  * alone.
  */
 export type DockerSessionConfig = {
-  /** Where docker session Pods, their nonce Secrets and workspace PVCs live. */
+  /** Where docker session Pods and their workspace PVCs live. */
   namespace: string;
   /** The docker slot's image by digest, the one the admission rule admits. */
   image: string;

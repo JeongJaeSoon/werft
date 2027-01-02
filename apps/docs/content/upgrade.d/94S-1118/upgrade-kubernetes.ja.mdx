@@ -1,0 +1,15 @@
+### worker が自分の Pod の token で登録するリリース [#worker가-자기-pod의-token으로-등록하는-릴리스]
+
+worker は自分の Pod の ServiceAccount token で登録します。token は Werft に登録することにだけ使えます。scheduler の Role に `secrets` はありません。Kubernetes 1.30 以上では [worker Pod の規則](/run-server/self-hosting/kubernetes#worker-pod-rules)もできます。
+
+上げる前に確認します。
+
+1. **`v0.11.0` を経由して上げます。** それより古いリリースから直接上げると、chart は何も変えずに止まり、先に `v0.11.0` へ上げるよう知らせます。クラスターを読まない設置（`helm template` で描く GitOps）では止められないので、今のリリースを自分で確認します。
+2. **worker イメージを自分で書く場合は、すべて `v0.11.0` 以上の worker イメージか、それから作ったイメージにします。** `images.workers` で `retracted` ではないものと `images.worker` が当てはまります。アップグレード前の検査がイメージを 1 つずつ開き、登録できないイメージがあれば名前を書いて止まります。
+3. 検査が worker イメージを受け取るので、最初のアップグレードは前より長くかかることがあります。`--timeout` を `10m` より短くしません。`upgrade.activeDeadlineSeconds` を自分で決めている場合は、既定の `600` 以上にします。
+4. Kubernetes 1.30 以上なら、chart を上げるアカウントに `validatingadmissionpolicies` と `validatingadmissionpolicybindings` を作成・変更・削除する権限を与えます。
+5. worker Pod にコンテナ、volume、Secret から読む環境変数を差し込む admission webhook があれば、worker namespace を対象から外します。`<fullname>-worker` ServiceAccount に直接付けた pull Secret は `images.pullSecrets` に移します。
+
+上げる順序は[いつもどおり](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)、egress proxy、制御領域、worker です。動いているセッションは切れません。制御領域を入れ替える間に始めたセッションは、少し遅れて起動することがあります。クラスターを読まない設置では、egress proxy だけを入れ替えた間は新しいセッションが始まらずに待つので、続けて制御領域まで上げます。
+
+`vPREVIOUS` が `v0.11.0` 以上なら `helm rollback` で戻せます。前の Role が戻り、規則はなくなります。待っていたセッションは戻したリリースが起動し直すので、ほかに行うことはありません。

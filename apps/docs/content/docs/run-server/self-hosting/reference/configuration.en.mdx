@@ -165,7 +165,7 @@ A value in a list variable replaces the whole default; it is not added to it. Ma
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `EXECUTION_K8S_NAMESPACE` | Scheduler namespace | Namespace for worker Pods, Secrets, and PVCs |
+| `EXECUTION_K8S_NAMESPACE` | Scheduler namespace | Namespace for worker Pods and PVCs |
 | `EXECUTION_K8S_WORKER_SERVICE_ACCOUNT` | Chart `<fullname>-worker` | Worker Pod ServiceAccount (no mounted token) |
 | `EXECUTION_K8S_STORAGE_CLASS` | Cluster default | StorageClass for workspace PVCs |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | None | Comma-separated imagePullSecrets names |
@@ -200,7 +200,7 @@ The [Helm chart](/run-server/self-hosting/kubernetes) makes these env values fro
 | --- | --- | --- |
 | `EXECUTION_BACKEND` | None | Always `kubernetes`. Named in `api.extraEnv`, `scheduler.extraEnv`, or `config.limits`, the render is refused |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | Omitted when empty |
-| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | When empty, `<release namespace>-workers` for a new installation and the release namespace for one from before this setting. Set to the release namespace's own name to keep everything in one namespace (`worker.namespace.create` is then unused, and the scheduler Role can read the release namespace's Secrets and Pod logs and create and delete its Secrets, Pods and PVCs; the other risks and what to prepare are in [step 4 of the Kubernetes install](/run-server/self-hosting/kubernetes#4-설치와-rollout)) |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | When empty, `<release namespace>-workers` for a new installation and the release namespace for one from before this setting. Set to the release namespace's own name to keep everything in one namespace (`worker.namespace.create` is then unused, and the scheduler Role can read the release namespace's Pod logs and create and delete its Pods and PVCs; the other risks and what to prepare are in [step 4 of the Kubernetes install](/run-server/self-hosting/kubernetes#4-설치와-rollout)) |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | Also applied to control-plane Pods. A Secret of the same name must also exist in the worker namespace |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` / `TOLERATIONS` | `worker.nodeSelector` / `worker.tolerations` | Serialized as JSON |
 | `WORKER_IMAGE` / `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | Digest required |

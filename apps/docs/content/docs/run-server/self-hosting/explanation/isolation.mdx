@@ -73,7 +73,7 @@ outcome: "에이전트에 맞는 격리 수준을 고르고 막지 않는 것을
 | 모델, 코드 저장소, MCP 서버, 사설 패키지, object store의 키 | 없다. 요청이 나갈 때 서버 쪽에서 붙인다. |
 | 에이전트에 등록한 [비밀 값](/agents/secrets) | 가짜 키만 있다. 등록한 주소로 나갈 때 진짜 키로 바꾼다. |
 | 이 세션에서만 통하는 토큰 | 있다. 에이전트가 실행한 명령은 이 토큰이 든 worker의 메모리를 읽지 못한다. |
-| worker를 시작할 때 쓰는 일회용 값 | 있다. 세션을 맡은 뒤에는 다시 쓸 수 없다. |
+| worker가 Werft에 등록할 때 쓰는 값(Kubernetes에서는 자기 Pod의 ServiceAccount token) | 있다. Werft에 등록하는 데만 쓸 수 있고, 세션을 맡은 뒤에는 다시 쓸 수 없다. |
 
 한 세션 안의 명령끼리는 나누지 않는다. 명령은 `HOME`, `/tmp`, `/workspace`의 파일을 고치고, 프로세스의 이름을 보고, 신호를 보낼 수 있다.
 
@@ -105,7 +105,7 @@ outcome: "에이전트에 맞는 격리 수준을 고르고 막지 않는 것을
   NetworkPolicy를 강제하지 않는 클러스터에서는 worker의 네트워크가 막히지 않고, 격리 수준을 높여도 그렇다. 플러그인에 따라 worker가 자기 노드의 주소에 접속할 수 있으므로 [노드 포트를 확인한다](/run-server/self-hosting/kubernetes#node-ports).
 </Callout>
 
-Kubernetes에 새로 설치하면 worker는 Werft 서버와 다른 namespace에 뜬다. 그래서 worker를 띄우는 권한으로 서버의 키를 읽지 못한다. worker에는 Kubernetes API의 토큰도 없다. NetworkPolicy는 worker로 들어오는 연결을 모두 막고, 접속을 허용할지 답하는 API의 포트(`3100`)는 egress proxy에만 연다. namespace를 나누지 않을 때의 위험과 worker namespace에 있는 권한은 [Kubernetes 설치 4단계](/run-server/self-hosting/kubernetes#4-설치와-rollout)에 있다.
+Kubernetes에 새로 설치하면 worker는 Werft 서버와 다른 namespace에 뜬다. 그래서 worker를 띄우는 권한으로 서버의 키를 읽지 못한다. scheduler의 Role에는 `secrets`가 없고, Kubernetes 1.30 이상에서는 [scheduler가 띄울 수 있는 Pod의 모양](/run-server/self-hosting/kubernetes#worker-pod-rules)도 정해져 있다. worker에는 Kubernetes API의 토큰도 없다. NetworkPolicy는 worker로 들어오는 연결을 모두 막고, 접속을 허용할지 답하는 API의 포트(`3100`)는 egress proxy에만 연다. namespace를 나누지 않을 때의 위험과 worker namespace에 있는 권한은 [Kubernetes 설치 4단계](/run-server/self-hosting/kubernetes#4-설치와-rollout)에 있다.
 
 ## 실제 수준 확인하기 [#check]
 

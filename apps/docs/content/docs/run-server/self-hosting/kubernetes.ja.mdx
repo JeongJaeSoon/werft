@@ -15,7 +15,7 @@ outcome: "公開 chart で運用サーバーを設置します"
 
 | 項目 | 要件 |
 | --- | --- |
-| クラスタ | NetworkPolicy を強制する CNI を備えた Kubernetes |
+| クラスタ | NetworkPolicy を強制する CNI を備えた Kubernetes。[worker Pod の規則](#worker-pod-rules)も使うなら 1.30 以上 |
 | ツール | `helm` 3、`kubectl`、`curl` |
 | PostgreSQL | 16（クラスタ内から到達できるアドレス） |
 | S3 互換 object store | versioning・Object Lock・SSE-S3（`AES256`）が有効な bucket |
@@ -194,8 +194,8 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 
 新しい設置では、worker を `<release namespace>-workers` という別の namespace に置きます。そのままにすることを勧めます。
 
-<Callout type="warn" title="worker を release namespace に置くと、worker を起動する権限でサーバーのキーを読めます">
-  `worker.namespace.name` に release namespace の名前を入れると、scheduler がその namespace の Secret（master key を含む）と Pod のログを読み、Secret・Pod・PVC を作成・削除できます。別の ServiceAccount（IRSA を含む）で Pod を起動したり、サーバーの Pod のイメージを変えたり削除したり、サーバーへの接続を受けたり、PVC の中身を読んだりもできます。worker ラベルを付けた Pod には、egress proxy と api への経路も開きます。
+<Callout type="warn" title="worker を release namespace に置くと、worker を起動する権限がサーバーにも届きます">
+  `worker.namespace.name` に release namespace の名前を入れると、scheduler がその namespace の Pod のログを読み、サーバーのものを含む Pod と PVC を削除し、PVC の中身を読めます。[worker Pod の規則](#worker-pod-rules)がない Kubernetes 1.30 未満では、サーバーの Secret（master key を含む）や別の ServiceAccount（IRSA を含む）を使う Pod を起動したり、サーバーの Pod のイメージを変えたり、サーバーへの接続を受けたりもできます。worker ラベルを付けた Pod には、egress proxy と api への経路も開きます。
 </Callout>
 
 worker namespace を分ける場合は、次を確認します。
@@ -231,6 +231,41 @@ kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
   | sed -n 's/.*"repository":"\([^"]*\)","digest":"\([^"]*\)".*/\1@\2/p'
 sudo crictl pull '<worker-image>'
+```
+
+### worker Pod の規則 [#worker-pod-rules]
+
+worker は自分の Pod の ServiceAccount token で登録します。token は Werft に登録することにだけ使えます。scheduler の Role に `secrets` はありません。
+
+Kubernetes 1.30 以上では、chart が worker Pod の規則（ValidatingAdmissionPolicy と binding を 1 つずつ）も作ります。scheduler のアカウントが worker namespace に作る Pod にかかり、次と異なる Pod は作れません。
+
+| 項目 | 作れる Pod |
+| --- | --- |
+| ラベル | Werft の worker のラベルが付いている。作った後に外せない。 |
+| コンテナ | `worker` 1 つ |
+| イメージ | `images.workers` で `retracted` ではないイメージ、または `images.worker` |
+| アカウント | `<fullname>-worker`。既定の token は付けない。 |
+| セキュリティ設定 | root ではなく、root ファイルシステムは読み取り専用。capability と権限昇格がなく、seccomp は `RuntimeDefault`。 |
+| volume | PVC、ephemeral volume、`emptyDir`、登録に使う token |
+| 環境変数 | 値を直接書いたもの |
+| イメージを受け取る Secret | `images.pullSecrets` に書いたもの |
+| リソース | `cpu`、`memory`、`ephemeral-storage` |
+| ノード | ホストのネットワーク・PID・IPC・port を使わず、ノードを名前で選ばない。 |
+| probe と hook | コマンドを実行する readiness probe |
+| 作った後の変更 | ラベルと annotation |
+
+Docker セッションの namespace では、その場所の規則がコンテナ、セキュリティ設定、volume を別に決めます。
+
+- 設置するアカウントに、`validatingadmissionpolicies` と `validatingadmissionpolicybindings`（`admissionregistration.k8s.io`）を作成・変更・削除する権限が必要です。
+- Kubernetes 1.30 未満では規則を作らず、設置の最後に出る案内にそう書きます。worker は同じように動きます。
+- Pod にコンテナ、volume、Secret から読む環境変数を差し込む admission webhook は、worker namespace から外します。規則がその Pod を拒否し、セッションが始まりません。
+- pull Secret は `<fullname>-worker` ServiceAccount に直接付けず、`images.pullSecrets` に書きます。
+
+規則があるか確認します。2 行出ます。
+
+```bash
+kubectl get validatingadmissionpolicies,validatingadmissionpolicybindings -o name \
+  -l app.kubernetes.io/instance=werft | grep worker-pods
 ```
 
 ## 5. AWS 外クラスタでのコンソール接続 [#5-aws-밖-클러스터의-콘솔-접속]

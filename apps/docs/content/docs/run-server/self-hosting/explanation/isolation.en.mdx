@@ -73,7 +73,7 @@ The level applies to workers only. The response server, which answers conversati
 | Keys for models, code repositories, MCP servers, private packages and the object store | No. The server side attaches them as the request leaves. |
 | [Secrets](/agents/secrets) registered for the agent | Only a fake key. It is swapped for the real one on the way to the registered address. |
 | Tokens that work only for this session | Yes. Commands the agent runs cannot read the memory of the worker that holds them. |
-| The one-time value a worker starts with | Yes. It cannot be used again once the worker has taken a session. |
+| What a worker registers with Werft with (on Kubernetes, its own Pod's ServiceAccount token) | Yes. It can only be used to register with Werft, and not again once the worker has taken a session. |
 
 Commands within one session are not kept apart. A command can change files in `HOME`, `/tmp` and `/workspace`, see process names, and send signals.
 
@@ -105,7 +105,7 @@ Install on Kubernetes if several organizations share the server or it also runs 
   On a cluster that does not enforce NetworkPolicy, the worker's network is not blocked, even at a higher isolation level. With some plugins a worker can connect to the address of its own node, so [check the node ports](/run-server/self-hosting/kubernetes#node-ports).
 </Callout>
 
-On a new Kubernetes installation, workers start in a different namespace from the Werft server. The right to start workers therefore cannot read the server's keys. Workers have no Kubernetes API token either. NetworkPolicy blocks every connection into a worker, and opens the API port that answers whether a connection is allowed (`3100`) only to the egress proxy. The risks of not separating the namespaces, and the permissions in the worker namespace, are in [step 4 of the Kubernetes install](/run-server/self-hosting/kubernetes#4-설치와-rollout).
+On a new Kubernetes installation, workers start in a different namespace from the Werft server. The right to start workers therefore cannot read the server's keys. The scheduler's Role has no `secrets`, and from Kubernetes 1.30 on [the shape of the Pods it can start](/run-server/self-hosting/kubernetes#worker-pod-rules) is fixed too. Workers have no Kubernetes API token either. NetworkPolicy blocks every connection into a worker, and opens the API port that answers whether a connection is allowed (`3100`) only to the egress proxy. The risks of not separating the namespaces, and the permissions in the worker namespace, are in [step 4 of the Kubernetes install](/run-server/self-hosting/kubernetes#4-설치와-rollout).
 
 ## Check the level in use [#check]
 

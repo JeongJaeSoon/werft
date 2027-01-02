@@ -73,7 +73,7 @@ outcome: "エージェントに合う分離レベルを選び、防がないこ�
 | モデル、コードリポジトリ、MCP サーバー、プライベートパッケージ、object store のキー | ありません。リクエストが出るときにサーバー側で付けます。 |
 | エージェントに登録した[シークレット](/agents/secrets) | 偽のキーだけがあります。登録したアドレスへ出るときに本物のキーに替えます。 |
 | このセッションでだけ使えるトークン | あります。エージェントが実行したコマンドは、このトークンを持つ worker のメモリを読めません。 |
-| worker の起動に使う一度きりの値 | あります。セッションを受け持った後は、もう一度使うことはできません。 |
+| worker が Werft への登録に使う値（Kubernetes では自分の Pod の ServiceAccount token） | あります。Werft に登録することにだけ使え、セッションを引き受けた後は再び使えません。 |
 
 一つのセッションの中のコマンド同士は分けません。コマンドは `HOME`、`/tmp`、`/workspace` のファイルを変更し、プロセスの名前を見て、シグナルを送れます。
 
@@ -105,7 +105,7 @@ outcome: "エージェントに合う分離レベルを選び、防がないこ�
   NetworkPolicy を強制しないクラスタでは worker のネットワークが遮断されず、分離レベルを上げても変わりません。プラグインによっては worker が自分のノードのアドレスに接続できるため、[ノードのポートを確認します](/run-server/self-hosting/kubernetes#node-ports)。
 </Callout>
 
-Kubernetes に新しく設置すると、worker は Werft サーバーとは別の namespace で起動します。そのため、worker を起動する権限ではサーバーのキーを読めません。worker には Kubernetes API のトークンもありません。NetworkPolicy は worker に入ってくる接続をすべて遮断し、接続を許可するかを答える API のポート（`3100`）は egress proxy にだけ開きます。namespace を分けないときのリスクと、worker namespace にある権限は、[Kubernetes 設置の手順 4](/run-server/self-hosting/kubernetes#4-설치와-rollout)にあります。
+Kubernetes に新しく設置すると、worker は Werft サーバーとは別の namespace で起動します。そのため、worker を起動する権限ではサーバーのキーを読めません。scheduler の Role に `secrets` はなく、Kubernetes 1.30 以上では [scheduler が起動できる Pod の形](/run-server/self-hosting/kubernetes#worker-pod-rules)も決まっています。worker には Kubernetes API のトークンもありません。NetworkPolicy は worker に入ってくる接続をすべて遮断し、接続を許可するかを答える API のポート（`3100`）は egress proxy にだけ開きます。namespace を分けないときのリスクと、worker namespace にある権限は、[Kubernetes 設置の手順 4](/run-server/self-hosting/kubernetes#4-설치와-rollout)にあります。
 
 ## 実際のレベルを確認する [#check]
 
