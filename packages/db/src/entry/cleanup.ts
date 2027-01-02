@@ -1,6 +1,10 @@
 import type { DeletionRecords } from "@werft-ai/platform";
+import { forgetDraftsOf } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
-import { createPostgresSessionPurge as createSessionPurgeWith } from "../sessions/cleanup-purge.ts";
+import {
+  createPostgresSessionPurge as createSessionPurgeWith,
+  type SessionPurgeParticipation,
+} from "../sessions/cleanup-purge.ts";
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "../sessions/cleanup-sweep.ts";
 import { slackSessionCleanupNotices } from "../surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
@@ -33,7 +37,15 @@ export const createPostgresSessionCleanup = (db: Database) =>
     slackSessionCleanupNotices,
   );
 
-/** The purge of deleted sessions, with what Slack holds of them. */
+/** What is held of a session outside its own tables, cleared with it. */
+export const sessionPurgeParticipation: SessionPurgeParticipation = {
+  ...slackSessionPurgeParticipation,
+  clear: async (tx, session) =>
+    (await slackSessionPurgeParticipation.clear(tx, session)) +
+    (await forgetDraftsOf(tx, session.sessionId)),
+};
+
+/** The purge of deleted sessions, with what is held of them elsewhere. */
 export const createPostgresSessionPurge = (
   db: Database,
   records: DeletionRecords,
@@ -42,5 +54,5 @@ export const createPostgresSessionPurge = (
     db,
     records,
     slackSessionCloseParticipation,
-    slackSessionPurgeParticipation,
+    sessionPurgeParticipation,
   );

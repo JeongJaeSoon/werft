@@ -258,6 +258,8 @@ export type AcceptSessionInput = {
   // The session does work another agent handed on: the handoff's id. Who
   // handed it and from where is read from that record, held here.
   handoffId?: string;
+  // As `AppendMessageInput.draftId`, for a new session of the agent.
+  draftId?: string;
   message: string;
   limits: InputLimitsSource;
 };
@@ -285,6 +287,8 @@ export type AcceptSessionResult =
   | { outcome: "talk_closed" }
   /** The handoff no longer waits for a session: its giver was stopped. */
   | { outcome: "handoff_ended" }
+  /** Of `draftId`: it is not what its person was shown, or it went already. */
+  | { outcome: "draft_changed" }
   /** `status` is where the fork stands; null when the owner has no such fork. */
   | { outcome: "fork_not_copied"; status: SessionForkStatus | null }
   | { outcome: "accepted" | "replayed"; response: CreateSessionResponse }
@@ -395,6 +399,14 @@ export type AppendMessageInput = {
    * input is refused (`handoff_ended`) when any of it changed since.
    */
   handoffReturns?: readonly HandedReturn[];
+  /**
+   * The message is one the assistant sends in its person's name, by its
+   * draft. It is refused (`draft_changed`) unless it is that text, and the
+   * place and who reads there are as its person was shown them.
+   */
+  draftId?: string;
+  /** A session the assistant asked for by this draft is over, and it is told. */
+  draftEndedId?: string;
   // As `AcceptSessionInput.readBefore`.
   readBefore?: unknown;
 };
@@ -405,6 +417,8 @@ export type AppendMessageResult =
   | { outcome: "handed_work" }
   /** The handoff no longer waits for the answer. */
   | { outcome: "handoff_ended" }
+  /** As of `AcceptSessionResult`. */
+  | { outcome: "draft_changed" }
   /** `view_only`: the sender may only view the session now (`shareAccess`). */
   | { outcome: "conflict" | "not_found" | "view_only" }
   /** A continuation of a lost turn that a later turn of the session follows. */

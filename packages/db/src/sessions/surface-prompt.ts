@@ -11,7 +11,7 @@ import {
   mcpConfirmOf,
   mcpConfirmViewOf,
 } from "@werft-ai/platform";
-import { toolSummaryContext } from "../action/index.ts";
+import { type ServedTitle, toolSummaryContext } from "../action/index.ts";
 import type { Database } from "../queries.ts";
 
 /**
@@ -28,6 +28,7 @@ export async function surfacePromptOf(
     payload: unknown;
     expiresAt: Date;
   },
+  servedTitle: ServedTitle,
 ): Promise<AskedRequest | null> {
   const { requestId, expiresAt } = request;
   const stored = request.payload as {
@@ -62,11 +63,12 @@ export async function surfacePromptOf(
     requestId,
     tool: stored.tool,
     input,
-    context: await toolSummaryContext(db, request.sessionId, {
-      tool: stored.tool,
-      input,
-      folder: stored.folder,
-    }),
+    context: await toolSummaryContext(
+      db,
+      request.sessionId,
+      { tool: stored.tool, input, folder: stored.folder },
+      servedTitle,
+    ),
     ...rememberOfferOf(stored.remember_offer),
     ...classifierOf(stored),
     ...(stored.read_whole === true ? { readWhole: true as const } : {}),

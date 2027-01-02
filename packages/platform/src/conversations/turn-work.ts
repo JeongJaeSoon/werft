@@ -314,15 +314,18 @@ export function workRunningInTurn(deps: TurnWorkDeps): WorkRunningInTurn {
       if (at.readers === "outsiders") return { works: [], here: at.here };
       const works: StoredWork[] = [];
       for (let after: string | null = null; ; ) {
-        const found = await finder.search(at.place, {
-          words: [],
-          from: null,
-          to: null,
-          states: ["in_progress", "waits_for_a_person"],
-          routine: null,
-          after,
-          limit: WORK_PAGE_SIZE,
-        });
+        const found = await finder.search(
+          { ...at.place, ownOnly: true },
+          {
+            words: [],
+            from: null,
+            to: null,
+            states: ["in_progress", "waits_for_a_person"],
+            routine: null,
+            after,
+            limit: WORK_PAGE_SIZE,
+          },
+        );
         works.push(...found.works);
         after = found.works.at(-1)?.cursor ?? null;
         if (!found.more || after === null) return { works, here: null };

@@ -1,11 +1,13 @@
 import {
   answerTextInputSchema,
   type ClassifierLimit,
+  draftCardWords,
   type McpConfirmView,
   type PendingQuestion,
   type PermissionClassifier,
   type QuestionAnswer,
   questionAnswerMismatch,
+  SEND_DRAFT_REQUEST_TOOL,
   SLACK_CUT_TURN_OUTSIDE,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
@@ -814,11 +816,13 @@ export function slackPromptMessage(
     const whole =
       asked.readWhole === true ? openInput(asked.input, shows) : null;
     // A post to the thread is allowed on the card that draws it as the thread
-    // will (`slackThreadPostCard`), or on the web; never here. An agent's text
+    // will (`slackThreadPostCard`), or on the web; never here. So is a text of
+    // the assistant's (`slackRequestCard`). An agent's text
     // is allowed where the person can read it whole.
     const post = asked.tool === THREAD_POST_REQUEST_TOOL;
     const allowable =
       !post &&
+      asked.tool !== SEND_DRAFT_REQUEST_TOOL &&
       (asked.readWhole === true
         ? whole !== null
         : !toAgent || readsWhole(asked.input, shows));
@@ -1092,10 +1096,25 @@ function settledCard(
     decided && via === "web"
       ? copy.settledOnWeb[result as SlackDecidedResult]
       : copy.settled[result];
+  const { draft } = card.display.context;
+  const sending = draft && draftCardWords(draft, card.locale);
+  // What became of a text says it all, its sign and where it went.
+  const ended =
+    sending === undefined
+      ? null
+      : result === "denied"
+        ? sending.denied
+        : decided
+          ? sending.ended
+          : null;
   // Platform copy, escaped, with only a checked mention.
-  const head = `*${escapeMrkdwn(label)}*${decider === null ? "" : ` · ${mention(decider)}`}`;
+  const head =
+    ended === null
+      ? `*${escapeMrkdwn(label)}*${decider === null ? "" : ` · ${mention(decider)}`}`
+      : `*${escapeMrkdwn(ended)}*`;
   const link = linkOf(card.linkUrl);
-  const summary = settledSummary(card.display, card.locale);
+  const summary =
+    ended === null ? settledSummary(card.display, card.locale) : "";
   return {
     text: `${head}${slackCardText({ locale: card.locale, title: "", lines: [summary], linkUrl: link, ...(guard === undefined ? {} : { guard }) })}`,
     blocks: [
@@ -1104,7 +1123,10 @@ function settledCard(
         elements: [
           {
             type: "mrkdwn",
-            text: slackSigned(SLACK_SETTLED_TELLS[result], head),
+            text:
+              ended === null
+                ? slackSigned(SLACK_SETTLED_TELLS[result], head)
+                : head,
           },
           ...(summary === "" ? [] : [plain(summary, CONTEXT_TEXT_MAX)]),
           ...linkElements(link, card.locale),

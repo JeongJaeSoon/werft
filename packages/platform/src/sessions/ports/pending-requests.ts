@@ -1,4 +1,5 @@
 import {
+  type AssistantDraft,
   type AuthorizationSubject,
   type BoundaryStopReason,
   type ClassifierLimit,
@@ -185,6 +186,8 @@ export type PendingRequestOutcome =
 export type ToolSummaryContext = {
   repository?: string;
   agent?: string;
+  /** The text the assistant would send, and how that stands. */
+  draft?: AssistantDraft;
   /** Null: outside the session's workspace. */
   folder?: string | null;
 };

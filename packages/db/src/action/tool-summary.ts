@@ -1,19 +1,24 @@
 import {
+  type AssistantDraft,
   builtinMcpToolOf,
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  type DraftReaders,
   GITHUB_MCP_SERVER,
   GITHUB_MCP_TOOL_ARGUMENTS,
   type GitHubMcpTool,
   isRecord,
+  SEND_DRAFT_REQUEST_TOOL,
   workingFolderSchema,
   writesToAgent,
 } from "@werft-ai/contracts";
 import type { ToolSummaryContext } from "@werft-ai/platform";
-import { inArray, sql } from "drizzle-orm";
+import { inArray, type SQL, sql } from "drizzle-orm";
+import { agentUsable, sessionShownToPerson } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { agents, catalogRepositories, sessions } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 /** The tools that act on one repository: the session's when none is named. */
 const ON_A_REPOSITORY: ReadonlySet<string> = new Set<GitHubMcpTool>([
@@ -106,6 +111,97 @@ async function agentWrittenTo(
   return agentNamed(db, sessionId, handedTo ? id : null, handedTo ? null : id);
 }
 
+/** A session's title as its reader is served it, in the domain that keeps it. */
+export type ServedTitle = (
+  session: "sessions",
+  reader: { db: Database; viewer: { userId: string; apiKeyId: null } },
+) => SQL;
+
+/** How long Slack's word that the person reads a private channel holds here. */
+const REACHED = sql.raw("interval '5 minutes'");
+
+/**
+ * The assistant's text a request would send. What the person may not see now
+ * is not named, nor where nobody lately confirmed that they may.
+ */
+async function draftShown(
+  db: Database,
+  sessionId: string,
+  input: unknown,
+  servedTitle: ServedTitle,
+): Promise<AssistantDraft | null> {
+  const id = String(isRecord(input) ? input.draft_id : null);
+  if (!UUID.test(id) || !UUID.test(sessionId)) return null;
+  const [row] = rowsOf<{
+    state: AssistantDraft["state"];
+    readers: DraftReaders | null;
+    user_id: string;
+    sender: string | null;
+    to_session_id: string | null;
+    agent: string | null;
+  }>(
+    await db.execute(sql`
+      SELECT d.state, d.readers, d.asked_by_user_id AS user_id,
+        u.display_name AS sender, d.to_session_id,
+        CASE WHEN ${agentUsable(
+          db,
+          sql`d.workspace_id`,
+          { userId: sql`d.asked_by_user_id`, keyAgentId: null },
+          sql`a.id`,
+        )} THEN a.name END AS agent
+      FROM assistant_drafts d
+      JOIN users u ON u.id = d.asked_by_user_id
+      LEFT JOIN agents a ON a.id = d.to_agent_id
+      WHERE d.id = ${id}::uuid AND d.from_session_id = ${sessionId}::uuid`),
+  );
+  if (row === undefined) return null;
+  // Once sent it is the new session that is named.
+  const title =
+    row.to_session_id === null
+      ? undefined
+      : await titleShown(db, servedTitle, {
+          draftId: id,
+          sessionId: row.to_session_id,
+          userId: row.user_id,
+        });
+  const name = row.to_session_id === null ? (row.agent ?? undefined) : title;
+  return {
+    to: row.to_session_id === null ? "agent" : "session",
+    ...(name === undefined ? {} : { name }),
+    sender: row.sender,
+    readers:
+      name === undefined
+        ? "others"
+        : (row.readers ?? { channel: null, share: null }),
+    state: row.state,
+  };
+}
+
+/** The title, null for a session with none; undefined where it is not shown. */
+async function titleShown(
+  db: Database,
+  servedTitle: ServedTitle,
+  of: { draftId: string; sessionId: string; userId: string },
+): Promise<string | null | undefined> {
+  const [row] = rowsOf<{ title: string | null }>(
+    await db.execute(sql`
+      SELECT ${servedTitle("sessions", {
+        db,
+        viewer: { userId: of.userId, apiKeyId: null },
+      })} AS title
+      FROM sessions
+      WHERE sessions.id = ${of.sessionId}::uuid
+        AND ${sessionShownToPerson(db, {
+          sessionId: sql`${of.sessionId}::uuid`,
+          userId: sql`${of.userId}::uuid`,
+          presentIn: () => sql`EXISTS (SELECT 1 FROM assistant_drafts d
+            WHERE d.id = ${of.draftId}::uuid
+              AND d.reached_at > now() - ${REACHED})`,
+        })}`),
+  );
+  return row?.title;
+}
+
 /**
  * What a stored permission request's summary is drawn with beside its input:
  * the folder its worker named, and what `namedByInput` reads.
@@ -114,9 +210,10 @@ export async function toolSummaryContext(
   db: Database,
   sessionId: string,
   request: { tool: string; input: unknown; folder?: unknown },
+  servedTitle: ServedTitle,
 ): Promise<ToolSummaryContext> {
   const { tool, input, folder } = request;
-  const named = await namedByInput(db, sessionId, tool, input);
+  const named = await namedByInput(db, sessionId, tool, input, servedTitle);
   const parsed = workingFolderSchema.safeParse(folder);
   return parsed.success ? { ...named, folder: parsed.data } : named;
 }
@@ -131,7 +228,12 @@ async function namedByInput(
   sessionId: string,
   tool: string,
   input: unknown,
+  servedTitle: ServedTitle,
 ): Promise<ToolSummaryContext> {
+  if (tool === SEND_DRAFT_REQUEST_TOOL) {
+    const draft = await draftShown(db, sessionId, input, servedTitle);
+    return draft === null ? {} : { draft };
+  }
   if (writesToAgent(tool)) {
     const agent = await agentWrittenTo(db, sessionId, tool, input);
     return agent === null ? {} : { agent };

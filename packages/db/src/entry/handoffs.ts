@@ -3,6 +3,7 @@ import { createPostgresTopicHandoffWakes as createTopicHandoffWakesWith } from "
 import { conversationSessionSourceParticipation as sessionSources } from "../conversations/session-source-participation.ts";
 import { takeWords } from "../conversations/work-reads.ts";
 import {
+  createAssistantDraftStore,
   createPostgresHandoffReader as createHandoffReaderWith,
   createPostgresHandoffStore as createHandoffStoreWith,
 } from "../handoffs/index.ts";
@@ -14,6 +15,7 @@ import {
 } from "../surface/returns-unconfirmed-notices.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
 import { endWaitsOfHandedWork, sessionHasOpenWait } from "../waits/index.ts";
+import { draftParts } from "./parts.ts";
 
 export { createPostgresConversationHandingStore } from "../conversations/handoff-turns.ts";
 export type {
@@ -41,6 +43,10 @@ export const createPostgresHandoffStore = (
     onError,
     onUnread,
   });
+
+/** What the assistant sends in its person's name. */
+export const createPostgresAssistantDraftStore = (db: Database) =>
+  createAssistantDraftStore(db, { ...draftParts, goesOn: sessionHasOpenWait });
 
 /** What came back to threads, for the person who asked as Slack knows them now. */
 export const createPostgresTopicHandoffWakes = (db: Database) =>

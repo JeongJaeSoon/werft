@@ -35,6 +35,7 @@ export function startHandoffs(
     agents,
     sessionPlace,
     installationConfig,
+    authorization,
   } = parts;
   const dueReads = startDueReads(
     db,
@@ -49,6 +50,7 @@ export function startHandoffs(
     controls: sessionControls,
     agents,
     place: sessionPlace,
+    authorization,
     // As long as a request of a session's own waits once it is parked.
     answerTtlMs: async () => (await installationConfig.timedPark()).parkedTtlMs,
     logger,

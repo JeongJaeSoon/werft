@@ -85,7 +85,7 @@ const askingOver = () => sql<boolean>`(${SESSION_OVER}
  * that is run again, or one an answer queues, is written with the end of the
  * one before it, so it is never missed in between.
  */
-const workOver = (goesOn: SessionGoesOn) => sql<boolean>`(
+export const workOver = (goesOn: SessionGoesOn) => sql<boolean>`(
   ${SESSION_OVER} OR ${waitsOnPerson("s")}
   OR ((NOT ${goesOn("s")} OR ${sessionRests(sql`s.id`)})
     AND NOT ${mayGoOnFromCut("s")} AND ${runsNothing()}))`;

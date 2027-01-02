@@ -72,6 +72,7 @@ export {
   firstTurnStartedAt,
   fromFirstSourcedTurn,
   fromTurns,
+  instructionChannel,
   joinTurn,
   lastTextOfTurn,
   lastTurnSequence,

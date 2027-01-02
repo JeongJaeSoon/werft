@@ -1,5 +1,6 @@
 import {
   createPostgresAgentBudgetStore,
+  createPostgresAssistantDraftStore,
   createPostgresConversationHandingStore,
   type createPostgresConversationReadToolStore,
   createPostgresHandoffReader,
@@ -9,6 +10,7 @@ import {
   endHandedSession,
 } from "@werft-ai/db";
 import {
+  assistantDraftsPart,
   createConversationHandoffTools,
   createHandoffPass,
   handoffPart,
@@ -109,14 +111,25 @@ export function wireConversationHandoffs({
 export function wireHandoffs(
   db: Database,
   deps: Pick<PassDeps, "sessions" | "answerTtlMs" | "logger"> &
-    Omit<Parameters<typeof handoffPart>[0], "store" | "updateNotSaved"> & {
+    Omit<Parameters<typeof handoffPart>[0], "store" | "updateNotSaved"> &
+    Pick<Parameters<typeof assistantDraftsPart>[0], "authorization"> & {
       controls: Parameters<typeof endHandedSession>[1];
     },
 ) {
   const { agents, answerTtlMs, controls, logger, place, sessions } = deps;
   const store = handoffStore(db, logger);
+  const drafts = createPostgresAssistantDraftStore(db);
   return {
     store,
+    assistantTools: assistantDraftsPart({
+      store,
+      drafts,
+      agents,
+      authorization: deps.authorization,
+      place,
+      sessions,
+      readBefore,
+    }),
     tools: handoffPart({
       store,
       agents,
@@ -126,6 +139,7 @@ export function wireHandoffs(
     reader: createPostgresHandoffReader(db),
     pass: createHandoffPass({
       store,
+      drafts,
       sessions,
       budgets: createPostgresAgentBudgetStore(db),
       place,

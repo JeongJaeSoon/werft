@@ -20,9 +20,9 @@ import {
   ownAccountServersOf,
   pendingRequestsJoined,
   sessionsJoined,
-  surfacePromptOf,
   turnsJoined,
 } from "../sessions/index.ts";
+import { surfacePromptOf } from "./surface-prompt.ts";
 
 const joinedSessions = sessionsJoined();
 const joinedTurns = turnsJoined();

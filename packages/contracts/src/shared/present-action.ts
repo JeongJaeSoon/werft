@@ -4,6 +4,7 @@ import {
   WERFT_MCP_SERVER,
 } from "../agents/builtin-mcp.ts";
 import { mcpToolParts } from "../api/tool-names.ts";
+import type { AssistantDraft } from "../domain/assistant-draft.ts";
 import { isRecord } from "./record.ts";
 
 /*
@@ -34,6 +35,8 @@ export const TOOL_VERB_VALUES = [
   "postToThread",
   "handOffWork",
   "answerAgent",
+  "writeToSession",
+  "askNewSession",
   "useTool",
   "useMcpTool",
 ] as const;
@@ -53,6 +56,8 @@ export interface ToolRequestContext {
   readonly repository?: string | undefined;
   /** The name of the agent a tool writes to. */
   readonly agent?: string | undefined;
+  /** What the assistant would send in its person's name, and where. */
+  readonly draft?: AssistantDraft | undefined;
   /**
    * The folder the call was made in, as the worker sent it (`folder` of a
    * permission request); absent when an older worker did not say.
@@ -66,12 +71,16 @@ export interface ToolRequestContext {
  */
 export const CONFIRMED_HAND_OFF_TOOL = "hand_off_work_confirmed";
 export const CONFIRMED_ANSWER_TOOL = "answer_handoff_confirmed";
+/** The assistant's, which sends its person's words where others read them. */
+export const SEND_DRAFT_TOOL = "send_draft_confirmed";
 /** The same as a request about them names them. */
+export const SEND_DRAFT_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${SEND_DRAFT_TOOL}`;
 export const CONFIRMED_HAND_OFF_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${CONFIRMED_HAND_OFF_TOOL}`;
 export const CONFIRMED_ANSWER_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${CONFIRMED_ANSWER_TOOL}`;
 
 /**
- * Whether the request is to write to another agent: a surface says under the
+ * Whether the request is to write to another agent, or where others read it:
+ * a surface says under the
  * text what may be in it and what an allow lasts for, and takes no allow
  * where it cannot show all of the text.
  */
@@ -80,6 +89,7 @@ export const writesToAgent = (tool: string): boolean =>
 export const WRITES_TO_AGENT: readonly string[] = [
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
   CONFIRMED_ANSWER_REQUEST_TOOL,
+  SEND_DRAFT_REQUEST_TOOL,
 ];
 
 /**
@@ -94,7 +104,8 @@ export const MERGE_PULL_REQUEST_TOOL = `${MCP_TOOL_PREFIX}github__merge_pull_req
 /** What such a request sends, and to whom: an agent, or who took a handoff. */
 export type WritingToAgent =
   | { agent_id: string; title: string; request: string }
-  | { handoff_id: string; answer: string };
+  | { handoff_id: string; answer: string }
+  | { draft_id: string; message: string };
 
 /**
  * The input of a request to write to another agent. Null when it is not
@@ -110,7 +121,9 @@ export function writingToAgent(
       ? ["agent_id", "title", "request"]
       : tool === CONFIRMED_ANSWER_REQUEST_TOOL
         ? ["handoff_id", "answer"]
-        : null;
+        : tool === SEND_DRAFT_REQUEST_TOOL
+          ? ["draft_id", "message"]
+          : null;
   return names !== null &&
     isRecord(input) &&
     Object.keys(input).length === names.length &&
@@ -506,6 +519,12 @@ function lineOf(
       );
     case CONFIRMED_ANSWER_REQUEST_TOOL:
       return of("answerAgent", context.agent ?? null, content(input, "answer"));
+    case SEND_DRAFT_REQUEST_TOOL:
+      return of(
+        context.draft?.to === "agent" ? "askNewSession" : "writeToSession",
+        context.draft?.name ?? null,
+        content(input, "message"),
+      );
   }
   const github = githubPresentation(tool, input, context);
   if (github !== null) {

@@ -27,11 +27,16 @@ export interface HandoffConfirmationStore {
   awaiting(sessionId: string, to: WrittenTo): Promise<string[]>;
   /**
    * Uses up the allow a person gave this very call, which is an allow for
-   * the agent on its card from then on: who gave it and what they were shown.
+   * the agent on its card from then on: who gave it, on which request, and
+   * what they were shown.
    * Null for a call nobody allowed, or whose card was no such writing.
    */
   spend(
     call: HandoffCall,
     asked: { tool: string; inputHash: string },
-  ): Promise<{ userId: string; shown: WritingToAgent } | null>;
+  ): Promise<{
+    userId: string;
+    requestId: string;
+    shown: WritingToAgent;
+  } | null>;
 }

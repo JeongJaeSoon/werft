@@ -17,6 +17,7 @@ import {
   REQUESTER_REFUSALS_TOLD,
   SHARED_TOOLS_ERRORS,
   type SurfaceUnansweredTurn,
+  type SurfaceUnpostedInstruction,
   WERFT_CODE_CHANNEL_TOOL,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -469,6 +470,18 @@ export const mcpConnectedSinceTurn = () => sql<string[] | null>`(
     AND mc.state = 'active' AND mc.connected_at > mr.created_at
   WHERE ${toldInTurn}
 )`;
+
+/** Whether a person's assistant sent the turn of the query's `turns` for them. */
+export const sentByAssistant = sql<boolean>`EXISTS (
+  SELECT 1 FROM assistant_drafts sd
+  WHERE sd.to_session_id = ${turns.sessionId}
+    AND sd.to_turn_sequence = ${turns.sequence})`;
+
+/** What a thread is told the turn's input came by, one `owesInstruction` of. */
+export const instructionChannel = sql<
+  SurfaceUnpostedInstruction["channel"]
+>`CASE
+  WHEN ${sentByAssistant} THEN 'assistant' ELSE ${turns.channel} END`;
 
 /** What the lines under a turn's answer are read from. */
 export const turnNoteColumns = {

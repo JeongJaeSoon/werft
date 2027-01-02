@@ -1,4 +1,6 @@
 import {
+  type AssistantDraft,
+  type DraftReaders,
   HANDOFF_END_DETAIL_VALUES,
   HANDOFF_KEPT_END_VALUES,
   HANDOFF_MESSAGE_KIND_VALUES,
@@ -324,6 +326,84 @@ export const handoffLines = pgTable(
       sql`${table.version} >= 0 AND (${table.version} = 0) = (${table.look} IS NULL)
         AND (${table.version} = 0) = (${table.channelId} IS NULL)
         AND (${table.channelId} IS NULL) = (${table.installationId} IS NULL)`,
+    ),
+  ],
+);
+
+/**
+ * A text the assistant would send in its person's name, or sent: to a session
+ * there is, or as the first message of a new one of `to_agent_id`. Of the text
+ * only a hash is kept. `readers` is who read the place as the person was shown
+ * it, null where they alone do; the hashes are what has to hold still as it
+ * goes out. A row is no message: nothing but the acceptance of one sends it.
+ */
+export const assistantDrafts = pgTable(
+  "assistant_drafts",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    fromSessionId: uuid("from_session_id")
+      .notNull()
+      .$type<SessionId>()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    fromTurnSequence: integer("from_turn_sequence").notNull(),
+    toAgentId: uuid("to_agent_id"),
+    toSessionId: uuid("to_session_id")
+      .$type<SessionId>()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    /** The turn that took it, once one did. */
+    toTurnSequence: integer("to_turn_sequence"),
+    textHash: text("text_hash").notNull(),
+    nameHash: text("name_hash").notNull(),
+    /** Who they are, by id: two places may be told in the same words. */
+    readersHash: text("readers_hash").notNull(),
+    readers: jsonb().$type<DraftReaders>(),
+    state: text().$type<AssistantDraft["state"]>().notNull().default("open"),
+    /** As of a handoff: whose act it is, judged as it goes out. */
+    askedByUserId: uuid("asked_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    askedAuth: jsonb("asked_auth").$type<RequesterAuth>(),
+    /** The request its person allowed it on. */
+    requestId: text("request_id"),
+    /** When the person was last known to reach the place, asking Slack too. */
+    reachedAt: timestamp("reached_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    /** Of a new session, when the assistant heard that its work was over. */
+    toldAt: timestamp("told_at", { withTimezone: true }),
+    /** As of a handoff: when it is tried again. */
+    lookAgainAt: timestamp("look_again_at", { withTimezone: true }),
+  },
+  (table) => [
+    // A turn run again finds what it sent, and prepares it no second time.
+    index("assistant_drafts_from_idx").on(
+      table.fromSessionId,
+      table.fromTurnSequence,
+    ),
+    uniqueIndex("assistant_drafts_turn_uniq")
+      .on(table.toSessionId, table.toTurnSequence)
+      .where(sql`${table.toTurnSequence} IS NOT NULL`),
+    index("assistant_drafts_untold_idx")
+      .on(table.sentAt)
+      .where(
+        sql`${table.toAgentId} IS NOT NULL AND ${table.state} = 'sent' AND ${table.toldAt} IS NULL`,
+      ),
+    check(
+      "assistant_drafts_state_check",
+      sql`${table.state} IN ('open', 'sent', 'changed', 'refused')`,
+    ),
+    check(
+      "assistant_drafts_sent_check",
+      sql`CASE ${table.state}
+        WHEN 'sent' THEN num_nonnulls(${table.sentAt}, ${table.toSessionId}, ${table.toTurnSequence}) = 3
+        ELSE num_nonnulls(${table.sentAt}, ${table.toTurnSequence}, ${table.toldAt}) = 0
+          AND num_nonnulls(${table.toAgentId}, ${table.toSessionId}) = 1
+      END`,
     ),
   ],
 );

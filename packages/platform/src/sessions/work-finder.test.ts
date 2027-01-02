@@ -23,6 +23,7 @@ const workOf = (over: Partial<StoredWorkDetail> = {}): StoredWorkDetail => ({
   id: crypto.randomUUID(),
   cursor: "c",
   kind: "task",
+  agent: null,
   title: "deploy the docs",
   state: "in_progress",
   open: false,

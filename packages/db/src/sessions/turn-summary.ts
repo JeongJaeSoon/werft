@@ -23,6 +23,7 @@ import {
   mcpConnectedSinceTurn,
   mcpRefusalsOfTurn,
   ownAccountsUnusedOfTurn,
+  sentByAssistant,
   workspaceToolsSkippedOfTurn,
 } from "./turn-projections.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
@@ -43,6 +44,7 @@ export type TurnRead = {
   /** What holds now of the notices about it. */
   facts: readonly StandingFact[];
   askedByUserId: string | null;
+  sentByAssistant: boolean;
 };
 
 /** What a read of a turn takes from beside its row, its session joined. */
@@ -55,14 +57,18 @@ export const turnBeside = () => ({
   mcpConnectedSince: mcpConnectedSinceTurn(),
   facts: standingFactsOfTurn,
   askedByUserId: askedByOfTurn(),
+  sentByAssistant,
 });
 
 // As stored: a kind or method this build does not know is shown, not dropped.
-function requesterView(row: {
-  requesterKind: string | null;
-  requesterId: string | null;
-  requesterAuth: unknown;
-}): TurnSummary["requester"] {
+function requesterView(
+  row: {
+    requesterKind: string | null;
+    requesterId: string | null;
+    requesterAuth: unknown;
+  },
+  viaAssistant: boolean,
+): TurnSummary["requester"] {
   if (!row.requesterKind || !row.requesterId) return null;
   const auth =
     row.requesterAuth !== null &&
@@ -83,6 +89,7 @@ function requesterView(row: {
     ...(Array.isArray(auth?.via) && auth.via.length > 0
       ? { by_agent: true as const }
       : {}),
+    ...(viaAssistant ? { via_assistant: true as const } : {}),
   };
 }
 
@@ -108,6 +115,7 @@ export async function summarizeTurn(
     mcpConnectedSince,
     facts,
     askedByUserId,
+    sentByAssistant: viaAssistant,
   }: TurnRead,
   checkpointRevision: number | null,
   agentId: string | null,
@@ -159,7 +167,7 @@ export async function summarizeTurn(
       row.actorId === null || creatorName === null
         ? null
         : { user_id: row.actorId, display_name: creatorName },
-    requester: requesterView(row),
+    requester: requesterView(row, viaAssistant),
     // Set by the service, which knows who may read the routine.
     routine: null,
     terminal_reason,

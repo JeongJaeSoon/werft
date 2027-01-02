@@ -32,7 +32,8 @@ import { readScope } from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs, handoffMessages, sessions, turns } from "../schema.ts";
-import { insertAgentActReceipt, turnStopped } from "../sessions/index.ts";
+import { insertAgentActReceipt } from "../sessions/index.ts";
+import { holdTurn } from "./assistant-drafts.ts";
 import {
   createHandoffCallStore,
   type HandingPlace,
@@ -122,32 +123,8 @@ async function holdGiver(
     };
   }
   const { sessionId, turnSequence } = giver;
-  const [session] = await tx
-    .select()
-    .from(sessions)
-    .where(eq(sessions.id, sessionId))
-    .for("update");
-  const turnAt = async (sequence: number) => {
-    const [turn] = await tx
-      .select({
-        id: turns.id,
-        sequence: turns.sequence,
-        status: turns.status,
-        prependedTurn: turns.prependedTurn,
-      })
-      .from(turns)
-      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
-    return turn;
-  };
-  const turn = await turnAt(turnSequence);
-  if (session === undefined || turn === undefined) return null;
-  if (await turnStopped(tx, session, turn)) return null;
-  const cutOff: number[] = [];
-  let before = turn.prependedTurn;
-  while (before !== null) {
-    cutOff.push(before);
-    before = (await turnAt(before))?.prependedTurn ?? null;
-  }
+  const cutOff = await holdTurn(tx, sessionId, turnSequence);
+  if (cutOff === null) return null;
   const ofTurns = (sequences: number[]) =>
     and(
       eq(agentHandoffs.giverSessionId, sessionId),

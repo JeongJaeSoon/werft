@@ -17,6 +17,8 @@ export const actionToolsKo = {
   "action.tool.postToThread": "스레드에 올리기",
   "action.tool.handOffWork": "다른 에이전트에게 맡기기",
   "action.tool.answerAgent": "에이전트의 질문에 답하기",
+  "action.tool.writeToSession": "세션에 글 보내기",
+  "action.tool.askNewSession": "새 세션 부탁하기",
   "action.tool.useTool": "{tool} 도구 사용",
   "action.tool.useMcpTool": "{server}의 {tool} 도구 사용",
 } as const;
@@ -40,6 +42,8 @@ export const actionToolsEn: Record<keyof typeof actionToolsKo, string> = {
   "action.tool.postToThread": "Post to thread",
   "action.tool.handOffWork": "Hand work to another agent",
   "action.tool.answerAgent": "Answer an agent's question",
+  "action.tool.writeToSession": "Send a message to a session",
+  "action.tool.askNewSession": "Ask for a new session",
   "action.tool.useTool": "Use the {tool} tool",
   "action.tool.useMcpTool": "Use the {tool} tool of {server}",
 };
@@ -63,6 +67,8 @@ export const actionToolsJa: Record<keyof typeof actionToolsKo, string> = {
   "action.tool.postToThread": "スレッドに投稿",
   "action.tool.handOffWork": "別のエージェントへの依頼",
   "action.tool.answerAgent": "エージェントの質問への回答",
+  "action.tool.writeToSession": "セッションへのメッセージ送信",
+  "action.tool.askNewSession": "新しいセッションの依頼",
   "action.tool.useTool": "{tool}ツールの使用",
   "action.tool.useMcpTool": "{server}の{tool}ツールの使用",
 };

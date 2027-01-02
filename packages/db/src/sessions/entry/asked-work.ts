@@ -20,6 +20,7 @@ export type {
   ClosedWorkParticipation,
   HandedInput,
   HandedSessionParticipation,
+  HandedWords,
   HandingSessionParticipation,
   RemindersParticipation,
   WordsOf,

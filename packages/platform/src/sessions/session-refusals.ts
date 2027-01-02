@@ -23,6 +23,9 @@ import { PLAIN_ORIGIN_WORDS } from "./plain-origin-words.ts";
 import type { OriginRefusal } from "./ports/origin-wording.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
 
+/** The `reason_code` of a draft that is not what its person was shown. */
+export const DRAFT_CHANGED = "draft_changed";
+
 export function extensionRefusalError(
   refusal: ExtensionRefusal,
 ): SessionServiceError {
@@ -252,6 +255,14 @@ export function sessionRefusals(
         "The handoff this input comes from has moved on since it was read",
         undefined,
         { reason_code: "handoff_ended" },
+      ),
+    // Only what sends the assistant's drafts meets it.
+    draft_changed: () =>
+      new SessionServiceError(
+        "REQUEST_STALE",
+        "What was to be sent, or who reads it there, has changed since it was shown",
+        undefined,
+        { reason_code: DRAFT_CHANGED },
       ),
     superseded: () =>
       new SessionServiceError(

@@ -11,6 +11,8 @@ import type { SessionViewer } from "./session-share-store.ts";
 export type WorkPlace = {
   workspaceId: string;
   agentId: string;
+  /** Another agent's work is left out where an assistant asks too. */
+  ownOnly?: true;
   /** Everyone who reads what is said there, place by place. */
   audiences: readonly MemoryAudience[];
   /** Whoever asked, each of whom sees what is told. */

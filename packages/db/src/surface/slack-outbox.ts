@@ -29,7 +29,6 @@ import type {
   SurfacePendingPrompt,
   SurfaceToldPlace,
   SurfaceUnansweredTurn,
-  SurfaceUnpostedInstruction,
 } from "@werft-ai/platform";
 import {
   CHANNEL_SHARED_CODE,
@@ -98,6 +97,7 @@ import {
   firstTurnFrom,
   fromToldSession,
   fromTurns,
+  instructionChannel,
   joinSession,
   joinTurn,
   lastTurnSequence,
@@ -120,7 +120,6 @@ import {
   sessionsJoined,
   startFreshOffered,
   startFreshWaits,
-  surfacePromptOf,
   taskCloseReason,
   titleSources,
   turnGoesOnColumns,
@@ -263,6 +262,7 @@ import {
   standingReadsOf,
   standsOtherwise,
 } from "./standing-rows.ts";
+import { surfacePromptOf } from "./surface-prompt.ts";
 import { toldInTalkToo } from "./talk-threads.ts";
 import {
   endCode,
@@ -1046,7 +1046,7 @@ export function createPostgresSlackOutboxStore(
             threadTs: sessionLinks.threadId,
             turnId: joinedTurns.sequence,
             sources: joinedTurns.sources as SQL<StoredSourceSet | null>, // Kiel's column knows only the outer type; Wache wrote a StoredSourceSet.
-            channel: joinedTurns.channel,
+            channel: instructionChannel,
             message: joinedTurns.message,
             senderName: users.displayName,
             senderSlackUserId: linkedAccounts.externalUserId,
@@ -1107,10 +1107,7 @@ export function createPostgresSlackOutboxStore(
           )
           .limit(limit),
       );
-      return rows.flatMap(
-        ({ channel, ...row }): SurfaceUnpostedInstruction[] =>
-          channel === "web" || channel === "api" ? [{ ...row, channel }] : [],
-      );
+      return rows;
     },
 
     unmirroredInputs: (limit) => unmirroredWebInputs(db, limit),

@@ -144,6 +144,8 @@ import {
 } from "./event-page.ts";
 import {
   agentsWords,
+  draftSent,
+  goesOnFromStop,
   type HandedSessionParticipation,
   passedThrough,
   takeWordsSaid,
@@ -173,7 +175,6 @@ import {
   awaitingOfSession,
   READ_AT,
 } from "./pending-status.ts";
-import { personTurn } from "./queue-keys.ts";
 import { insertQueuedTurn, withAuthors } from "./queued-turn.ts";
 import { memoryFileShownOn } from "./receipt-memory.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
@@ -436,6 +437,8 @@ export function createPostgresSessionUnitOfWork(
         if (input.handoffId !== undefined && handed === null) {
           return { outcome: "handoff_ended" };
         }
+        const draft = await draftSent(tx, handedWork, input, limitedAgentId);
+        if (draft === null) return { outcome: "draft_changed" };
         const carried =
           carriedOn &&
           (await takenBy(tx, participation, carriedOn, input, requester));
@@ -530,7 +533,7 @@ export function createPostgresSessionUnitOfWork(
         }
         const taken = { workspaceId, sessionId, from, readBefore };
         const passedOn =
-          handed ?? (await wokeTheTurn(tx, handedWork, input.wokenBy));
+          handed ?? draft ?? (await wokeTheTurn(tx, handedWork, input.wokenBy));
         await insertQueuedTurn(tx, box, {
           sessionId,
           sequence: 1,
@@ -557,6 +560,7 @@ export function createPostgresSessionUnitOfWork(
         const by = { principal: input.principal };
         await takeWordsSaid(tx, participation, sessionId, by, passedOn);
         await sent.attach({ sessionId, turnSequence: 1 });
+        await draft?.sent({ sessionId, sequence: 1 });
         if (input.handoffId !== undefined) {
           await handedWork.opened(tx, {
             handoffId: input.handoffId,
@@ -850,17 +854,9 @@ export function createPostgresSessionUnitOfWork(
           requester,
           agentId: limitedAgentId,
         });
-        // Only a person's own words go on from a session that stopped before
-        // it answered; a bot's, a key's or a wait's turn, or one another agent's
-        // words woke, waits for a person's.
-        const takesOn =
-          input.continueTurn === undefined &&
-          input.wokenBy === undefined &&
-          input.handoffMessageId === undefined &&
-          input.handoffReturns === undefined &&
-          personTurn(askedBy)
-            ? await messageTakesOn(tx, sessionId)
-            : null;
+        const takesOn = goesOnFromStop(input, askedBy)
+          ? await messageTakesOn(tx, sessionId)
+          : null;
         if (takesOn === null && refusesInput(session)) {
           return {
             outcome: "rejected",
@@ -902,6 +898,8 @@ export function createPostgresSessionUnitOfWork(
         const { message } = sent;
         const answer = await agentsWords(tx, handedWork, sessionId, input);
         if (answer === null) return { outcome: "handoff_ended" };
+        const draft = await draftSent(tx, handedWork, input);
+        if (draft === null) return { outcome: "draft_changed" };
         // The sources the turn would carry, its own and those of the turns
         // before it; one of them gone refuses it.
         const carried = await participation.inputSources(tx, {
@@ -933,7 +931,7 @@ export function createPostgresSessionUnitOfWork(
         await takesOn?.(await dbNow(tx));
         const sequence = await inputSequence(tx, session);
         const passedOn =
-          answer ?? (await wokeTheTurn(tx, handedWork, input.wokenBy));
+          answer ?? draft ?? (await wokeTheTurn(tx, handedWork, input.wokenBy));
         await insertQueuedTurn(tx, box, {
           sessionId: sessionId,
           sequence,
@@ -954,6 +952,7 @@ export function createPostgresSessionUnitOfWork(
         await takeWordsSaid(tx, participation, sessionId, input, passedOn);
         await sent.attach({ sessionId, turnSequence: sequence });
         await answer?.taken();
+        await draft?.sent({ sessionId, sequence });
         const releaseId = session.agentReleaseId;
         await participation.takeInput(tx, {
           workspaceId: session.workspaceId,

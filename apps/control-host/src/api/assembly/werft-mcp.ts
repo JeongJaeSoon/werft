@@ -101,7 +101,13 @@ export function wireWerftMcp(
   });
   const werftMcp = wireWerftMcpServer(
     werftVersion,
-    [handoffs.tools, work.part, ...agentStatus.parts, ...saidWork],
+    [
+      handoffs.tools,
+      handoffs.assistantTools,
+      work.part,
+      ...agentStatus.parts,
+      ...saidWork,
+    ],
     { ...slackDeps, webPages: webReads.reader, workspaceMcp },
     installationConfig,
     github,

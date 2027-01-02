@@ -32,6 +32,8 @@ export const SESSION_TABLES_ON_PURGE = {
   // The usage ledger and the provider exchanges point at it. Its one text, why
   // it ended, goes with a deletion of the conversation.
   attempts: "keep",
+  // Who read a place, by the names a card told.
+  assistant_drafts: "purge",
   checkpoint_bundle_verdicts: "purge",
   checkpoint_file_changes: "purge",
   checkpoint_output_expiries: "purge",

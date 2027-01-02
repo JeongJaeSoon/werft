@@ -1,9 +1,11 @@
+export * from "../handoffs/assistant-drafts-part.ts";
 export { givingToolDefinitions } from "../handoffs/giving-tools.ts";
 export * from "../handoffs/handoff-line.ts";
 export * from "../handoffs/handoff-part.ts";
 export * from "../handoffs/handoff-pass.ts";
 export * from "../handoffs/handoff-rules.ts";
 export * from "../handoffs/handoff-tool-names.ts";
+export * from "../handoffs/ports/assistant-drafts.ts";
 export * from "../handoffs/ports/handoff-calls.ts";
 export * from "../handoffs/ports/handoff-confirmations.ts";
 export * from "../handoffs/ports/handoff-reader.ts";

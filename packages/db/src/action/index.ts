@@ -10,4 +10,8 @@ export { pushesForMention } from "./mention-pushes.ts";
 export { followUpFact } from "./push-follow-ups.ts";
 export { purgeSessionPushes } from "./session-purge.ts";
 export { createPostgresSessionPushes } from "./session-pushes.ts";
-export { repositoryName, toolSummaryContext } from "./tool-summary.ts";
+export {
+  repositoryName,
+  type ServedTitle,
+  toolSummaryContext,
+} from "./tool-summary.ts";

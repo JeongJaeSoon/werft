@@ -46,6 +46,7 @@ const work: StoredWork = {
   id: crypto.randomUUID(),
   cursor: "c",
   kind: "task",
+  agent: null,
   title: "deploy the docs",
   state: "finished",
   open: false,

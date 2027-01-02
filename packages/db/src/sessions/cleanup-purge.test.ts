@@ -16,13 +16,13 @@ import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { webInputBodyHash } from "../conversations/conversation-turns.ts";
 import { insertHiddenConversation } from "../conversations/hidden-conversation-rows.ts";
+import { sessionPurgeParticipation } from "../entry/cleanup.ts";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { slackSessionCleanupNotices } from "../surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
-import { slackSessionPurgeParticipation } from "../surface/session-purge-participation.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
@@ -68,7 +68,7 @@ afterEach(async () => {
 });
 
 /** Somebody hears of every session here: who does is unused-heard.test.ts's. */
-const heard = { ...slackSessionPurgeParticipation, heard: async () => true };
+const heard = { ...sessionPurgeParticipation, heard: async () => true };
 
 const purge = (surface: SessionPurgeParticipation = heard) =>
   createPostgresSessionPurge(
@@ -396,6 +396,22 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     INSERT INTO session_title_requests (session_id, attempt_id, token_hash,
       auth_revision, issued_title, expires_at)
     VALUES (${id}, ${attemptId}, ${randomBytes(32)}, 0, ${words}, now())`);
+  // One it prepared, and one sent to it.
+  const other = randomUUID();
+  const userId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO users (id, email, display_name)
+    VALUES (${userId}::uuid, ${`${userId}@example.invalid`}, 'Someone')`);
+  await db.execute(sql`
+    INSERT INTO sessions (id, owner_id, repository_mode)
+    VALUES (${other}::uuid, ${ownerId}, 'none')`);
+  await db.execute(sql`
+    INSERT INTO assistant_drafts (id, workspace_id, from_session_id,
+      from_turn_sequence, to_session_id, text_hash, name_hash, readers_hash,
+      asked_by_user_id)
+    SELECT gen_random_uuid(), gen_random_uuid(), ends.a, 1, ends.b,
+      'text', 'name', 'readers', ${userId}::uuid
+    FROM (VALUES (${id}, ${other}::uuid), (${other}::uuid, ${id})) ends(a, b)`);
   await db.execute(sql`
     INSERT INTO web_read_grants (token_hash, session_id, attempt_id, address,
       network, expires_at)
@@ -655,6 +671,8 @@ const ROWS_OF: Partial<Record<keyof typeof PURGED_BY, (s: Seeded) => SQL>> = {
     AND (position > 0 OR num_nonnulls(asked, asked_by, answered, sources) > 0)`,
   turn_continuations: (s) => sql`turn_id IN (SELECT t.id FROM turns t
     WHERE t.session_id = ${s.sessionId}::uuid)`,
+  assistant_drafts: (s) =>
+    sql`${s.sessionId}::uuid IN (from_session_id, to_session_id)`,
   worker_credentials: (s) => sql`attempt_id = ${s.attemptId}`,
   worker_launches: (s) => sql`session_id = ${s.sessionId}::uuid
     OR execution_id = ${s.executionId}`,

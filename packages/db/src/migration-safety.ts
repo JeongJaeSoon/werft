@@ -25,6 +25,7 @@ export const GROWING_TABLES: readonly string[] = [
   "approval_checkpoint_voids",
   "approval_checkpoints",
   "approval_spends",
+  "assistant_drafts",
   "attempts",
   "audit_export_bundles",
   "audit_export_marks",

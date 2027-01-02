@@ -23,9 +23,9 @@ import {
   answerableRequest,
   sessionCleanedUp,
   sessionNeedsInput,
-  surfacePromptOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { surfacePromptOf } from "./surface-prompt.ts";
 import { judgedTurnsOf } from "./withheld-files.ts";
 
 /** Where a request's card stands in Slack, for a press made elsewhere. */

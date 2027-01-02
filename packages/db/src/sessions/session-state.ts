@@ -399,6 +399,7 @@ export const SESSION_TABLE_ITEM = {
   approval_checkpoint_voids: "asks",
   approval_checkpoints: "asks",
   approval_spends: "asks",
+  assistant_drafts: "handed_work",
   attempts: ["worker", "folders_read"],
   authz_decisions: "audit",
   checkpoint_bundle_verdicts: "workspace",

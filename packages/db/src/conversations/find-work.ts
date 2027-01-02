@@ -64,6 +64,7 @@ type WorkRow = {
   id: string;
   owner_id: string;
   title: string | null;
+  agent: string | null;
   request: string | null;
   /** Null when the last answer is to the first request. */
   first_answered: {
@@ -119,6 +120,18 @@ function decodeCursor(text: string): Cursor | null {
     return null;
   }
 }
+
+/**
+ * Whose sessions the place may be told of: the agent's own, and where a person
+ * is alone with their assistant, those of every agent, as they see them.
+ */
+const agentsAt = (place: WorkPlace) =>
+  place.ownOnly || !alone(place)
+    ? sql`(${place.agentId}::uuid)`
+    : sql`(SELECT a.id FROM agents own JOIN agents a
+        ON a.workspace_id = own.workspace_id
+          AND (a.id = own.id OR (own.kind = 'assistant' AND a.kind = 'agent'))
+        WHERE own.id = ${place.agentId}::uuid)`;
 
 /**
  * With its spaces out: a name is written with and without them. One kind of
@@ -289,6 +302,9 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
     hits: hitsOf(words, [title, request, answer]),
     columns: (hits: SQL) => sql`
       'task' AS kind, ${s}.id, ${s}.owner_id, ${title} AS title,
+      (SELECT a.name FROM agent_releases wr JOIN agents a ON a.id = wr.agent_id
+        WHERE wr.id = ${s}.agent_release_id
+          AND a.id <> ${place.agentId}::uuid) AS agent,
       ${request} AS request, ${firstAnswered} AS first_answered,
       ${answer} AS answer, ${state} AS state,
       ${s}.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
@@ -376,7 +392,7 @@ function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
     hits: hitsOf(words, [title]),
     columns: (hits: SQL) => sql`
       'proposal' AS kind, p.id, p.workspace_id::text AS owner_id,
-      ${title} AS title, NULL::text AS request, NULL::jsonb AS first_answered,
+      ${title} AS title, NULL::text AS agent, NULL::text AS request, NULL::jsonb AS first_answered,
       NULL::text AS answer,
       ${state} AS state, false AS open, p.opened_at AS started_at,
       p.opened_at AS at, NULL::text AS asked_by,
@@ -490,6 +506,7 @@ export function createPostgresWorkStore(db: Database): WorkStore {
         cursor: encodeCursor(row),
         kind: row.kind,
         title: row.title,
+        agent: row.agent,
         state: row.state,
         open: row.open,
         startedAt: new Date(row.started_at),
@@ -584,7 +601,7 @@ export function createPostgresWorkStore(db: Database): WorkStore {
           SELECT found.*, found.at::text AS at FROM (
             SELECT task.* FROM agent_releases ar
             CROSS JOIN LATERAL ${tasks} task
-            WHERE ar.agent_id = ${place.agentId}::uuid
+            WHERE ar.agent_id IN ${agentsAt(place)}
             UNION ALL ${proposals}
           ) found
           ORDER BY ${ranked ? sql`found.hits DESC, ` : sql``}found.at DESC, found.id DESC
@@ -608,7 +625,7 @@ export function createPostgresWorkStore(db: Database): WorkStore {
               WHERE sessions.id = ${id}::uuid
                 AND sessions.agent_release_id IN (SELECT ar.id
                   FROM agent_releases ar
-                  WHERE ar.agent_id = ${place.agentId}::uuid)
+                  WHERE ar.agent_id IN ${agentsAt(place)})
                 AND ${task.where})
             UNION ALL
             (SELECT ${proposal.columns(sql`0`)} ${proposal.from}

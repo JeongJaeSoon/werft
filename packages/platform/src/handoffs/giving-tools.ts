@@ -315,6 +315,46 @@ export type GivingDeps = {
   };
 };
 
+export type Handing = GivingTurn & { asker: HandoffAsker };
+
+/** The turn, once it may hand work on; else what the agent is told. */
+export function handingTurnOf<Turn extends GivingTurn>(
+  turn: Turn | null,
+): (Turn & { asker: HandoffAsker }) | WerftMcpToolResult {
+  if (turn === null) return noTurn();
+  const refusal = handOffRefusal(turn.facts);
+  if (refusal !== null) return refusedFor(refusal);
+  const { asker } = turn;
+  if (asker === null) return refusedFor("not_asked_by_person");
+  return { ...turn, asker };
+}
+
+/** The other agents the person may use now, judged as they stand now. */
+export async function usableAgentsOf(
+  agents: GivingDeps["agents"],
+  turn: Pick<Handing, "agentId">,
+  caller: Caller,
+): Promise<UsableAgent[] | WerftMcpToolResult> {
+  const found: UsableAgent[] = [];
+  let cursor: string | undefined;
+  do {
+    try {
+      const page = await agents.listUsableAgents(
+        caller,
+        cursor === undefined ? {} : { cursor },
+      );
+      found.push(...page.items);
+      cursor = page.next_cursor;
+    } catch (error) {
+      const forbidden =
+        error instanceof SessionServiceError && error.code === "FORBIDDEN";
+      if (!forbidden) throw error;
+      return errorResult(agentError("ASKER_MAY_NOT_START"));
+    }
+  } while (cursor !== undefined);
+  return found.filter(({ id }) => id !== turn.agentId);
+}
+
 /**
  * The tools as `place` calls them. Each writes only the handoff, which the
  * server judges from the turn that is running there.
@@ -323,50 +363,14 @@ export function givingTools<Call>(
   { store, agents }: GivingDeps,
   place: GivingPlace<Call>,
 ): Record<keyof typeof TOOLS | "split", WerftMcpTool<Call>> {
-  type Handing = GivingTurn & { asker: HandoffAsker };
-
-  /** The turn, once it may hand work on; else what the agent is told. */
-  async function handingTurn(
-    call: Call,
-  ): Promise<Handing | WerftMcpToolResult> {
-    const turn = await place.turnOf(call, "hand");
-    if (turn === null) return noTurn();
-    const refusal = handOffRefusal(turn.facts);
-    if (refusal !== null) return refusedFor(refusal);
-    const { asker } = turn;
-    if (asker === null) return refusedFor("not_asked_by_person");
-    return { ...turn, asker };
-  }
-
-  /** The other agents the person may use now, judged as they stand now. */
-  async function usableAgents(
-    turn: Handing,
-    call: Call,
-  ): Promise<UsableAgent[] | WerftMcpToolResult> {
-    const caller = askerCaller(
-      turn.workspaceId,
-      turn.asker,
-      place.requestIdOf(call),
+  const handingTurn = async (call: Call) =>
+    handingTurnOf(await place.turnOf(call, "hand"));
+  const usableAgents = (turn: Handing, call: Call) =>
+    usableAgentsOf(
+      agents,
+      turn,
+      askerCaller(turn.workspaceId, turn.asker, place.requestIdOf(call)),
     );
-    const found: UsableAgent[] = [];
-    let cursor: string | undefined;
-    do {
-      try {
-        const page = await agents.listUsableAgents(
-          caller,
-          cursor === undefined ? {} : { cursor },
-        );
-        found.push(...page.items);
-        cursor = page.next_cursor;
-      } catch (error) {
-        const forbidden =
-          error instanceof SessionServiceError && error.code === "FORBIDDEN";
-        if (!forbidden) throw error;
-        return errorResult(agentError("ASKER_MAY_NOT_START"));
-      }
-    } while (cursor !== undefined);
-    return found.filter(({ id }) => id !== turn.agentId);
-  }
 
   return {
     listAgents: werftTool({

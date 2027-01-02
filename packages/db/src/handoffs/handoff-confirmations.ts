@@ -105,9 +105,10 @@ async function allowedBy(
   const named = ({ tool, input }: (typeof rows)[number]) => {
     const shown = writingToAgent(tool ?? "", input);
     if (shown === null) return false;
-    return "agent_id" in shown
-      ? "agentId" in to && shown.agent_id.toLowerCase() === to.agentId
-      : taken.has(shown.handoff_id.toLowerCase());
+    if ("agent_id" in shown) {
+      return "agentId" in to && shown.agent_id.toLowerCase() === to.agentId;
+    }
+    return "handoff_id" in shown && taken.has(shown.handoff_id.toLowerCase());
   };
   return new Set(
     rows.filter(named).map(({ subject }) => allowGiverOf(subject)),
@@ -184,7 +185,10 @@ export function createHandoffConfirmationStore(
         asked.tool,
         (request?.payload as { input?: unknown } | undefined)?.input,
       );
-      return userId === null || shown === null ? null : { userId, shown };
+      const { requestId } = approval.allow;
+      return userId === null || shown === null
+        ? null
+        : { userId, requestId, shown };
     },
   };
 }

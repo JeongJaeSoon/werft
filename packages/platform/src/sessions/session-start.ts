@@ -243,6 +243,8 @@ export function sessionStart(
         accountAskId?: string;
         /** As `AcceptSessionInput.handoffId`. */
         handoffId?: string;
+        /** As `AcceptSessionInput.draftId`. */
+        draftId?: string;
         /** Of handed work: whose channel the conversation is. */
         giverAgentId?: string;
       },
@@ -456,10 +458,12 @@ export function sessionStart(
         // Handed work came in on no surface, and a routine's run on none either.
         ...(input.handoffId !== undefined
           ? { handoffId: input.handoffId }
-          : input.wokenBy?.method === "person_routine" ||
-              input.wokenBy?.method === "github_mention"
-            ? {}
-            : { channel: actor.subject.surface.kind }),
+          : input.draftId !== undefined
+            ? { draftId: input.draftId, channel: "web" }
+            : input.wokenBy?.method === "person_routine" ||
+                input.wokenBy?.method === "github_mention"
+              ? {}
+              : { channel: actor.subject.surface.kind }),
         title:
           input.body.title === undefined
             ? deriveSessionTitle(input.titleFrom ?? input.body.message)

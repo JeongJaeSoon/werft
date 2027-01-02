@@ -51,6 +51,7 @@ import {
   type SlackDirectMessageApi,
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
+import { slackRequestCard } from "./slack-draft-card.ts";
 import {
   endedRow,
   enqueueEachOrThrow,
@@ -58,6 +59,7 @@ import {
   type SlackEnqueueErrors,
 } from "./slack-enqueue-each.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { slackInstructionSender } from "./slack-instruction-sender.ts";
 import type {
   SlackNoticeSink,
   SlackThreadNoticeEntry,
@@ -66,7 +68,6 @@ import type {
 import {
   SLACK_OUTBOX_MESSAGES,
   sessionUrl,
-  slackInstructionSender,
   slackOutboxGuard,
 } from "./slack-outbox-render.ts";
 import { slackProgressBody } from "./slack-progress-message.ts";
@@ -77,7 +78,6 @@ import {
   mention,
   plain,
   slackOwnershipLostNotice,
-  slackPromptMessage,
 } from "./slack-prompts.ts";
 import { slackRestartedBlocks } from "./slack-restart-notice.ts";
 import { slackTurnFacts, withSlackFacts } from "./slack-turn-facts.ts";
@@ -1177,7 +1177,7 @@ export async function enqueueSlackPrompts(deps: {
     const { requesterSlackUserId: asker } = row;
     const mentionUserIds =
       row.mentionUserIds ?? (asker === null ? [] : [asker]);
-    const message = slackPromptMessage(
+    const message = slackRequestCard(
       { ...row.prompt, sessionId: row.sessionId },
       {
         locale,

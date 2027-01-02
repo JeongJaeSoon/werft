@@ -613,6 +613,22 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     who: "requester",
     actor: "service",
   }),
+  DRAFT_ASKS_FIRST: fixable(
+    "person_decision",
+    "Nothing was sent yet: other people read it there, so the person you work for sees the text, the place and who reads it, and sends it themselves. Call `{tool}` with draft_id {draft} and the same message.",
+  ),
+  DRAFT_CHANGED: fixable(
+    "person_decision",
+    "Nothing was sent: the place, or who reads it there, changed since the person was shown it. They see it as it is now and send it themselves: call `{tool}` with draft_id {draft} and the same message.",
+  ),
+  DRAFT_NOT_ALLOWED: asksRequester(
+    "person_decision",
+    "Nothing was sent: the person you work for has not sent this very text to this place.",
+  ),
+  DRAFT_REFUSED: asksRequester(
+    "person_decision",
+    "Nothing was sent: it is not taken there now. {why}",
+  ),
   HANDED_WORK: final(
     "werft_rule",
     "Nothing was handed on: another agent handed over this work, and it is not handed on again.",

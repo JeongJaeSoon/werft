@@ -49,6 +49,8 @@ export type FoundWork = {
   cursor: string;
   kind: "task" | "proposal";
   title: string | null;
+  /** Whose work it is, where that is another agent's. */
+  agent: string | null;
   state: WorkState;
   /** Takes a message handed on from where it is asked for. */
   open: boolean;
@@ -224,6 +226,7 @@ const shownWork = (work: FoundWork): Record<string, unknown> => ({
   id: work.id,
   kind: work.kind,
   title: work.title,
+  ...(work.agent === null ? {} : { agent: work.agent }),
   state: work.state,
   ...(work.open ? { takes_messages: true } : {}),
   started_at: work.startedAt.toISOString(),

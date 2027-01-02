@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
 import {
+  createPostgresAssistantDraftStore,
   createPostgresHandoffStore,
   createPostgresLookAroundProposals,
   createPostgresSessionReader,
@@ -16,7 +17,11 @@ import {
   workingOnNotes,
 } from "@werft-ai/db/testing/assistant-calls";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
-import { createWerftMcpServer, handoffPart } from "@werft-ai/platform";
+import {
+  assistantDraftsPart,
+  createWerftMcpServer,
+  handoffPart,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -88,6 +93,9 @@ async function ask(of: NotesWorker, method: string, params?: unknown) {
       place: { observe: async () => {} },
       agents: { listUsableAgents: async () => ({ items: [] }) },
     } as unknown as Parameters<typeof handoffPart>[0]),
+    assistantDraftsPart({
+      drafts: createPostgresAssistantDraftStore(db),
+    } as unknown as Parameters<typeof assistantDraftsPart>[0]),
     wireWorkFinding({ ...asked, events: createPostgresSessionReader(db) }).part,
     ...wireAgentStatus({
       ...asked,
@@ -153,10 +161,15 @@ test("[보안] what the assistant writes with Werft's own tools stays with its p
       "open_thread_file",
       "pause_routine",
       "reschedule_routine",
+      // Of its own, which its person allows before anybody else reads it.
+      "send_draft_confirmed",
       // Under its answer, in the DM.
       "send_files",
+      // Where others read, these two send nothing but tell of the one above.
+      "send_to_session",
       // Wakes this same session, as `wait_for` does.
       "set_follow_up",
+      "start_team_session",
       "update_progress",
       "wait_for",
     ],

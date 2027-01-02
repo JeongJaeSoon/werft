@@ -6,6 +6,11 @@ import type {
   WordsOf,
 } from "../sessions/index.ts";
 import {
+  type SendingParts,
+  takeDraft,
+  takeDraftReturn,
+} from "./assistant-drafts.ts";
+import {
   markTold,
   type UntoldReturn,
   untoldReturns,
@@ -50,7 +55,12 @@ function wordsBack(back: readonly UntoldReturn[]): HandedInput | null {
  * and the handoff's move commit together, so a session is opened, and an
  * answer or what came back taken, once.
  */
-export const handedSessions: HandedSessionParticipation = {
+export const handedSessions = (
+  parts: SendingParts,
+): HandedSessionParticipation => ({
+  draft: (tx, input) => takeDraft(tx, parts, input),
+  draftEnded: takeDraftReturn,
+
   async take(tx, { workspaceId, handoffId }) {
     const id = handoffId as HandoffId;
     const handoff = await lockHandoff(tx, { id });
@@ -133,4 +143,4 @@ export const handedSessions: HandedSessionParticipation = {
   async heardIn(tx, sessionId) {
     return (await readInSession(tx, sessionId, INT4_MAX)).textAuthors;
   },
-};
+});

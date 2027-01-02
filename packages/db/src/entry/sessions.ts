@@ -51,7 +51,7 @@ import {
   withoutWithheldFiles,
   withoutWithheldPushFiles,
 } from "../surface/withheld-files.ts";
-import { continuationSources } from "./parts.ts";
+import { continuationSources, draftParts } from "./parts.ts";
 
 export { attachmentConfigurationDelivery } from "../sessions/attachment-configuration.ts";
 export {
@@ -81,7 +81,7 @@ export function createPostgresSessionUnitOfWork(db: Database, box?: SecretBox) {
     db,
     slackSessionInputParticipation,
     continuationSources,
-    handedSessions,
+    handedSessions(draftParts),
     box,
   );
 }

@@ -554,7 +554,8 @@ export type SurfaceWorkReportDue = SurfaceLinkedTurnTarget & {
 export type SurfaceUnpostedInstruction = SurfaceLinkedTurnTarget & {
   turnId: number;
   sources: StoredSourceSet | null;
-  channel: "web" | "api";
+  /** `assistant`: the sender's own, which sent it for them. */
+  channel: "web" | "api" | "assistant";
   message: string;
   /** Who sent it; null for an API key no person created. */
   senderName: string | null;

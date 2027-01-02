@@ -29,25 +29,22 @@ export const THREAD_POST_CARD_TEXT_MAX = 12_000;
 const ANSWER_BLOCKS_MAX = 40;
 
 /**
- * The post as the thread would show it; "long" when the card cannot hold it
- * whole, and null for an input that is no post to show.
+ * The text as a thread would show it; "long" when a card cannot hold it
+ * whole, and null for one that is not what would be posted.
  */
-function answerBlocks(
-  input: unknown,
+export function slackTextWhole(
+  text: unknown,
   guard: SlackTextGuard,
 ): unknown[] | "long" | null {
-  // An allow is good for this very input: anything beside the text would go
-  // unseen.
-  if (!isRecord(input) || Object.keys(input).length !== 1) return null;
-  if (typeof input.text !== "string") return null;
+  if (typeof text !== "string") return null;
   // As the row of a post is rendered: its text guarded, then drawn.
   // The input is the redacted copy: with a part of it hidden, it is not what
   // would be posted, and the post is refused.
-  if (showsHidden(input.text)) return null;
+  if (showsHidden(text)) return null;
   // Nor is one refused for what its reader would not see of it.
-  if (holdsUnseen(input.text)) return null;
-  if (slackShowsNothing(input.text, guard)) return null;
-  const body = { text: guard(input.text) };
+  if (holdsUnseen(text)) return null;
+  if (slackShowsNothing(text, guard)) return null;
+  const body = { text: guard(text) };
   if (body.text.trim() === "") return null;
   if (slackOutboxText(body, guard).length > THREAD_POST_CARD_TEXT_MAX) {
     return "long";
@@ -86,7 +83,13 @@ export function slackThreadPostCard(
     );
   const link = linkOf(options.linkUrl ?? null);
   const value = slackPromptValue(prompt);
-  const answer = answerBlocks(prompt.input, options.guard);
+  // An allow is good for this very input: anything beside the text would go
+  // unseen.
+  const { input } = prompt;
+  const answer =
+    isRecord(input) && Object.keys(input).length === 1
+      ? slackTextWhole(input.text, options.guard)
+      : null;
   const shown = Array.isArray(answer);
   const divider = { type: "divider" };
   const small = (text: string) => ({

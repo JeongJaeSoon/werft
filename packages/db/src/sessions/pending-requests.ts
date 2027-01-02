@@ -664,6 +664,7 @@ export async function openPlaces(
 async function listedRequest(
   db: Database,
   row: Awaited<ReturnType<typeof openRows>>[number],
+  servedTitle: PendingRequestSources["servedTitle"],
 ): Promise<PendingRequest> {
   const listed = publicPendingRequest(row);
   // Asked as if the whole group lapsed unanswered: the case a parked card's
@@ -688,13 +689,15 @@ async function listedRequest(
             : {}),
         };
   if (item.kind !== "permission") return item;
-  const context = await toolSummaryContext(db, row.sessionId, {
-    tool: item.tool,
-    input: item.input,
-    folder: (row.payload as { folder?: unknown }).folder,
-  });
+  const context = await toolSummaryContext(
+    db,
+    row.sessionId,
+    { ...item, folder: (row.payload as { folder?: unknown }).folder },
+    servedTitle,
+  );
   return {
     ...item,
+    ...(context.draft === undefined ? {} : { draft: context.draft }),
     summary: presentPendingRequest(item.tool, item.input, context),
   };
 }
@@ -879,11 +882,12 @@ export function createPostgresPendingRequests(
           kind: "permission",
           tool: payload.tool,
           input,
-          context: await toolSummaryContext(db, sessionId, {
-            tool: payload.tool,
-            input,
-            folder: payload.folder,
-          }),
+          context: await toolSummaryContext(
+            db,
+            sessionId,
+            { tool: payload.tool, input, folder: payload.folder },
+            sources.servedTitle,
+          ),
           ...(classifier === undefined ? {} : { classifier }),
           ...(confirm === undefined
             ? {}
@@ -925,7 +929,9 @@ export function createPostgresPendingRequests(
         ),
       );
       const one = oneRead(db);
-      return Promise.all(rows.map((row) => listedRequest(one, row)));
+      return Promise.all(
+        rows.map((row) => listedRequest(one, row, sources.servedTitle)),
+      );
     },
 
     async listStopCancelled(ownerId, sessionId) {
@@ -949,7 +955,7 @@ export function createPostgresPendingRequests(
         listed.push(
           ...(await Promise.all(
             rows.map(async (row) => ({
-              ...(await listedRequest(one, row)),
+              ...(await listedRequest(one, row, sources.servedTitle)),
               closed_reason: reason,
             })),
           )),
@@ -977,7 +983,7 @@ export function createPostgresPendingRequests(
       return Promise.all(
         rows.reverse().map(
           async (row): Promise<SettledRequest> => ({
-            request: await listedRequest(one, row),
+            request: await listedRequest(one, row, sources.servedTitle),
             ...settledAs(row),
             decided_by: deciders(row),
           }),
@@ -1014,7 +1020,7 @@ export function createPostgresPendingRequests(
             sessionTitle: row.sessionTitle,
             agentName: agentHidden ? null : row.agentName,
             agentHidden,
-            request: await listedRequest(one, row),
+            request: await listedRequest(one, row, sources.servedTitle),
           };
         }),
       );

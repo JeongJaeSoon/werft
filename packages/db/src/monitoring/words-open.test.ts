@@ -1076,6 +1076,9 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "conversation_turns.stop_asked_session_ids",
         // The session a row puts out of sight.
         "hidden_conversations.only_session_id",
+        // No words of either: what tells a text from another, and who read it.
+        "assistant_drafts.from_session_id",
+        "assistant_drafts.to_session_id",
         // A sign-in, no work session.
         "conversation_inputs.web_session_id",
         "conversation_judgments.work_session_id",

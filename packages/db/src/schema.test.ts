@@ -124,6 +124,7 @@ describe("database schema", () => {
       "approval_checkpoint_voids",
       "approval_checkpoints",
       "approval_spends",
+      "assistant_drafts",
       "attempts",
       "audit_export_backfills",
       "audit_export_bundles",

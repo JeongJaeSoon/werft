@@ -139,6 +139,10 @@ export function createSessionService(deps: SessionServiceDeps) {
           back: readonly HandedReturn[];
           readBefore: unknown;
         };
+        /** As `AppendMessageInput.draftId`. */
+        draftId?: string;
+        /** As `AppendMessageInput.draftEndedId`. */
+        draftEndedId?: string;
       },
     ): Promise<PostSessionMessageResponse> {
       // A private agent's refusal is kept for the write: a retry of an input
@@ -155,7 +159,7 @@ export function createSessionService(deps: SessionServiceDeps) {
           throw error;
         },
       );
-      const { handoffAnswer, handoffReturns } = input;
+      const { handoffAnswer, handoffReturns, draftId, draftEndedId } = input;
       if (agentPrivate === null && handoffAnswer === undefined) {
         await observePlace({ sessionId }, input.placeObserved);
       }
@@ -181,9 +185,13 @@ export function createSessionService(deps: SessionServiceDeps) {
           handoffReturns: handoffReturns.back,
           readBefore: handoffReturns.readBefore,
         }),
+        ...(draftId !== undefined && { draftId }),
+        ...(draftEndedId !== undefined && { draftEndedId }),
+        // What an agent carries in came on no surface.
         ...(handoffAnswer === undefined &&
-          handoffReturns === undefined && {
-            channel: actor.subject.surface.kind,
+          handoffReturns === undefined &&
+          draftEndedId === undefined && {
+            channel: draftId ? "web" : actor.subject.surface.kind,
           }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
         ...(input.traceContext === undefined

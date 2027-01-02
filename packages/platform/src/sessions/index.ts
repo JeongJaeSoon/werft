@@ -41,7 +41,7 @@ export type { MessageFileStore } from "./ports/message-files.ts";
 export type { SessionFleetReader } from "./ports/session-fleet.ts";
 export type { SessionStartChannels } from "./ports/session-start-channels.ts";
 export type { RepositoryAttachmentService } from "./repository-attachment-service.ts";
-export { fileUnavailable } from "./session-refusals.ts";
+export { DRAFT_CHANGED, fileUnavailable } from "./session-refusals.ts";
 export { pathNameOf } from "./session-repository.ts";
 export {
   idempotencyConflict,

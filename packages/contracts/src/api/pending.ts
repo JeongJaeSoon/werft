@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiName } from "../domain/api-name.ts";
+import { assistantDraftSchema } from "../domain/assistant-draft.ts";
 import { lateWorkSchema } from "../domain/late-work.ts";
 import {
   ENDING_ASKED_AS_VALUES,
@@ -149,6 +150,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
     summary: toolRequestPresentationSchema.optional().meta({
       description:
         "What the tool does and to what, as message keys (`presentPendingRequest`): the same line a Slack card shows over the raw `input`.",
+    }),
+    draft: assistantDraftSchema.optional().meta({
+      description:
+        "Present on a text the assistant would send in its person's name where others read it: where it goes, under whose name, who reads it there and what became of it. `message` of `input` is the text. `name` is absent when the caller may not see the session or the agent, or that could not be confirmed.",
     }),
     classifier: permissionClassifierSchema.optional().meta({
       description:

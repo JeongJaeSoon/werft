@@ -277,6 +277,7 @@ const wired = (
       runtimes: TEST_RUNTIMES,
     }),
     place,
+    authorization: databasePolicy(db),
     answerTtlMs: async () => ANSWER_TTL_MS,
     logger: {
       info: () => {},
@@ -370,14 +371,21 @@ const serverOf = (
   db: Database,
   world: Pick<HandoffWorld, "sessions"> & { place?: SessionPlaceObserver },
   warnings: unknown[] = [],
-) =>
-  createWerftMcpServer({
-    parts: [wired(db, world.sessions, warnings, world.place).tools],
+) => {
+  const { tools, assistantTools } = wired(
+    db,
+    world.sessions,
+    warnings,
+    world.place,
+  );
+  return createWerftMcpServer({
+    parts: [tools, assistantTools],
     version: "test",
     onInternalError: (error) => {
       throw error;
     },
   });
+};
 
 /** The credential the giver's turn is stored with. */
 export async function authOfTurn(

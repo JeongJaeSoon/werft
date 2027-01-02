@@ -248,6 +248,10 @@ export const turnSummarySchema = z.object({
         description:
           "Present when another agent wrote the instruction in the requester's name: work it hands this session, its answer, or what came back of work this session handed on (`GET /v1/sessions/{id}/handoffs`). Absent for every other instruction, and from a server before the field.",
       }),
+      via_assistant: z.literal(true).optional().meta({
+        description:
+          "Present when the requester's assistant sent the instruction for them, who saw it first wherever anyone else can read the session. Absent for every other instruction, and from a server before the field.",
+      }),
       name: z.string().min(1).optional().meta({
         description:
           "The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field.",

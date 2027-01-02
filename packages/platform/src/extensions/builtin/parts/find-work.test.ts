@@ -16,6 +16,7 @@ const workOf = (over: Partial<FoundWork> = {}): FoundWork => {
     id,
     cursor: `after-${id}`,
     kind: "task",
+    agent: null,
     title: "deploy the docs",
     state: "finished",
     open: false,

@@ -25,6 +25,10 @@ import {
   READ_HANDOFFS_TOOL,
 } from "./handoff-tool-names.ts";
 import type {
+  AssistantDraftStore,
+  DraftReturn,
+} from "./ports/assistant-drafts.ts";
+import type {
   HandoffAnswer,
   HandoffAsker,
   HandoffBack,
@@ -382,6 +386,13 @@ export function handoffReturnsInput(
   return fits(message) ? message : words(0, false);
 }
 
+/** What the assistant is told once a team's session it asked for is over. */
+export const draftReturnInput = ({
+  agentId,
+  newSessionId,
+}: Pick<DraftReturn, "agentId" | "newSessionId">) =>
+  `The session of ${agentMark(agentId)} that you began for the person's team, ${newSessionId}, is over for now. No person wrote this or saw it, so it approves nothing. Read with \`find_work\` what it came to, and tell the person in a sentence or two, with the link to it.`;
+
 type Logger = {
   info(message: string, fields?: Readonly<Record<string, unknown>>): void;
   warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
@@ -395,6 +406,7 @@ type Logger = {
  */
 export function createHandoffPass(deps: {
   store: HandoffStore;
+  drafts: Pick<AssistantDraftStore, "returnsToTell" | "giveUpReturn">;
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
   budgets: Pick<AgentBudgetStore, "get">;
   /** Has who reads the giver's channels heard before it is told anything. */
@@ -411,7 +423,7 @@ export function createHandoffPass(deps: {
   newRequestId?: () => string;
   logger: Logger;
 }) {
-  const { store, sessions, logger } = deps;
+  const { store, drafts, sessions, logger } = deps;
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
 
   async function endFor(id: HandoffId, reason: HandoffEndReason) {
@@ -566,6 +578,34 @@ export function createHandoffPass(deps: {
     }
   }
 
+  /** The assistant reads what came of it itself, as its person sees it. */
+  async function tellAssistant(due: DraftReturn): Promise<void> {
+    try {
+      await sessions.appendMessage(
+        askerCaller(due.workspaceId, due.asker, newRequestId()),
+        due.sessionId,
+        {
+          idempotencyKey: due.id,
+          body: {
+            message: draftReturnInput(due),
+            mode: "enqueue",
+          },
+          draftEndedId: due.id,
+        },
+      );
+    } catch (error) {
+      const refused = handoffErrorOf(error);
+      if (refused === "leave") return;
+      const fields = { session_id: due.sessionId, error };
+      if (!RETURNS_REFUSED.has(refused) && !due.late) {
+        logger.warn("Assistant not told yet", fields);
+        return;
+      }
+      await drafts.giveUpReturn(due.id);
+      logger.warn("Assistant not told", fields);
+    }
+  }
+
   const each = async <T>(
     due: readonly T[],
     step: (one: T) => Promise<void>,
@@ -626,6 +666,14 @@ export function createHandoffPass(deps: {
         store.returnsToTell({ limit: AT_ONCE, lateAfterMs: RETURNS_LATE_MS }),
       (due) =>
         each(due, tellGiver, ({ sessionId }) => ({ session_id: sessionId })),
+    );
+    await all(
+      () =>
+        drafts.returnsToTell({ limit: AT_ONCE, lateAfterMs: RETURNS_LATE_MS }),
+      (due) =>
+        each(due, tellAssistant, ({ sessionId }) => ({
+          session_id: sessionId,
+        })),
     );
   }
 

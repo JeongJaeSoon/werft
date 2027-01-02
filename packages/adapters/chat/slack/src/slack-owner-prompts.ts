@@ -5,6 +5,7 @@ import {
   type SurfaceOwnerPrompt,
   surfaceDmRow,
 } from "@werft-ai/platform";
+import { slackRequestCard } from "./slack-draft-card.ts";
 import {
   endedRow,
   enqueueEachOrThrow,
@@ -12,7 +13,6 @@ import {
 } from "./slack-enqueue-each.ts";
 import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
 import { slackPromptSays } from "./slack-prompt-said.ts";
-import { slackPromptMessage } from "./slack-prompts.ts";
 import { slackThreadPostCard } from "./slack-thread-post-card.ts";
 
 export const slackOwnerPromptDedupeKey = (
@@ -61,7 +61,7 @@ export function enqueueSlackOwnerPrompts(deps: {
     });
     const message =
       post ??
-      slackPromptMessage(prompt, {
+      slackRequestCard(prompt, {
         locale,
         requesterSlackUserId: due.requesterSlackUserId,
         ...linkUrl,

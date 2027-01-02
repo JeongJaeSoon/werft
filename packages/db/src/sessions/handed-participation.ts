@@ -7,6 +7,7 @@ import type {
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import type { SessionInputParticipation } from "./input-participation.ts";
+import { personTurn } from "./queue-keys.ts";
 
 /** Where words come from: sessions, and turns and routines told of others'. */
 export type WordsOf = {
@@ -79,6 +80,35 @@ export type HandedSessionParticipation = {
     tx: Database,
     input: { sessionId: string; returns: readonly HandedReturn[] },
   ): Promise<HandedWords | null>;
+  /**
+   * What the assistant sends in its person's name, as the input to a session
+   * or the first of a new one of an agent's; null when the draft is not what
+   * its person was shown any more, or went out already. `sent` records where
+   * it went, once the turn that takes it is stored.
+   */
+  draft(
+    tx: Database,
+    input: {
+      draftId: string;
+      workspaceId: string;
+      userId: string | null;
+      to: { sessionId: string } | { agentId: string };
+      message: string;
+    },
+  ): Promise<
+    | (HandedInput & {
+        sent(at: { sessionId: string; sequence: number }): Promise<void>;
+      })
+    | null
+  >;
+  /**
+   * The assistant's session, whose row is held, hears that a session it asked
+   * for so is over; null when it did already.
+   */
+  draftEnded(
+    tx: Database,
+    input: { sessionId: string; draftId: string },
+  ): Promise<HandedWords | null>;
   /** What came back that woke a conversation's turn, which starts this input. */
   woke(tx: Database, turnId: string): Promise<HandedInput>;
   /** Everyone whose words the session was given, those who asked included. */
@@ -141,19 +171,72 @@ export type ClosedWorkParticipation = {
   workClosed(tx: Database, sessionId: string): Promise<void>;
 };
 
+/**
+ * Only a person's own words go on from a session that stopped before it
+ * answered; a bot's, a key's or a wait's turn, or one another agent's words
+ * woke, waits for a person's.
+ */
+export const goesOnFromStop = (
+  input: Pick<
+    AppendMessageInput,
+    | "continueTurn"
+    | "wokenBy"
+    | "handoffMessageId"
+    | "handoffReturns"
+    | "draftId"
+    | "draftEndedId"
+  >,
+  askedBy: Parameters<typeof personTurn>[0],
+): boolean =>
+  input.continueTurn === undefined &&
+  input.wokenBy === undefined &&
+  input.handoffMessageId === undefined &&
+  input.handoffReturns === undefined &&
+  input.draftId === undefined &&
+  input.draftEndedId === undefined &&
+  personTurn(askedBy);
+
 /** The words of another agent's an input is; undefined for any other input. */
 export async function agentsWords(
   tx: Database,
   handedWork: HandedSessionParticipation,
   sessionId: string,
-  input: Pick<AppendMessageInput, "handoffMessageId" | "handoffReturns">,
+  input: Pick<
+    AppendMessageInput,
+    "handoffMessageId" | "handoffReturns" | "draftEndedId"
+  >,
 ): Promise<HandedWords | null | undefined> {
   if (input.handoffMessageId !== undefined) {
     const messageId = input.handoffMessageId;
     return handedWork.answered(tx, { sessionId, messageId });
   }
+  if (input.draftEndedId !== undefined) {
+    const draftId = input.draftEndedId;
+    return handedWork.draftEnded(tx, { sessionId, draftId });
+  }
   if (input.handoffReturns === undefined) return undefined;
   return handedWork.returned(tx, { sessionId, returns: input.handoffReturns });
+}
+
+/**
+ * The draft an input sends: to its session, or to a new one of the agent
+ * `agentId`. Null once it may not go out; undefined for any other input.
+ */
+export async function draftSent(
+  tx: Database,
+  handedWork: HandedSessionParticipation,
+  input: Pick<AppendMessageInput, "draftId" | "principal" | "message"> & {
+    sessionId?: string;
+  },
+  agentId: string | null = null,
+) {
+  const { draftId, principal, message, sessionId } = input;
+  if (draftId === undefined) return undefined;
+  const actor = principal.actor;
+  const to = sessionId !== undefined ? { sessionId } : agentId && { agentId };
+  if (!actor?.workspaceId || !to) return null;
+  const { workspaceId, userId } = actor;
+  return handedWork.draft(tx, { draftId, workspaceId, userId, to, message });
 }
 
 /** The same of an input a conversation's turn starts, where such words woke it. */
@@ -209,7 +292,10 @@ export const passedThrough = ({
 }: HandedInput): RequesterAuth | null =>
   requesterAuth && {
     ...requesterAuth,
-    via: viaAgentIds.map((agent_id) => ({ agent_id })),
+    // Words a person saw and sent themselves passed through nobody.
+    ...(viaAgentIds.length > 0 && {
+      via: viaAgentIds.map((agent_id) => ({ agent_id })),
+    }),
   };
 
 const needsPart = async (): Promise<never> => {
@@ -222,6 +308,8 @@ export const withoutHandedWork: HandedSessionParticipation = {
   opened: needsPart,
   answered: needsPart,
   returned: needsPart,
+  draft: needsPart,
+  draftEnded: needsPart,
   woke: needsPart,
   heardIn: needsPart,
 };

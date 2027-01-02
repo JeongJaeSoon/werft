@@ -1177,7 +1177,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
       bot_id: "B0OWN",
       app_id: APP_ID,
-      username: `owner (${SLACK_OUTBOX_MESSAGES.ko.web})`,
+      username: "owner (웹 콘솔)",
       text: "ship the report",
     });
 
@@ -1224,7 +1224,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
           threadTs: null,
           ts: mirror.slackTs,
           options: expect.objectContaining({
-            username: `owner (${SLACK_OUTBOX_MESSAGES.ko.web})`,
+            username: "owner (웹 콘솔)",
           }),
         }),
       ]);
