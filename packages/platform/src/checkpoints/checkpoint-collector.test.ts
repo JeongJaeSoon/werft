@@ -1127,22 +1127,6 @@ describe("against a finalize in flight", () => {
     const collect = (dryRun: boolean) =>
       collector().collectSession(sessionId, { dryRun });
 
-    expect(await collect(false)).toMatchObject({ purged: 0 });
-    session.state.ended.set(report.key, false);
-    expect(await collect(true)).toMatchObject({ purged: 1 });
-    expect(session.state.ended.get(report.key)).toBe(false);
-    expect(session.state.purgedOutputs).toEqual([]);
-    expect(await present(versionOf(report))).toBe(true);
-
-    expect(await collect(false)).toMatchObject({ purged: 1 });
-    expect(await present(versionOf(report))).toBe(false);
-    expect(await present(versionOf(chart))).toBe(true);
-    expect(await present(published.versions[0] as never)).toBe(true);
-    expect(session.state.purgedOutputs).toEqual([report.key]);
-
-    expect(
-      await service().getRestorePlan({ runtime, sessionId }),
-    ).toMatchObject({ status: "ready", plan: { revision: 0 } });
     const listing = createCheckpointService({
       codecs: { [runtime.engine]: codec },
       objects,
@@ -1157,19 +1141,40 @@ describe("against a finalize in flight", () => {
       },
       workspaceBundles: structuralBundleVerifier,
     });
-    expect(await listing.readOutputs(sessionId)).toMatchObject({
-      status: "ready",
-      outputs: [
-        { path: report.path, bytes: report.bytes, expired: true },
-        chart,
-      ],
-    });
-    expect(await listing.openOutput(sessionId, report.path)).toEqual({
-      status: "missing",
-    });
-    expect(await listing.openOutput(sessionId, chart.path)).toMatchObject({
-      status: "ready",
-    });
+    const reportIsGivenToNobody = async () => {
+      expect(await listing.readOutputs(sessionId)).toMatchObject({
+        status: "ready",
+        outputs: [
+          { path: report.path, bytes: report.bytes, expired: true },
+          chart,
+        ],
+      });
+      expect(await listing.openOutput(sessionId, report.path)).toEqual({
+        status: "missing",
+      });
+      expect(await listing.openOutput(sessionId, chart.path)).toMatchObject({
+        status: "ready",
+      });
+    };
+
+    expect(await collect(false)).toMatchObject({ purged: 0 });
+    session.state.ended.set(report.key, false);
+    await reportIsGivenToNobody();
+    expect(await collect(true)).toMatchObject({ purged: 1 });
+    expect(session.state.ended.get(report.key)).toBe(false);
+    expect(session.state.purgedOutputs).toEqual([]);
+    expect(await present(versionOf(report))).toBe(true);
+
+    expect(await collect(false)).toMatchObject({ purged: 1 });
+    expect(await present(versionOf(report))).toBe(false);
+    expect(await present(versionOf(chart))).toBe(true);
+    expect(await present(published.versions[0] as never)).toBe(true);
+    expect(session.state.purgedOutputs).toEqual([report.key]);
+
+    expect(
+      await service().getRestorePlan({ runtime, sessionId }),
+    ).toMatchObject({ status: "ready", plan: { revision: 0 } });
+    await reportIsGivenToNobody();
     expect(
       await service().requestCheckpoint({
         attemptId: "attempt-a",
